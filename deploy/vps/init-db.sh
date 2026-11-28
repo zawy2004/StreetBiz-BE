@@ -26,7 +26,7 @@ sql -Q "SELECT 1" >/dev/null
 
 exists=$(sql -h -1 -W -Q "SET NOCOUNT ON; SELECT COUNT(*) FROM sys.databases WHERE name = N'StreetBizDB'" | tr -d '[:space:]')
 if [ "$exists" != "0" ]; then
-  echo "StreetBizDB already exists: schema left untouched (apply db/StreetBiz_Upgrade_*.sql by hand)."
+  echo "StreetBizDB already exists: schema left untouched (change it by hand; see docs/database.md)."
 else
   echo "Creating StreetBizDB..."
   sql -Q "CREATE DATABASE [StreetBizDB]"
