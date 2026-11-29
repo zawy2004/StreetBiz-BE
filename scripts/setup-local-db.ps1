@@ -175,6 +175,10 @@ trailer<</Root 1 0 R>>
         @{ User = 5; Name = '0000000000000000000000000000ab07.pdf'; Kind = 'pdf' },
         @{ User = 5; Name = '0000000000000000000000000000ab08.jpg'; Kind = 'jpg' }
     )
+    # ATTP certificates of the 36 stalls in seed section 15: one file per vendor account.
+    foreach ($user in @(15..24) + @(26..51)) {
+        $evidenceFiles += @{ User = $user; Name = '0000000000000000000000000000c001.jpg'; Kind = 'jpg' }
+    }
 
     foreach ($file in $evidenceFiles) {
         # EvidenceFiles.IsValidFileName demands exactly 32 hex characters + extension.

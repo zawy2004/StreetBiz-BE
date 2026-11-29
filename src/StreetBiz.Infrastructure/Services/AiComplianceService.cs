@@ -86,7 +86,7 @@ public sealed class AiComplianceService : IAiComplianceService
                 _logger.LogWarning(
                     "FPT.AI ID Recognition HTTP call failed with code {StatusCode}: {Error}. Falling back to Gemini Vision...",
                     response.StatusCode,
-                    responseBody);
+                    ProviderLogText.ErrorSummary(responseBody));
                 return (false, null);
             }
 
@@ -120,7 +120,8 @@ public sealed class AiComplianceService : IAiComplianceService
             var addrProb = double.TryParse(item?["address_prob"]?.GetValue<string?>(), out var ap) ? ap : 90.0;
             var confidence = (int)Math.Round((idProb + nameProb + addrProb) / 3.0);
 
-            _logger.LogInformation("FPT.AI ID Recognition succeeded for ID {IdNumber} (Confidence: {Confidence}%).", idNumber, confidence);
+            // The ID number, name and address are personal data: only the outcome is logged.
+            _logger.LogInformation("FPT.AI ID Recognition succeeded (Confidence: {Confidence}%).", confidence);
 
             return (true, new AiIdExtractionResult(
                 idNumber,

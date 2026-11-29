@@ -1086,6 +1086,255 @@ public sealed class CommerceManagementTests
         Assert.Equal("APPLIED", result.Result);
     }
 
+    // ---- Seller order lifecycle (SORD-01..04) on an order paid through the gateway ----
+
+    private static async Task<long> PaidOrder(Fixture f, string key)
+    {
+        var cartId = await AddCart(f);
+        var checkout = await f.Repository.CheckoutAsync(2, cartId, "MOMO", key, default);
+        Assert.Equal(PaymentCallbackOutcome.Applied, (await ApplyCallback(f, key, 25000, "SUCCESS", true)).Outcome);
+        f.Db.ChangeTracker.Clear();
+        return checkout.Order!.OrderId;
+    }
+
+    [Fact]
+    public async Task Seller_takes_a_paid_order_from_placed_to_completed()
+    {
+        using var f = await Fixture.Create();
+        var orderId = await PaidOrder(f, "seller-life");
+
+        var all = await f.Repository.ListSellerOrdersAsync(1, null, default);
+        Assert.Contains(all, order => order.OrderId == orderId);
+        Assert.Single(await f.Repository.ListSellerOrdersAsync(1, OrderStatuses.Placed, default));
+        Assert.Empty(await f.Repository.ListSellerOrdersAsync(1, OrderStatuses.Preparing, default));
+        Assert.Empty(await f.Repository.ListSellerOrdersAsync(99, null, default));
+        Assert.Equal(1, await f.Repository.GetOrderVendorIdAsync(orderId, default));
+        Assert.Null(await f.Repository.GetOrderVendorIdAsync(9999, default));
+        Assert.NotNull(await f.Repository.GetSellerOrderAsync(1, orderId, default));
+        Assert.Null(await f.Repository.GetSellerOrderAsync(99, orderId, default));
+
+        var accepted = await f.Repository.DecideSellerOrderAsync(
+            1, 1, orderId, SellerOrderDecisions.Accept, null, OrderStatuses.Placed, default);
+        Assert.Equal(OrderMutationOutcome.Updated, accepted.Outcome);
+        Assert.Equal(OrderStatuses.Accepted, accepted.Order!.OrderStatus);
+
+        // Deciding twice: the order is no longer PLACED.
+        var again = await f.Repository.DecideSellerOrderAsync(
+            1, 1, orderId, SellerOrderDecisions.Accept, null, OrderStatuses.Accepted, default);
+        Assert.Equal(OrderMutationOutcome.Conflict, again.Outcome);
+
+        var preparing = await f.Repository.UpdateSellerOrderStatusAsync(
+            1, 1, orderId, OrderStatuses.Preparing, OrderStatuses.Accepted, default);
+        Assert.Equal(OrderStatuses.Preparing, preparing.Order!.OrderStatus);
+        var stale = await f.Repository.UpdateSellerOrderStatusAsync(
+            1, 1, orderId, OrderStatuses.ReadyForPickup, OrderStatuses.Accepted, default);
+        Assert.Equal(OrderMutationOutcome.Conflict, stale.Outcome);
+        Assert.Null(stale.Order);
+        var ready = await f.Repository.UpdateSellerOrderStatusAsync(
+            1, 1, orderId, OrderStatuses.ReadyForPickup, OrderStatuses.Preparing, default);
+        Assert.Equal(OrderStatuses.ReadyForPickup, ready.Order!.OrderStatus);
+
+        Assert.Equal(OrderMutationOutcome.NotFound, (await f.Repository.ConfirmSellerHandoverAsync(
+            99, 1, orderId, OrderStatuses.ReadyForPickup, "QR", default)).Outcome);
+        var handed = await f.Repository.ConfirmSellerHandoverAsync(
+            1, 1, orderId, OrderStatuses.ReadyForPickup, "Quét mã QR của khách.", default);
+        Assert.Equal(OrderMutationOutcome.Updated, handed.Outcome);
+        Assert.Equal(OrderStatuses.Completed, handed.Order!.OrderStatus);
+        Assert.NotNull(handed.Order.CompletedAt);
+        Assert.Contains(handed.Order.History, h => h.ToStatus == OrderStatuses.Completed && h.Note == "Quét mã QR của khách.");
+        Assert.Equal(OrderMutationOutcome.Conflict, (await f.Repository.ConfirmSellerHandoverAsync(
+            1, 1, orderId, OrderStatuses.ReadyForPickup, "QR", default)).Outcome);
+
+        var customerNotes = await f.Db.Notifications.Where(n => n.user_id == 2).Select(n => n.body).ToListAsync();
+        Assert.Contains(customerNotes, body => body.Contains("đã được người bán nhận"));
+        Assert.Contains(customerNotes, body => body.Contains("sẵn sàng"));
+        Assert.Contains(customerNotes, body => body.Contains("bàn giao"));
+    }
+
+    [Fact]
+    public async Task Rejecting_a_paid_order_records_the_reason_and_one_full_refund()
+    {
+        using var f = await Fixture.Create();
+        var orderId = await PaidOrder(f, "seller-reject");
+
+        var rejected = await f.Repository.DecideSellerOrderAsync(
+            1, 1, orderId, SellerOrderDecisions.Reject, "Hết nguyên liệu", OrderStatuses.Placed, default);
+
+        Assert.Equal(OrderMutationOutcome.Updated, rejected.Outcome);
+        Assert.Equal(OrderStatuses.Rejected, rejected.Order!.OrderStatus);
+        Assert.Equal("Hết nguyên liệu", rejected.Order.RejectionReason);
+        Assert.NotNull(rejected.Order.CompletedAt);
+        var refund = Assert.Single(await f.Db.RefundTransactions.Where(r => r.order_id == orderId).ToListAsync());
+        Assert.Equal(25000, refund.amount);
+        Assert.Contains(await f.Db.Notifications.Where(n => n.user_id == 2).Select(n => n.body).ToListAsync(),
+            body => body.Contains("bị từ chối"));
+    }
+
+    [Fact]
+    public async Task Rejecting_a_placed_order_without_a_successful_payment_changes_nothing()
+    {
+        using var f = await Fixture.Create();
+        f.Db.Orders.Add(new Order { order_id = 50, order_code = "NO-PAY", customer_user_id = 2, storefront_id = 1,
+            order_status = OrderStatuses.Placed, subtotal_amount = 25000, total_amount = 25000, created_at = DateTime.UtcNow });
+        f.Db.OrderStatusHistories.Add(new OrderStatusHistory { order_id = 50, from_status = OrderStatuses.PendingPayment,
+            to_status = OrderStatuses.Placed, changed_at = DateTime.UtcNow });
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var result = await f.Repository.DecideSellerOrderAsync(
+            1, 1, 50, SellerOrderDecisions.Reject, "Hết món", OrderStatuses.Placed, default);
+        Assert.Equal(OrderMutationOutcome.PaymentNotFound, result.Outcome);
+        Assert.Equal(OrderStatuses.Placed, (await f.Db.Orders.AsNoTracking().SingleAsync(o => o.order_id == 50)).order_status);
+
+        // A customer cannot cancel it either: there is no payment to refund.
+        var cancel = await f.Repository.CancelCustomerOrderAsync(2, 50, OrderStatuses.Placed, default);
+        Assert.Equal(OrderMutationOutcome.PaymentNotFound, cancel.Outcome);
+        Assert.Equal(OrderMutationOutcome.NotFound, (await f.Repository.CancelCustomerOrderAsync(
+            99, 50, OrderStatuses.Placed, default)).Outcome);
+        Assert.Equal(OrderMutationOutcome.Conflict, (await f.Repository.CancelCustomerOrderAsync(
+            2, 50, OrderStatuses.PendingPayment, default)).Outcome);
+    }
+
+    [Fact]
+    public async Task Unpaid_checkout_can_be_cancelled_and_its_pending_payment_fails()
+    {
+        using var f = await Fixture.Create();
+        var cartId = await AddCart(f);
+        var checkout = await f.Repository.CheckoutAsync(2, cartId, "MOMO", "cancel-unpaid", default);
+
+        var cancelled = await f.Repository.CancelCustomerOrderAsync(
+            2, checkout.Order!.OrderId, OrderStatuses.PendingPayment, default);
+
+        Assert.Equal(OrderMutationOutcome.Updated, cancelled.Outcome);
+        Assert.Equal(OrderStatuses.Cancelled, cancelled.Order!.OrderStatus);
+        Assert.Equal("FAILED", (await f.Db.PaymentTransactions.AsNoTracking()
+            .SingleAsync(p => p.idempotency_key == "cancel-unpaid")).transaction_status);
+        Assert.Empty(await f.Db.RefundTransactions.Where(r => r.order_id == checkout.Order.OrderId).ToListAsync());
+        Assert.Contains(await f.Repository.ListCustomerOrdersAsync(2, default), o => o.OrderId == checkout.Order.OrderId);
+        Assert.Empty(await f.Repository.ListCustomerOrdersAsync(99, default));
+    }
+
+    [Fact]
+    public async Task Sandbox_payment_places_the_order_once_and_closes_the_cart()
+    {
+        using var f = await Fixture.Create();
+        var cartId = await AddCart(f);
+        var checkout = await f.Repository.CheckoutAsync(2, cartId, "MOMO", "sandbox-ok", default);
+        var orderId = checkout.Order!.OrderId;
+
+        Assert.Equal(OrderMutationOutcome.NotFound, (await f.Repository.ConfirmSandboxPaymentAsync(99, orderId, default)).Outcome);
+        var paid = await f.Repository.ConfirmSandboxPaymentAsync(2, orderId, default);
+        Assert.Equal(OrderMutationOutcome.Updated, paid.Outcome);
+        Assert.Equal(OrderStatuses.Placed, paid.Order!.OrderStatus);
+        Assert.StartsWith("SANDBOX-MOMO-", (await f.Db.PaymentTransactions.AsNoTracking()
+            .SingleAsync(p => p.idempotency_key == "sandbox-ok")).provider_reference);
+        Assert.Equal("CHECKED_OUT", (await f.Db.ShoppingCarts.AsNoTracking().SingleAsync(c => c.cart_id == cartId)).cart_status);
+        Assert.Equal(2, await f.Db.Notifications.CountAsync());
+
+        // Confirming again is a no-op success, not a second placement.
+        var repeat = await f.Repository.ConfirmSandboxPaymentAsync(2, orderId, default);
+        Assert.Equal(OrderMutationOutcome.Updated, repeat.Outcome);
+        Assert.Equal(2, await f.Db.Notifications.CountAsync());
+    }
+
+    [Fact]
+    public async Task Sandbox_payment_needs_an_order_payment_and_an_open_store()
+    {
+        using var f = await Fixture.Create();
+        f.Db.Orders.Add(new Order { order_id = 60, order_code = "NO-PAYMENT", customer_user_id = 2, storefront_id = 1,
+            order_status = OrderStatuses.PendingPayment, subtotal_amount = 25000, total_amount = 25000, created_at = DateTime.UtcNow });
+        await f.Db.SaveChangesAsync();
+        Assert.Equal(OrderMutationOutcome.PaymentNotFound, (await f.Repository.ConfirmSandboxPaymentAsync(2, 60, default)).Outcome);
+
+        var cartId = await AddCart(f);
+        var checkout = await f.Repository.CheckoutAsync(2, cartId, "MOMO", "sandbox-closed", default);
+        var contract = await f.Db.RentalContracts.SingleAsync(c => c.contract_id == 1);
+        contract.contract_status = "SUSPENDED";
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(OrderMutationOutcome.StorefrontUnavailable,
+            (await f.Repository.ConfirmSandboxPaymentAsync(2, checkout.Order!.OrderId, default)).Outcome);
+    }
+
+    [Fact]
+    public async Task Callbacks_that_cannot_be_applied_are_recorded_with_their_reason()
+    {
+        using var f = await Fixture.Create();
+        var unmatched = await ApplyCallback(f, "no-such-key", 25000, "SUCCESS", true);
+        Assert.Equal(PaymentCallbackOutcome.Unmatched, unmatched.Outcome);
+
+        var cartId = await AddCart(f);
+        await f.Repository.CheckoutAsync(2, cartId, "MOMO", "odd-callback", default);
+        Assert.Equal(PaymentCallbackOutcome.Rejected, (await ApplyCallback(f, "odd-callback", 1, "SUCCESS", true)).Outcome);
+        Assert.Equal(PaymentCallbackOutcome.Rejected, (await ApplyCallback(f, "odd-callback", 25000, "WEIRD", true)).Outcome);
+        Assert.Equal(PaymentCallbackOutcome.Applied, (await ApplyCallback(f, "odd-callback", 25000, "success", true)).Outcome);
+        Assert.Equal(PaymentCallbackOutcome.Duplicate, (await ApplyCallback(f, "odd-callback", 25000, "SUCCESS", true)).Outcome);
+
+        var results = await f.Db.PaymentCallbackEvents.Select(e => e.processing_result).ToListAsync();
+        Assert.Equal(new[] { "UNMATCHED", "REJECTED", "REJECTED", "APPLIED", "DUPLICATE" }, results);
+    }
+
+    [Fact]
+    public async Task A_replayed_checkout_keeps_the_latest_reference_and_the_first_attempt_still_pays()
+    {
+        // MoMo gives each create call a new orderId, so a retried (or doubled) request with the same
+        // Idempotency-Key comes back with a second reference. It replaces the first instead of failing
+        // the request, and a payment made on the first attempt's page still lands on this order.
+        using var f = await Fixture.Create();
+        var cartId = await AddCart(f);
+        var checkout = await f.Repository.CheckoutAsync(2, cartId, "MOMO", "provider-ref", default);
+        var id = (await f.Db.PaymentTransactions.AsNoTracking().SingleAsync(p => p.idempotency_key == "provider-ref")).transaction_id;
+
+        await f.Repository.SetPaymentProviderReferenceAsync(id, "MOMO-REF-1", default);
+        await f.Repository.SetPaymentProviderReferenceAsync(id, "MOMO-REF-1", default);
+        await f.Repository.SetPaymentProviderReferenceAsync(id, "MOMO-REF-2", default);
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal("MOMO-REF-2", (await f.Db.PaymentTransactions.FindAsync(id))!.provider_reference);
+
+        var late = await f.Repository.ApplyPaymentCallbackAsync(new PaymentCallbackData(
+            "MOMO", "MOMO-REF-1", "provider-ref", 25000, "SUCCESS", "{}", true), default);
+        Assert.Equal(PaymentCallbackOutcome.Applied, late.Outcome);
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal("PLACED", (await f.Db.Orders.FindAsync(checkout.Order!.OrderId))!.order_status);
+    }
+
+    [Fact]
+    public async Task Cart_edits_on_a_dish_that_is_not_in_the_cart_find_nothing()
+    {
+        using var f = await Fixture.Create();
+        Assert.Equal(CartMutationOutcome.NotFound, (await f.Repository.AddCartItemAsync(2, 404, 1, null, default)).Outcome);
+        Assert.Equal(CartMutationOutcome.NotFound, (await f.Repository.UpdateCartItemAsync(2, 1, 2, null, default)).Outcome);
+        Assert.Equal(CartMutationOutcome.NotFound, (await f.Repository.RemoveCartItemAsync(2, 1, default)).Outcome);
+
+        await AddCart(f);
+        var updated = await f.Repository.UpdateCartItemAsync(2, 1, 3, "ít cay", default);
+        Assert.Equal(CartMutationOutcome.Updated, updated.Outcome);
+        Assert.Equal(3, updated.Cart!.Items.Single().Quantity);
+        Assert.Equal(CartMutationOutcome.Updated, (await f.Repository.RemoveCartItemAsync(2, 1, default)).Outcome);
+    }
+
+    [Fact]
+    public async Task Clearing_a_cart_is_refused_while_its_order_waits_for_payment()
+    {
+        using var f = await Fixture.Create();
+        var cartId = await AddCart(f);
+        await f.Repository.CheckoutAsync(2, cartId, "MOMO", "clear-blocked", default);
+
+        await Assert.ThrowsAsync<ConflictException>(() => f.Repository.ClearCartAsync(2, 1, default));
+        Assert.Equal(CartMutationOutcome.CheckoutPending, (await f.Repository.UpdateCartItemAsync(2, 1, 2, null, default)).Outcome);
+    }
+
+    [Fact]
+    public async Task Marketplace_search_orders_dishes_by_price_both_ways()
+    {
+        using var f = await Fixture.Create();
+        await AddSecondStall(f);
+        var cheapFirst = await f.Repository.SearchMenuItemsAsync(NoFilter with { Sort = MarketplaceMenuSorts.PriceAsc }, 10, default);
+        var dearFirst = await f.Repository.SearchMenuItemsAsync(NoFilter with { Sort = MarketplaceMenuSorts.PriceDesc }, 10, default);
+        Assert.Equal(new decimal[] { 25000, 30000 }, cheapFirst.Select(i => i.UnitPrice));
+        Assert.Equal(new decimal[] { 30000, 25000 }, dearFirst.Select(i => i.UnitPrice));
+    }
+
     private static async Task<long> AddCart(Fixture f, int quantity = 1)
     {
         var cart = new ShoppingCart
