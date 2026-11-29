@@ -2591,15 +2591,17 @@ public sealed class WardComplianceService(
                 "cùng nghe, công nhận là đúng và cùng ký tên dưới đây; giao cho ông (bà) " +
                 $"{vendorName} 01 bản, 01 bản lưu hồ sơ."));
 
-            if (v.delivered_at is { } deliveredAt)
+            // A refusal is recorded with the time of the attempt in delivered_at too, so it is checked
+            // first: otherwise the record would claim it was handed to nobody.
+            if (v.delivery_refused)
+            {
+                body.AppendChild(P($"Người vi phạm từ chối nhận biên bản. Lý do: {v.delivery_refusal_reason}"));
+            }
+            else if (v.delivered_at is { } deliveredAt)
             {
                 var deliveredVn = TimeZoneInfo.ConvertTimeFromUtc(deliveredAt, VietnamTimeZone);
                 body.AppendChild(P(
                     $"Biên bản đã giao trực tiếp cho {v.delivered_to_name} vào hồi {deliveredVn:HH:mm} ngày {deliveredVn:dd/MM/yyyy}."));
-            }
-            else if (v.delivery_refused)
-            {
-                body.AppendChild(P($"Người vi phạm từ chối nhận biên bản. Lý do: {v.delivery_refusal_reason}"));
             }
 
             body.AppendChild(P(""));

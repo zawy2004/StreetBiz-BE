@@ -2157,6 +2157,221 @@ public sealed class WardComplianceServiceTests
         Assert.Empty(await f.NewService().GetPatrolHeatmapAsync(new WardActor(2, 2, "Cán bộ Phường 2"), default));
     }
 
+    // ---- Rental application decisions: the refusal path and its guards ----
+
+    [Fact]
+    public async Task Rejecting_a_rental_application_frees_the_slot_tells_the_vendor_and_is_audited()
+    {
+        using var f = await Fixture.Create();
+
+        var detail = await f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 1, new WardRentalApplicationDecision("REJECT", "  Không phù hợp quy hoạch tuyến  ", "PENDING"), default);
+
+        Assert.Equal("REJECTED", detail.Status);
+        using var verify = f.NewDb();
+        var app = await verify.RentalApplications.SingleAsync(a => a.application_id == 1);
+        Assert.Equal("REJECTED", app.application_status);
+        Assert.Equal("Không phù hợp quy hoạch tuyến", app.review_decision_reason);
+        Assert.Equal(1, app.reviewed_by);
+        Assert.Equal("AVAILABLE", (await verify.SidewalkSlots.SingleAsync(s => s.slot_id == 100)).slot_status);
+        var note = await verify.Notifications.SingleAsync();
+        Assert.Equal(10, note.user_id);
+        Assert.Equal("PERMIT_APPLICATION_REJECTED", note.notification_type);
+        Assert.Contains("A-01", note.body);
+        Assert.Contains(await verify.AuditLogs.Select(a => a.action).ToListAsync(), a => a == "PERMIT_REJECTED");
+        Assert.False(await verify.RentalContracts.AnyAsync());
+    }
+
+    [Fact]
+    public async Task A_rental_decision_needs_the_status_the_officer_saw_and_the_officers_own_ward()
+    {
+        using var f = await Fixture.Create();
+        var otherWard = new WardActor(2, 2, "Cán bộ 2", "Chủ tịch UBND Phường 2");
+
+        await Assert.ThrowsAsync<ConflictException>(() => f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 1, new WardRentalApplicationDecision("REJECT", "Lý do", "UNDER_REVIEW"), default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.NewService().DecideRentalApplicationAsync(
+            otherWard, 1, new WardRentalApplicationDecision("REJECT", "Lý do", "PENDING"), default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.NewService().GetRentalApplicationDetailAsync(otherWard, 1, default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 999, new WardRentalApplicationDecision("APPROVE", "Lý do", "PENDING"), default));
+    }
+
+    [Fact]
+    public async Task An_application_whose_registration_is_not_approved_shows_the_blocker_and_cannot_be_approved()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            seed.RentalApplications.Add(new RentalApplication { application_id = 3, registration_id = 2, slot_id = 100,
+                application_method = "MANUAL_SELECTED", application_status = "PENDING", requested_term_days = 30 });
+            await seed.SaveChangesAsync();
+        }
+
+        var detail = await f.NewService().GetRentalApplicationDetailAsync(f.Actor, 3, default);
+        Assert.Contains(detail.Blockers, b => b.Contains("BR-16"));
+
+        var ex = await Assert.ThrowsAsync<DomainRuleException>(() => f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 3, new WardRentalApplicationDecision("APPROVE", "Đạt", "PENDING"), default));
+        Assert.Contains("BR-16", ex.Message);
+    }
+
+    // ---- On-site inspection: position check and photo analysis ----
+
+    [Fact]
+    public async Task Inspecting_far_from_the_slot_warns_and_an_ai_photo_check_is_logged_against_the_scan()
+    {
+        using var f = await Fixture.Create();
+        var (ownPayload, _) = await SeedPermitsInTwoWards(f);
+        var ai = new VisionAi();
+
+        // The slot sits at (10, 106); 0.01° of latitude is ~1.1 km away.
+        var result = await f.NewService(ai).InspectPermitAsync(f.Actor,
+            new InspectWardPermitRequest(ownPayload, 10.01, 106, "/api/uploads/evidence/1/0123456789abcdef0123456789abcdef.jpg"), default);
+
+        Assert.True(result.Found);
+        Assert.False(result.IsLocationMatched);
+        Assert.True(result.DistanceMeters > 1000);
+        Assert.Contains("lệch vị trí", result.LocationWarning);
+        Assert.NotNull(result.AiVisionResult);
+        Assert.True(result.AiVisionResult!.DetectedEncroachment);
+        Assert.NotNull(result.AiVisionResult.AiLogId);
+        Assert.Equal(1, ai.PhotoCalls);
+        using var verify = f.NewDb();
+        var scan = await verify.PermitScanLogs.SingleAsync();
+        Assert.Equal(10.01m, scan.latitude);
+        Assert.NotNull(scan.photo_url);
+    }
+
+    [Fact]
+    public async Task Inspecting_at_the_slot_matches_the_position_and_skips_the_photo_check_without_a_photo()
+    {
+        using var f = await Fixture.Create();
+        var (ownPayload, _) = await SeedPermitsInTwoWards(f);
+        var ai = new VisionAi();
+
+        var result = await f.NewService(ai).InspectPermitAsync(f.Actor,
+            new InspectWardPermitRequest(ownPayload, 10.00001, 106.00001, null), default);
+
+        Assert.True(result.IsLocationMatched);
+        Assert.Null(result.LocationWarning);
+        Assert.Null(result.AiVisionResult);
+        Assert.Equal(0, ai.PhotoCalls);
+    }
+
+    // ---- The biên bản carries every fact that was recorded ----
+
+    [Fact]
+    public async Task The_bien_ban_lists_the_violators_identity_witness_containment_explanation_and_delivery()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            var reg = await seed.BusinessRegistrations.SingleAsync(r => r.registration_id == 1);
+            reg.owner_gender = "FEMALE";
+            reg.owner_date_of_birth = new DateOnly(1985, 4, 12);
+            reg.owner_nationality = "Việt Nam";
+            reg.id_number = "048185000123";
+            reg.id_issued_date = new DateOnly(2021, 6, 1);
+            reg.id_issued_place = "Cục Cảnh sát QLHC về TTXH";
+            reg.permanent_address = "12 Lê Duẩn, Hải Châu, Đà Nẵng";
+            await seed.SaveChangesAsync();
+        }
+        var service = f.NewService();
+        await service.RecordViolationAsync(f.Actor, new RecordWardViolationRequest(
+            null, 100, 10, "UNAUTHORIZED_BUSINESS_USE", "Kê bàn ghế lấn lối đi", null,
+            WitnessName: "Trần Văn Chứng", WitnessRole: "WITNESS",
+            WitnessOccupation: "Bảo vệ tổ dân phố", WitnessAddress: "5 Hùng Vương",
+            ContainmentMeasures: "Yêu cầu thu dọn bàn ghế ngay",
+            ExplanationRequired: true, ExplanationMethod: "WRITTEN"), default);
+        long violationId;
+        using (var read = f.NewDb()) violationId = (await read.Violations.SingleAsync()).violation_id;
+        await service.RecordExplanationAsync(f.Actor, violationId, new RecordExplanationRequest("Tôi xin khắc phục ngay."), default);
+        await service.DeliverViolationAsync(f.Actor, violationId, new DeliverViolationRequest("Chủ hộ A", false, null), default);
+
+        var doc = await service.GenerateViolationDocumentAsync(f.Actor, violationId, default);
+
+        using var stream = new MemoryStream(doc.Content);
+        using var word = WordprocessingDocument.Open(stream, false);
+        var text = word.MainDocumentPart!.Document!.Body!.InnerText;
+        Assert.Contains("Giới tính: Nữ", text);
+        Assert.Contains("12/04/1985", text);
+        Assert.Contains("Quốc tịch: Việt Nam", text);
+        Assert.Contains("Nơi ở hiện tại: 12 Lê Duẩn", text);
+        Assert.Contains("048185000123; ngày cấp: 01/06/2021; nơi cấp: Cục Cảnh sát QLHC về TTXH", text);
+        Assert.Contains("Nghề nghiệp: Bảo vệ tổ dân phố", text);
+        Assert.Contains("Địa chỉ: 5 Hùng Vương", text);
+        Assert.Contains("Yêu cầu thu dọn bàn ghế ngay", text);
+        Assert.Contains("Đã nhận giải trình", text);
+        Assert.Contains("Tôi xin khắc phục ngay.", text);
+        Assert.Contains("Biên bản đã giao trực tiếp cho Chủ hộ A", text);
+    }
+
+    [Fact]
+    public async Task The_bien_ban_says_when_the_violator_refused_to_take_it()
+    {
+        using var f = await Fixture.Create();
+        var service = f.NewService();
+        await service.RecordViolationAsync(f.Actor, new RecordWardViolationRequest(
+            null, 100, 10, "UNAUTHORIZED_BUSINESS_USE", "Vi phạm", null), default);
+        long violationId;
+        using (var read = f.NewDb()) violationId = (await read.Violations.SingleAsync()).violation_id;
+        await service.DeliverViolationAsync(f.Actor, violationId, new DeliverViolationRequest(null, true, "Bỏ đi"), default);
+
+        var doc = await service.GenerateViolationDocumentAsync(f.Actor, violationId, default);
+
+        using var stream = new MemoryStream(doc.Content);
+        using var word = WordprocessingDocument.Open(stream, false);
+        Assert.Contains("Người vi phạm từ chối nhận biên bản. Lý do: Bỏ đi", word.MainDocumentPart!.Document!.Body!.InnerText);
+    }
+
+    // ---- Risk queue ----
+
+    [Fact]
+    public async Task Risk_queue_scores_recent_violations_and_an_unverified_fast_track_file()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            var reg = await seed.BusinessRegistrations.SingleAsync(r => r.registration_id == 2);
+            reg.fast_track_flag = true;
+            reg.id_number = null;
+            await seed.SaveChangesAsync();
+        }
+        var service = f.NewService();
+        for (var i = 0; i < 4; i++)
+        {
+            await service.RecordViolationAsync(f.Actor, new RecordWardViolationRequest(
+                null, 100, 11, "UNAUTHORIZED_BUSINESS_USE", $"Vi phạm {i}", null), default);
+        }
+
+        var queue = await service.GetRiskQueueAsync(f.Actor, default);
+
+        var item = Assert.Single(queue, q => q.RegistrationId == "2");
+        Assert.Contains(item.Breakdown, b => b.Reason == "4 vi phạm trong 90 ngày qua" && b.Points == 9);
+        Assert.Contains(item.Breakdown, b => b.Reason.Contains("xét nhanh") && b.Points == 5);
+        Assert.Empty(await service.GetRiskQueueAsync(new WardActor(2, 2, "Cán bộ 2", "Chủ tịch"), default));
+    }
+
+    private sealed class VisionAi : IAiComplianceService
+    {
+        private readonly NoOpAiComplianceService inner = new();
+        public int PhotoCalls { get; private set; }
+        public Task<AiIdExtractionResult> ExtractIdDocumentAsync(IReadOnlyList<WardEvidenceDto> evidence, CancellationToken ct) => inner.ExtractIdDocumentAsync(evidence, ct);
+        public Task<AiDocumentCheckResult> CompareDeclaredProfileAsync(string declaredName, string? extractedIdNumber, string declaredAddress, AiIdExtractionResult extraction, CancellationToken ct) =>
+            inner.CompareDeclaredProfileAsync(declaredName, extractedIdNumber, declaredAddress, extraction, ct);
+        public Task<AiEncroachmentResult> AnalyzeInspectionPhotoAsync(string photoUrl, double? slotWidth, double? slotLength, CancellationToken ct)
+        {
+            PhotoCalls++;
+            return Task.FromResult(new AiEncroachmentResult(true, 35, "Bàn ghế vượt vạch 35 cm.", new[] { "Bàn nhựa ngoài vạch" }, true));
+        }
+        public Task<AiLegalSuggestion> ClassifyAndDraftAsync(string? description, IReadOnlyList<PenaltyScheduleItemDto> availableSchedules, CancellationToken ct) => inner.ClassifyAndDraftAsync(description, availableSchedules, ct);
+        public Task<string> AnswerVendorAssistantAsync(string question, string? context, CancellationToken ct) => inner.AnswerVendorAssistantAsync(question, context, ct);
+        public Task<AiProposalAssessment> AssessProposalSiteAsync(AiProposalSiteInput input, CancellationToken ct) => inner.AssessProposalSiteAsync(input, ct);
+        public Task<IReadOnlyDictionary<long, string>?> ExplainGeofenceDriftAsync(IReadOnlyList<GeofenceDriftFacts> items, CancellationToken ct) => inner.ExplainGeofenceDriftAsync(items, ct);
+        public Task<AiPriceAdvice?> AdviseZonePriceAsync(ZonePriceFacts facts, CancellationToken ct) => inner.AdviseZonePriceAsync(facts, ct);
+    }
+
     private sealed class Fixture : IDisposable
     {
         public SqliteConnection Connection { get; } = new("Data Source=:memory:");

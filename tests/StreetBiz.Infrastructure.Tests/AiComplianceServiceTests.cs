@@ -654,4 +654,221 @@ public sealed class AiComplianceServiceTests
         advice!.ProposedPricePerDay.Should().Be(29000);
         advice.Explanation.Should().Contain("lấp đầy");
     }
+
+    // ---------------- failure paths: every provider problem ends in an honest fallback ----------------
+
+    private static readonly byte[] Jpeg = { 0xFF, 0xD8, 0xFF, 0xE0 };
+
+    private static HttpResponseMessage Image() =>
+        new(HttpStatusCode.OK) { Content = new ByteArrayContent(Jpeg) { Headers = { ContentType = new("image/jpeg") } } };
+
+    private static HttpResponseMessage Gemini(string text) =>
+        new(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":" +
+                System.Text.Json.JsonSerializer.Serialize(text) + "}]}}]}"),
+        };
+
+    private static HttpResponseMessage Groq(string content) =>
+        new(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"choices\":[{\"message\":{\"content\":" +
+                System.Text.Json.JsonSerializer.Serialize(content) + "}}]}"),
+        };
+
+    private static AiComplianceService FptAndGemini(StubHandler handler)
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AiCompliance:FptAi:ApiKey"] = "test-fpt-key",
+                ["AiCompliance:Gemini:ApiKey"] = "test-gemini-key",
+            })
+            .Build();
+        var pools = new AiKeyPools(config);
+        return new AiComplianceService(new HttpClient(handler), config, NullLogger<AiComplianceService>.Instance, pools,
+            new GeminiVisionClient(new HttpClient(handler), config, NullLogger<GeminiVisionClient>.Instance, pools));
+    }
+
+    private static readonly WardEvidenceDto[] IdCard = { new(1, "IDENTITY_DOCUMENT", "CCCD", "https://files.test/id.jpg") };
+
+    [Theory]
+    [InlineData("http-error")]
+    [InlineData("empty-data")]
+    [InlineData("throws")]
+    public async Task Any_FPT_AI_problem_falls_back_to_Gemini(string problem)
+    {
+        var handler = new StubHandler(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.Contains("files.test")) return Image();
+            if (url.Contains("fpt.ai"))
+            {
+                return problem switch
+                {
+                    "http-error" => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("down") },
+                    "empty-data" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"errorCode\":0,\"data\":[]}") },
+                    _ => throw new HttpRequestException("connection reset"),
+                };
+            }
+            return Gemini("{\"idNumber\":\"048095000111\",\"fullName\":\"LE THI C\",\"address\":\"Da Nang\",\"confidencePercent\":90}");
+        });
+
+        var result = await FptAndGemini(handler).ExtractIdDocumentAsync(IdCard, default);
+
+        result.IsAiGenerated.Should().BeTrue();
+        result.Source.Should().Be("Gemini Vision");
+        result.IdNumber.Should().Be("048095000111");
+    }
+
+    [Fact]
+    public async Task An_unreadable_Gemini_answer_gives_an_empty_non_AI_extraction()
+    {
+        var handler = new StubHandler(req => req.RequestUri!.ToString().Contains("files.test") ? Image() : Gemini("this is not json"));
+
+        var result = await BuildService(handler).ExtractIdDocumentAsync(IdCard, default);
+
+        result.IsAiGenerated.Should().BeFalse();
+        result.IdNumber.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task No_evidence_at_all_gives_an_empty_non_AI_extraction_without_a_call()
+    {
+        var service = BuildService(new StubHandler(_ => throw new InvalidOperationException("must not call")));
+
+        var result = await service.ExtractIdDocumentAsync(Array.Empty<WardEvidenceDto>(), default);
+
+        result.IsAiGenerated.Should().BeFalse();
+        result.ConfidencePercent.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_non_AI_extraction_is_never_scored_as_a_match()
+    {
+        var service = BuildService(new StubHandler(_ => throw new InvalidOperationException("local")));
+
+        var result = await service.CompareDeclaredProfileAsync("Nguyễn Văn A", "048095001234", "Đà Nẵng",
+            new AiIdExtractionResult(null, null, null, 0, false), default);
+
+        result.IsMatch.Should().BeFalse();
+        result.NeedsManualVerification.Should().BeTrue();
+        result.IsAiGenerated.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Gemini Vision", "[AI - Gemini Vision]")]
+    [InlineData("Other", "[AI]")]
+    public async Task A_malformed_number_and_a_tampering_alert_both_lower_the_score_and_the_source_is_named(string source, string tag)
+    {
+        var service = BuildService(new StubHandler(_ => throw new InvalidOperationException("local")));
+        var extraction = new AiIdExtractionResult("12AB", "Nguyễn Văn A", "Đà Nẵng", 95, true, source, "Ảnh có dấu hiệu chỉnh sửa");
+
+        var result = await service.CompareDeclaredProfileAsync("Nguyễn Văn A", "12AB", "Đà Nẵng", extraction, default);
+
+        result.Discrepancies.Should().Contain(d => d.Contains("12 chữ số"));
+        result.Discrepancies.Should().Contain(d => d.Contains("Cảnh báo thị giác"));
+        result.MatchPercentage.Should().BeLessThan(85);
+        result.NeedsManualVerification.Should().BeTrue();
+        result.Summary.Should().StartWith(tag);
+    }
+
+    [Fact]
+    public async Task An_unreadable_inspection_photo_answer_is_reported_as_not_AI()
+    {
+        var handler = new StubHandler(req => req.RequestUri!.ToString().Contains("files.test") ? Image() : Gemini("{broken"));
+
+        var result = await BuildService(handler).AnalyzeInspectionPhotoAsync("https://files.test/scene.jpg", 2, 3, default);
+
+        result.IsAiGenerated.Should().BeFalse();
+        result.DetectedEncroachment.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_readable_inspection_answer_lists_its_visual_cues()
+    {
+        var handler = new StubHandler(req => req.RequestUri!.ToString().Contains("files.test")
+            ? Image()
+            : Gemini("{\"detectedEncroachment\":true,\"encroachmentDistanceCm\":40,\"analysis\":\"Lấn 40 cm\",\"visualCues\":[\"Bàn ngoài vạch\",\"\",null]}"));
+
+        var result = await BuildService(handler).AnalyzeInspectionPhotoAsync("https://files.test/scene.jpg", 2, 3, default);
+
+        result.IsAiGenerated.Should().BeTrue();
+        result.DetectedEncroachment.Should().BeTrue();
+        result.VisualCues.Should().Equal("Bàn ngoài vạch");
+    }
+
+    [Theory]
+    [InlineData("gemini-garbage")]
+    [InlineData("satellite-not-image")]
+    [InlineData("satellite-throws")]
+    public async Task Proposal_assessment_survives_a_bad_satellite_crop_or_answer(string problem)
+    {
+        var handler = new StubHandler(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (!url.Contains("googleapis.com"))
+            {
+                return problem switch
+                {
+                    "satellite-not-image" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"error\":1}") },
+                    "satellite-throws" => throw new HttpRequestException("timeout"),
+                    _ => Image(),
+                };
+            }
+            return problem == "gemini-garbage"
+                ? Gemini("not json at all")
+                : Gemini("{\"feasibility\":\"NEEDS_SURVEY\",\"summary\":\"Cần khảo sát\",\"concerns\":[]}");
+        });
+
+        var result = await BuildService(handler).AssessProposalSiteAsync(ProposalInput(), default);
+
+        result.Should().NotBeNull();
+        if (problem == "gemini-garbage")
+        {
+            result.IsAiGenerated.Should().BeFalse();
+        }
+    }
+
+    [Theory]
+    [InlineData("http-error")]
+    [InlineData("garbage")]
+    public async Task Groq_problems_give_no_drift_explanation_and_no_price_advice(string problem)
+    {
+        var handler = new StubHandler(_ => problem == "http-error"
+            ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("rate limited") }
+            : Groq("not json"));
+        var service = BuildGroqOnlyService(handler);
+        var drift = new[] { new GeofenceDriftFacts(1, "NVL-01", "Đường Nguyễn Văn Linh", 6, 4, 95, 95, 0, DriftPatterns.ConsistentDirection) };
+        var facts = new ZonePriceFacts(2, "Đường Hoàng Diệu", 25000, 90, 3, 261, 270, 96.7, 5, 0, 1, 0,
+            PriceDirections.Raise, 28000, 20000, 30000, null, null);
+
+        (await service.ExplainGeofenceDriftAsync(drift, default)).Should().BeNull();
+        (await service.AdviseZonePriceAsync(facts, default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Without_a_Groq_key_an_unmatched_description_drafts_from_the_first_schedule_row()
+    {
+        var service = BuildGroqOnlyService(new StubHandler(_ => throw new InvalidOperationException("no key")), groqKey: null);
+        var schedules = new[] { new PenaltyScheduleItemDto(7, "HYGIENE_LITTERING", "Xả rác", 1500000, "Nghị định 45/2022/NĐ-CP") };
+
+        var result = await service.ClassifyAndDraftAsync("một mô tả không khớp từ khoá nào", schedules, default);
+
+        result.IsAiGenerated.Should().BeFalse();
+        result.PenaltyScheduleId.Should().Be(7);
+        result.LegalBasis.Should().Be("Nghị định 45/2022/NĐ-CP");
+    }
+
+    [Fact]
+    public async Task The_vendor_assistant_answers_from_Groq_and_has_a_plain_answer_without_a_key()
+    {
+        var offline = BuildGroqOnlyService(new StubHandler(_ => throw new InvalidOperationException("no key")), groqKey: null);
+        (await offline.AnswerVendorAssistantAsync("Phí thuê ô bao nhiêu?", null, default))
+            .Should().Contain("chế độ cơ bản");
+
+        var online = BuildGroqOnlyService(new StubHandler(_ => Groq("Phí thuê ô tuỳ theo tuyến.")));
+        (await online.AnswerVendorAssistantAsync("Phí thuê ô bao nhiêu?", "Hộ ở Hải Châu", default))
+            .Should().Contain("tuỳ theo tuyến");
+    }
 }

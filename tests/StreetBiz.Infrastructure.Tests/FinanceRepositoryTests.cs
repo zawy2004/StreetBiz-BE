@@ -495,6 +495,102 @@ public sealed class FinanceRepositoryTests
         Assert.Equal(PaymentCallbackOutcome.Duplicate, again.Outcome);
     }
 
+    // ---------------- fines collected at the ward office, their invoice and reminders ----------------
+
+    [Fact]
+    public async Task A_fine_paid_at_the_ward_office_is_paid_invoiced_and_closes_the_vendors_open_checkout()
+    {
+        using var f = await Fixture.Create();
+        await SeedPenaltiesAndPayments(f);
+        f.Db.PaymentTransactions.Add(new PaymentTransaction { transaction_id = 80, penalty_id = 1, idempotency_key = "IDEM-OPEN-FINE",
+            payment_purpose = PaymentPurposes.Penalty, provider = "MOMO", amount = 500_000m, transaction_status = "PENDING",
+            created_at = MorningOf26th.UtcDateTime.AddHours(-1) });
+        var penalty = await f.Db.Penalties.SingleAsync(p => p.penalty_id == 1);
+        penalty.decision_number = "15/QĐ-XPHC";
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+        var repository = f.Repository();
+
+        var transactionId = await repository.RecordOfflinePaymentAsync(1, 1, null, 1, "CASH", "PT-0001", "Thu tại bộ phận một cửa", default);
+
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(PenaltyStatuses.Paid, (await f.Db.Penalties.SingleAsync(p => p.penalty_id == 1)).penalty_status);
+        Assert.Equal("SUCCESS", await StatusOf(f, transactionId));
+        Assert.Equal("FAILED", await StatusOf(f, 80));
+        var invoice = await f.Db.Invoices.SingleAsync(i => i.penalty_id == 1);
+        Assert.Equal(500_000m, invoice.amount);
+        Assert.Equal(Vendor, invoice.vendor_id);
+        Assert.Contains(await f.Db.AuditLogs.Select(a => a.action).ToListAsync(), a => a == "OFFLINE_PAYMENT_RECORDED");
+        Assert.Contains(await f.Db.Notifications.Where(n => n.user_id == Vendor).Select(n => n.title).ToListAsync(),
+            t => t == "Thanh toán tiền phạt thành công");
+
+        var listed = Assert.Single(await repository.ListInvoicesAsync(Vendor, default), i => i.PenaltyId == 1);
+        Assert.Equal("Lấn ra ngoài ô", listed.ViolationLabel);
+        var document = await repository.GetInvoiceDocumentAsync(Vendor, invoice.invoice_id, default);
+        Assert.NotNull(document);
+        Assert.Equal("15/QĐ-XPHC", document!.DecisionNumber);
+        Assert.Equal("PT-0001", document.ProviderReference);
+        Assert.Equal("S-01", document.SlotCode);
+        Assert.Equal("Vendor", document.BusinessName);
+        Assert.Null(await repository.GetInvoiceDocumentAsync(999, invoice.invoice_id, default));
+
+        // Paid once: a second collection is refused.
+        await Assert.ThrowsAsync<DomainRuleException>(() =>
+            repository.RecordOfflinePaymentAsync(1, 1, null, 1, "CASH", "PT-0002", null, default));
+    }
+
+    [Fact]
+    public async Task An_office_payment_needs_exactly_one_target_in_the_officers_ward_that_is_still_payable()
+    {
+        using var f = await Fixture.Create();
+        await SeedPenaltiesAndPayments(f);
+        var repository = f.Repository();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            repository.RecordOfflinePaymentAsync(1, 1, null, null, "CASH", null, null, default));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            repository.RecordOfflinePaymentAsync(1, 1, PastDueItem, 1, "CASH", null, null, default));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            repository.RecordOfflinePaymentAsync(2, 1, null, 1, "CASH", null, null, default));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            repository.RecordOfflinePaymentAsync(2, 1, PastDueItem, null, "CASH", null, null, default));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            repository.RecordOfflinePaymentAsync(1, 1, null, 999, "CASH", null, null, default));
+        await Assert.ThrowsAsync<DomainRuleException>(() =>
+            repository.RecordOfflinePaymentAsync(1, 1, SupersededItem, null, "CASH", null, null, default));
+        await Assert.ThrowsAsync<DomainRuleException>(() =>
+            repository.RecordOfflinePaymentAsync(1, 1, null, 2, "CASH", null, null, default));
+    }
+
+    [Fact]
+    public async Task The_sweep_reminds_about_an_unpaid_fine_once_a_day_after_the_wards_grace_period_only()
+    {
+        using var f = await Fixture.Create();
+        await SeedPenaltiesAndPayments(f);
+        var repository = f.Repository();
+
+        // No ward configured a grace period: no fine reminders at all.
+        Assert.Equal(0, (await repository.RunFeeReminderSweepAsync(new DateOnly(2026, 9, 26), default)).PenaltyReminderCount);
+
+        f.Db.WardCompliancePolicies.Add(new WardCompliancePolicy { ward_unit_id = 1, unpaid_penalty_grace_days = 5, updated_by = 1, updated_at = DateTime.UtcNow });
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+        // The unpaid fine is three days old: still inside a five-day grace period.
+        Assert.Equal(0, (await repository.RunFeeReminderSweepAsync(new DateOnly(2026, 9, 26), default)).PenaltyReminderCount);
+
+        var policy = await f.Db.WardCompliancePolicies.SingleAsync();
+        policy.unpaid_penalty_grace_days = 2;
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(1, (await repository.RunFeeReminderSweepAsync(new DateOnly(2026, 9, 26), default)).PenaltyReminderCount);
+        Assert.Equal(0, (await repository.RunFeeReminderSweepAsync(new DateOnly(2026, 9, 26), default)).PenaltyReminderCount);
+
+        var reminder = await f.Db.Notifications.SingleAsync(n => n.notification_type == FinanceNotificationTypes.PenaltyOverdue);
+        Assert.Equal(Vendor, reminder.user_id);
+        Assert.Contains("500.000", reminder.body);
+        Assert.Contains("quá 3 ngày", reminder.body);
+    }
+
     private static async Task<string> StatusOf(Fixture f, long transactionId) =>
         (await f.Db.PaymentTransactions.AsNoTracking().SingleAsync(t => t.transaction_id == transactionId)).transaction_status;
 
