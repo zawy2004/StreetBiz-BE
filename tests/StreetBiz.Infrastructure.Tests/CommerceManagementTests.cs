@@ -1275,19 +1275,27 @@ public sealed class CommerceManagementTests
     }
 
     [Fact]
-    public async Task Provider_reference_is_written_once_and_a_different_one_is_refused()
+    public async Task A_replayed_checkout_keeps_the_latest_reference_and_the_first_attempt_still_pays()
     {
+        // MoMo gives each create call a new orderId, so a retried (or doubled) request with the same
+        // Idempotency-Key comes back with a second reference. It replaces the first instead of failing
+        // the request, and a payment made on the first attempt's page still lands on this order.
         using var f = await Fixture.Create();
         var cartId = await AddCart(f);
-        await f.Repository.CheckoutAsync(2, cartId, "MOMO", "provider-ref", default);
+        var checkout = await f.Repository.CheckoutAsync(2, cartId, "MOMO", "provider-ref", default);
         var id = (await f.Db.PaymentTransactions.AsNoTracking().SingleAsync(p => p.idempotency_key == "provider-ref")).transaction_id;
 
         await f.Repository.SetPaymentProviderReferenceAsync(id, "MOMO-REF-1", default);
         await f.Repository.SetPaymentProviderReferenceAsync(id, "MOMO-REF-1", default);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            f.Repository.SetPaymentProviderReferenceAsync(id, "MOMO-REF-2", default));
+        await f.Repository.SetPaymentProviderReferenceAsync(id, "MOMO-REF-2", default);
         f.Db.ChangeTracker.Clear();
-        Assert.Equal("MOMO-REF-1", (await f.Db.PaymentTransactions.FindAsync(id))!.provider_reference);
+        Assert.Equal("MOMO-REF-2", (await f.Db.PaymentTransactions.FindAsync(id))!.provider_reference);
+
+        var late = await f.Repository.ApplyPaymentCallbackAsync(new PaymentCallbackData(
+            "MOMO", "MOMO-REF-1", "provider-ref", 25000, "SUCCESS", "{}", true), default);
+        Assert.Equal(PaymentCallbackOutcome.Applied, late.Outcome);
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal("PLACED", (await f.Db.Orders.FindAsync(checkout.Order!.OrderId))!.order_status);
     }
 
     [Fact]

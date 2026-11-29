@@ -515,20 +515,17 @@ public sealed partial class CommerceRepository(
         string providerReference,
         CancellationToken cancellationToken)
     {
+        // The latest attempt's reference wins. MoMo gives every create call a fresh orderId (it refuses
+        // one it has seen), so a replay of the same Idempotency-Key -- a retried request, or two tabs
+        // sending it at once -- comes back with a new reference. Refusing it answered the customer with
+        // a 500 for an order that exists. The callback of an earlier attempt still finds this payment
+        // by the Idempotency-Key it carries (ApplyPaymentCallbackAsync), as fee payments already do.
         var payment = await db.PaymentTransactions.SingleAsync(
             row => row.transaction_id == transactionId, cancellationToken);
-        if (payment.provider_reference is null)
+        if (!string.Equals(payment.provider_reference, providerReference, StringComparison.Ordinal))
         {
             payment.provider_reference = providerReference;
             await db.SaveChangesAsync(cancellationToken);
-        }
-        else if (!string.Equals(
-                     payment.provider_reference,
-                     providerReference,
-                     StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                "The payment provider returned a different reference for the same idempotency key.");
         }
     }
 

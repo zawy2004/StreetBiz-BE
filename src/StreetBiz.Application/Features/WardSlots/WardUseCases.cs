@@ -6,7 +6,8 @@ using StreetBiz.Application.Common.Security;
 
 namespace StreetBiz.Application.Features.WardSlots;
 
-public sealed record WardProfile(string UserId, int WardId, string Name, string? SanctionAuthorityTitle = null);
+/// <param name="WardName">The ward's own name ("Phường Hải Châu 1"), shown in the officer's header.</param>
+public sealed record WardProfile(string UserId, int WardId, string Name, string? SanctionAuthorityTitle = null, string? WardName = null);
 
 public interface IWardActorContext
 {
@@ -52,7 +53,9 @@ public sealed class WardActorContext(
 
 public sealed record GetWardProfileQuery : IRequest<WardProfile>;
 
-public sealed class GetWardProfileQueryHandler(IWardActorContext actorContext)
+public sealed class GetWardProfileQueryHandler(
+    IWardActorContext actorContext,
+    IAdministrativeUnitRepository? units = null)
     : IRequestHandler<GetWardProfileQuery, WardProfile>
 {
     public async Task<WardProfile> Handle(
@@ -60,8 +63,11 @@ public sealed class GetWardProfileQueryHandler(IWardActorContext actorContext)
         CancellationToken cancellationToken)
     {
         var actor = await actorContext.RequireAsync(cancellationToken);
+        var wardName = units is null
+            ? null
+            : (await units.ListWardsAsync(cancellationToken)).FirstOrDefault(w => w.UnitId == actor.WardId)?.UnitName;
         return new WardProfile(actor.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            actor.WardId, actor.Name, actor.SanctionAuthorityTitle);
+            actor.WardId, actor.Name, actor.SanctionAuthorityTitle, wardName);
     }
 }
 
