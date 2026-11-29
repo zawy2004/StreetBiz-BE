@@ -40,8 +40,13 @@ public sealed class LocalFileStorage(Microsoft.Extensions.Options.IOptions<Stora
 
     public Task DeleteAsync(string relativePath, CancellationToken cancellationToken)
     {
-        // File.Delete does nothing for a missing file.
-        File.Delete(Resolve(relativePath));
+        // File.Delete does nothing for a missing file but throws for a missing folder: either way the
+        // file is gone, which is what the caller asked for.
+        var path = Resolve(relativePath);
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
         return Task.CompletedTask;
     }
 
