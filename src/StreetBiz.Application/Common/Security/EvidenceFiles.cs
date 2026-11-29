@@ -18,6 +18,12 @@ public static partial class EvidenceFiles
     /// </summary>
     public static readonly TimeSpan RetentionPeriod = TimeSpan.FromDays(365 * 2);
 
+    /// <summary>
+    /// What <c>file_url</c> holds once the retention sweep has deleted the file: it parses as no
+    /// upload, so nothing can fetch, serve or re-attach it.
+    /// </summary>
+    public const string DisposedUrl = "disposed:retention-expired";
+
     public const string InvalidType = "Chỉ chấp nhận ảnh JPG, PNG, WEBP hoặc file PDF.";
     public const string TooLarge = "Dung lượng file tối đa 5 MB.";
 
