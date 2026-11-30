@@ -69,6 +69,8 @@ public partial class StreetBizDbContext : DbContext
 
     public virtual DbSet<OtpChallenge> OtpChallenges { get; set; }
 
+    public virtual DbSet<EmailVerification> EmailVerifications { get; set; }
+
     public virtual DbSet<PaymentCallbackEvent> PaymentCallbackEvents { get; set; }
 
     public virtual DbSet<PaymentTransaction> PaymentTransactions { get; set; }
@@ -726,6 +728,23 @@ public partial class StreetBizDbContext : DbContext
             entity.Property(e => e.max_attempts).HasDefaultValue((byte)5);
             entity.Property(e => e.phone_number).HasMaxLength(15);
             entity.Property(e => e.purpose).HasMaxLength(20);
+        });
+
+        modelBuilder.Entity<EmailVerification>(entity =>
+        {
+            entity.HasKey(e => e.verification_id);
+
+            entity.HasIndex(e => new { e.user_id, e.created_at }, "IX_EmailVerifications_User");
+
+            entity.Property(e => e.code_hash).HasMaxLength(32);
+            entity.Property(e => e.created_at).HasDefaultValueSql("(sysutcdatetime())");
+            entity.Property(e => e.email).HasMaxLength(254);
+            entity.Property(e => e.max_attempts).HasDefaultValue((byte)5);
+
+            entity.HasOne(d => d.user).WithMany(p => p.EmailVerifications)
+                .HasForeignKey(d => d.user_id)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_EmailVerifications_User");
         });
 
         modelBuilder.Entity<PaymentCallbackEvent>(entity =>
@@ -1387,6 +1406,8 @@ public partial class StreetBizDbContext : DbContext
                 .HasDefaultValue("ACTIVE");
             entity.Property(e => e.created_at).HasDefaultValueSql("(sysutcdatetime())");
             entity.Property(e => e.failed_login_count).HasDefaultValue(0);
+            entity.Property(e => e.email).HasMaxLength(254);
+            entity.Property(e => e.email_notifications_enabled).HasDefaultValue(true);
             entity.Property(e => e.full_name).HasMaxLength(150);
             entity.Property(e => e.password_hash).HasMaxLength(255);
             entity.Property(e => e.phone_number).HasMaxLength(15);

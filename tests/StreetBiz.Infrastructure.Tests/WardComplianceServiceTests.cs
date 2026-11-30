@@ -51,6 +51,27 @@ public sealed class WardComplianceServiceTests
     }
 
     [Fact]
+    public async Task A_decided_rental_application_cannot_be_decided_again_even_with_its_current_status()
+    {
+        using var f = await Fixture.Create();
+        await f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 1, new WardRentalApplicationDecision("APPROVE", "Đạt yêu cầu", "PENDING"), default);
+        await f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 2, new WardRentalApplicationDecision("REJECT", "Ô đã có người thuê", "PENDING"), default);
+
+        // A stale page sends the status it now shows: that matches, but the application is closed.
+        await Assert.ThrowsAsync<ConflictException>(() => f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 1, new WardRentalApplicationDecision("REJECT", "Đổi ý", "APPROVED"), default));
+        await Assert.ThrowsAsync<ConflictException>(() => f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 2, new WardRentalApplicationDecision("APPROVE", "Đổi ý", "REJECTED"), default));
+
+        using var verify = f.NewDb();
+        Assert.Equal("APPROVED", (await verify.RentalApplications.SingleAsync(a => a.application_id == 1)).application_status);
+        Assert.Equal("REJECTED", (await verify.RentalApplications.SingleAsync(a => a.application_id == 2)).application_status);
+        Assert.Equal(1, await verify.RentalContracts.CountAsync(c => c.slot_id == 100 && c.contract_status == "ACTIVE"));
+    }
+
+    [Fact]
     public async Task An_event_zones_rental_application_is_blocked_once_the_term_outruns_the_event()
     {
         using var f = await Fixture.Create();
