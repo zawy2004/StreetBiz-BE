@@ -851,6 +851,15 @@ public sealed class WardComplianceService(
                 throw new ConflictException("Đơn đã được xử lý hoặc thay đổi trạng thái trước đó. Vui lòng tải lại.");
             }
 
+            // ExpectedStatus only proves the officer saw the current status, not that the
+            // application is still open: without this, "REJECT" with ExpectedStatus=APPROVED
+            // marked an approved application rejected while its contract and permit stayed
+            // ACTIVE, and a rejected or withdrawn one could be approved after the fact.
+            if (app.application_status is not ("PENDING" or "UNDER_REVIEW"))
+            {
+                throw new ConflictException("Đơn này đã được xử lý xong, không thể quyết định lại.");
+            }
+
             var isApprove = string.Equals(decision.Decision, "APPROVE", StringComparison.OrdinalIgnoreCase);
 
             if (isApprove)
