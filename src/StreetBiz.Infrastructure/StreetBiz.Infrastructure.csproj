@@ -24,7 +24,7 @@
          older, more vulnerable build out of the output. Re-check the PDF tests when PdfSharpCore is upgraded.
          Stay on 3.1.x: 3.2.0+ and 4.x validate a paid Six Labors licence key at build time and fail every
          Release build (and so the Docker publish) without one. Never decode user uploads with it. -->
-    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.2.0" />
     <PackageReference Include="QuestPDF" Version="2026.9.2" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.34">
