@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="color-scheme" content="light">
+<title>Biên lai {{receiptKind}} – {{invoiceNumber}}</title>
+</head>
+<body style="margin:0;padding:0;background:#F5F3EF;-webkit-font-smoothing:antialiased;">
+  <!-- Preheader: the line shown next to the subject in the inbox -->
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#F5F3EF;">Đã ghi nhận {{amount}} cho {{receiptKind}}. Hoá đơn {{invoiceNumber}}.</div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F5F3EF;padding:32px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0"
+             style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(17,28,43,.08);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+
+        <!-- Header: StreetBiz mark + wordmark, section label -->
+        <tr><td style="background:#ffffff;padding:24px 40px 20px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+            <td style="vertical-align:middle;">
+              <img src="{{logoUrl}}" alt="StreetBiz" width="40" height="40" style="display:inline-block;width:40px;height:40px;border:0;vertical-align:middle;" />
+              <span style="display:inline-block;vertical-align:middle;margin-left:10px;font-size:22px;font-weight:800;letter-spacing:-0.3px;color:#111C2B;">Street<span style="color:#FF6A1F;">Biz</span></span>
+            </td>
+            <td align="right" style="vertical-align:middle;font-size:11px;font-weight:700;color:#B53F08;letter-spacing:1px;text-transform:uppercase;">Tài chính</td>
+          </tr></table>
+        </td></tr>
+        <!-- Kerb stripe: the painted sidewalk edge of the StreetBiz look (solid orange where gradients are not drawn) -->
+        <tr><td style="height:6px;line-height:6px;font-size:0;background-color:#FF6A1F;background-image:repeating-linear-gradient(90deg,#FF6A1F 0,#FF6A1F 28px,#ffffff 28px,#ffffff 36px,#0A5FA8 36px,#0A5FA8 44px,#ffffff 44px,#ffffff 52px);">&nbsp;</td></tr>
+
+        <!-- Body -->
+        <tr><td style="padding:36px 40px 32px;">
+          <h1 style="margin:0 0 12px;font-size:24px;line-height:1.3;font-weight:800;color:#111C2B;">Thanh toán thành công</h1>
+          <p style="margin:0 0 24px;font-size:15px;line-height:1.7;color:#3B4656;">Chào {{userName}}, StreetBiz đã ghi nhận khoản thanh toán {{receiptKind}} của bạn sau khi cổng thanh toán xác nhận. Hoá đơn đã được phát hành.</p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFF4EC;border:1px solid #FFD9C2;border-radius:14px;margin:0 0 24px;">
+            <tr><td align="center" style="padding:24px;">
+              <div style="font-size:12px;font-weight:700;color:#B53F08;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px;">Số tiền đã thanh toán</div>
+              <div style="font-size:34px;font-weight:800;color:#111C2B;">{{amount}}</div>
+              <div style="display:inline-block;margin-top:10px;background:#E6F6EC;color:#0A743D;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;">&#10003; Đã thanh toán</div>
+            </td></tr>
+          </table>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 28px;">
+              <tr>
+                <td style="padding:10px 0;border-bottom:1px solid #F1E4D8;font-size:13px;color:#6B7686;width:38%;vertical-align:top;">Số hoá đơn</td>
+                <td style="padding:10px 0;border-bottom:1px solid #F1E4D8;font-size:14px;color:#111C2B;font-weight:600;vertical-align:top;">{{invoiceNumber}}</td>
+              </tr>
+              <tr>
+                <td style="padding:10px 0;border-bottom:1px solid #F1E4D8;font-size:13px;color:#6B7686;width:38%;vertical-align:top;">Nội dung</td>
+                <td style="padding:10px 0;border-bottom:1px solid #F1E4D8;font-size:14px;color:#111C2B;font-weight:600;vertical-align:top;">{{detail}}</td>
+              </tr>
+              <tr>
+                <td style="padding:10px 0;border-bottom:1px solid #F1E4D8;font-size:13px;color:#6B7686;width:38%;vertical-align:top;">Thời gian</td>
+                <td style="padding:10px 0;border-bottom:1px solid #F1E4D8;font-size:14px;color:#111C2B;font-weight:600;vertical-align:top;">{{paidAt}}</td>
+              </tr>
+              <tr>
+                <td style="padding:10px 0;font-size:13px;color:#6B7686;width:38%;vertical-align:top;">Phương thức</td>
+                <td style="padding:10px 0;font-size:14px;color:#111C2B;font-weight:600;vertical-align:top;">{{provider}}</td>
+              </tr>
+          </table>
+          <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:4px auto 0;"><tr>
+            <td style="border-radius:10px;background-color:#B53F08;background:linear-gradient(135deg,#FF6A1F,#B53F08);">
+              <a href="{{ctaUrl}}" style="display:inline-block;padding:14px 36px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">Xem hoá đơn &rarr;</a>
+            </td>
+          </tr></table>
+          <p style="margin:0 0 24px;font-size:15px;line-height:1.7;color:#3B4656;margin:28px 0 0;font-size:13px;color:#6B7686;">Giữ email này làm biên lai. Hoá đơn PDF luôn tải lại được trong mục Tài chính của ứng dụng.</p>
+        </td></tr>
+
+        <!-- Footer -->
+        <tr><td style="background:#111C2B;padding:28px 40px;">
+          <p style="margin:0 0 6px;font-size:18px;font-weight:800;color:#ffffff;">Street<span style="color:#FF8A4C;">Biz</span></p>
+          <p style="margin:0 0 14px;font-size:12px;line-height:1.6;color:#A7B3C0;">Vỉa hè có trật tự, quán có khách. Nền tảng kết nối hộ kinh doanh vỉa hè với UBND phường tại Đà Nẵng.</p>
+          <p style="margin:0;font-size:11px;line-height:1.7;color:#7F8B99;">&copy; {{year}} StreetBiz. Email này được gửi tới {{userEmail}} vì bạn đã xác thực địa chỉ này trên StreetBiz.<br>
+          Không muốn nhận email? Tắt trong <a href="{{siteUrl}}/account" style="color:#FF8A4C;text-decoration:underline;">Tài khoản &gt; Email thông báo</a>. Thông báo trong ứng dụng vẫn được giữ.</p>
+        </td></tr>
+
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>

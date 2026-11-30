@@ -35,6 +35,14 @@ public partial class UserAccount
 
     public string? avatar_url { get; set; }
 
+    public string? email { get; set; }
+
+    public DateTime? email_verified_at { get; set; }
+
+    // Initialised here, not only by the column DEFAULT: EF would otherwise insert the CLR default
+    // (false) for every new account, and nobody would ever receive a mail.
+    public bool email_notifications_enabled { get; set; } = true;
+
     public virtual ICollection<AIAssistanceLog> AIAssistanceLogs { get; set; } = new List<AIAssistanceLog>();
 
     public virtual ICollection<AddressChangeRequest> AddressChangeRequests { get; set; } = new List<AddressChangeRequest>();
@@ -54,6 +62,8 @@ public partial class UserAccount
     public virtual ICollection<Complaint> Complaintcustomer_users { get; set; } = new List<Complaint>();
 
     public virtual ICollection<FoodCategory> FoodCategories { get; set; } = new List<FoodCategory>();
+
+    public virtual ICollection<EmailVerification> EmailVerifications { get; set; } = new List<EmailVerification>();
 
     public virtual ICollection<Notification> Notifications { get; set; } = new List<Notification>();
 
