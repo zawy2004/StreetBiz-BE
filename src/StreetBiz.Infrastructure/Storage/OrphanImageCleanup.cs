@@ -23,12 +23,19 @@ public sealed class OrphanImageCleanupOptions
     /// dish or the store, and may leave the form open for a while.
     /// </summary>
     public int GraceHours { get; set; } = 24;
+
+    /// <summary>
+    /// Private evidence waits longer before it counts as abandoned: a household may take days to
+    /// finish the registration wizard after uploading its CCCD photos.
+    /// </summary>
+    public int EvidenceGraceHours { get; set; } = 168;
 }
 
 /// <summary>
 /// Deletes public photos nothing points at any more: a dish photo replaced by a new one, an upload
 /// whose form was never saved, a removed avatar. Only the public folders (<c>menu/</c>,
-/// <c>avatars/</c>) are swept. Evidence, slot photos and receipts are never touched. A file is kept
+/// <c>avatars/</c>) are swept; slot photos are never touched, and private evidence has its own,
+/// stricter sweep (<see cref="OrphanEvidenceSweeper"/>). A file is kept
 /// when its name appears anywhere it can be referenced: the dish, store and account columns,
 /// chatbot replies (which show dish photos) and the audit log.
 /// </summary>
@@ -102,7 +109,10 @@ public sealed class OrphanImageSweeper(StreetBizDbContext db, IFileStorage stora
     }
 }
 
-/// <summary>Runs <see cref="OrphanImageSweeper"/> on a timer, first after ten minutes so startup stays quick.</summary>
+/// <summary>
+/// Runs <see cref="OrphanImageSweeper"/> and <see cref="OrphanEvidenceSweeper"/> on a timer, first
+/// after ten minutes so startup stays quick.
+/// </summary>
 public sealed class OrphanImageCleanupService(
     IServiceScopeFactory scopeFactory,
     IOptions<OrphanImageCleanupOptions> options,
@@ -123,7 +133,10 @@ public sealed class OrphanImageCleanupService(
             using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(5, settings.IntervalMinutes)), clock);
             do
             {
-                await RunOnceAsync(TimeSpan.FromHours(Math.Max(1, settings.GraceHours)), stoppingToken);
+                await RunOnceAsync(
+                    TimeSpan.FromHours(Math.Max(1, settings.GraceHours)),
+                    TimeSpan.FromHours(Math.Max(24, settings.EvidenceGraceHours)),
+                    stoppingToken);
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));
         }
@@ -132,7 +145,7 @@ public sealed class OrphanImageCleanupService(
         }
     }
 
-    private async Task RunOnceAsync(TimeSpan grace, CancellationToken cancellationToken)
+    private async Task RunOnceAsync(TimeSpan grace, TimeSpan evidenceGrace, CancellationToken cancellationToken)
     {
         try
         {
@@ -147,6 +160,22 @@ public sealed class OrphanImageCleanupService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Orphan image cleanup failed; it will run again on the next tick.");
+        }
+
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var deleted = await scope.ServiceProvider.GetRequiredService<OrphanEvidenceSweeper>()
+                .SweepAsync(evidenceGrace, cancellationToken);
+            if (deleted > 0)
+            {
+                // A count only: file names identify a household's documents.
+                logger.LogInformation("Orphan evidence cleanup deleted {Count} unattached evidence file(s).", deleted);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Orphan evidence cleanup failed; it will run again on the next tick.");
         }
     }
 }

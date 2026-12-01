@@ -18,6 +18,7 @@ public static class FileStorageRegistration
 
         services.Configure<OrphanImageCleanupOptions>(configuration.GetSection(OrphanImageCleanupOptions.SectionName));
         services.AddScoped<OrphanImageSweeper>();
+        services.AddScoped<OrphanEvidenceSweeper>();
         services.AddHostedService<OrphanImageCleanupService>();
 
         // BR-47 / PRI-06: identity papers are deleted once their retention date has passed.
