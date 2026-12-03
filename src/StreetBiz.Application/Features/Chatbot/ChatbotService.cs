@@ -123,6 +123,8 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
                     await Execute("public.food", ChatbotJson.Serialize(new { query = dish }));
                 else if (ChatbotIntent.SlotPermit(actor.Role, request.Content) is { } slotCode)
                     await Execute("ward.slot_permit", ChatbotJson.Serialize(new { slotCode }));
+                else if (ChatbotIntent.WantsAvailableSlot(actor.Role, request.Content))
+                    await Execute("vendor.available_slots", "{}");
                 else if (contextTool is { } context) await Execute(context.Tool, context.Arguments);
                 else if (ChatbotIntent.Tool(actor.Role, request.Content) is { } intent) await Execute(intent, "{}");
             }
@@ -437,6 +439,8 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
     {
         var live = evidence.Where(e => e.Source.Kind == "LIVE_DATA").ToArray();
         var cards = live.SelectMany(e => e.Cards).ToArray();
+        if (live.FirstOrDefault(e => e.Tool == "vendor.available_slots") is { } suggestions)
+            return suggestions.Source.Title;
         if (live.All(e => e.Tool == "public.food"))
         {
             var stalls = cards.Select(c => c.Title).Distinct().Count();
