@@ -494,6 +494,8 @@ public sealed class WardAiInsightsTests
         public Task DeleteZoneAsync(WardActor actor, int zoneId, string versionToken, CancellationToken ct) => throw new NotImplementedException();
         public Task<ZoneImpactPreviewDto> PreviewZoneImpactAsync(WardActor actor, int zoneId, ZoneImpactPreviewRequest request, CancellationToken ct) => throw new NotImplementedException();
         public Task<IReadOnlyList<ConfigHistoryEntryDto>> ListZoneHistoryAsync(WardActor actor, int zoneId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<WardZoneDto> SetZoneStreetAxisAsync(WardActor actor, int zoneId, SetZoneStreetAxisRequest request, CancellationToken ct) => throw new NotImplementedException();
+        public Task<WardZoneDto> SetZonePlannedSlotsAsync(WardActor actor, int zoneId, SetZonePlannedSlotsRequest request, CancellationToken ct) => throw new NotImplementedException();
         public Task<WardSlotGridDto> GetSlotGridAsync(WardActor actor, int? zoneId, CancellationToken ct) => throw new NotImplementedException();
         public Task<SlotMutationResultDto> CreateSlotAsync(WardActor actor, CreateSlotRequest request, CancellationToken ct) => throw new NotImplementedException();
         public Task<SlotMutationResultDto> UpdateSlotAsync(WardActor actor, long slotId, UpdateSlotRequest request, CancellationToken ct) => throw new NotImplementedException();

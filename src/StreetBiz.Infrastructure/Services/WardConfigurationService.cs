@@ -337,6 +337,74 @@ public sealed class WardConfigurationService(
         }, ct);
     }
 
+    private const double MinStreetAxisMeters = 10;
+    private const double MaxStreetAxisMeters = 2_000;
+
+    public async Task<WardZoneDto> SetZoneStreetAxisAsync(WardActor actor, int zoneId, SetZoneStreetAxisRequest request, CancellationToken ct)
+    {
+        await Write(async () =>
+        {
+            var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents)
+                .SingleOrDefaultAsync(z => z.zone_id == zoneId && z.ward_unit_id == actor.WardId, ct)
+                ?? throw ZoneNotFound();
+            EnsureToken(ZoneToken(zone, zone.ZoneFeeComponents), request.VersionToken);
+
+            var axis = request.Axis;
+            if (axis is not null)
+            {
+                var length = GeoMath.DistanceMeters(
+                    (double)axis.StartLatitude, (double)axis.StartLongitude, (double)axis.EndLatitude, (double)axis.EndLongitude);
+                if (length < MinStreetAxisMeters || length > MaxStreetAxisMeters)
+                    throw new WardException(400, "street_axis_length",
+                        $"Trục tuyến phải dài từ {MinStreetAxisMeters:0} m đến {MaxStreetAxisMeters:0} m (đang là {length:0} m).");
+                foreach (var (lat, lng) in new[] { (axis.StartLatitude, axis.StartLongitude), (axis.EndLatitude, axis.EndLongitude) })
+                {
+                    try
+                    {
+                        if (!geolocation.Verify(actor.WardId, new GeoPoint((double)lat, (double)lng)).Inside)
+                            throw new WardException(400, "street_axis_outside_boundary", "Đầu trục tuyến nằm ngoài ranh giới phường.");
+                    }
+                    catch (WardException ex) when (ex.Code == "boundary_unavailable")
+                    {
+                        // No boundary configured for this ward: nothing to check against.
+                    }
+                }
+            }
+
+            var before = AxisOf(zone);
+            zone.street_start_latitude = axis?.StartLatitude;
+            zone.street_start_longitude = axis?.StartLongitude;
+            zone.street_end_latitude = axis?.EndLatitude;
+            zone.street_end_longitude = axis?.EndLongitude;
+            Audit(actor, "ZONE_STREET_AXIS_SET", ZoneEntity, zone.zone_id, new { before, after = axis });
+        }, ct);
+        return await GetZoneAsync(actor, zoneId, ct);
+    }
+
+    public async Task<WardZoneDto> SetZonePlannedSlotsAsync(WardActor actor, int zoneId, SetZonePlannedSlotsRequest request, CancellationToken ct)
+    {
+        await Write(async () =>
+        {
+            var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents)
+                .SingleOrDefaultAsync(z => z.zone_id == zoneId && z.ward_unit_id == actor.WardId, ct)
+                ?? throw ZoneNotFound();
+            EnsureToken(ZoneToken(zone, zone.ZoneFeeComponents), request.VersionToken);
+
+            var before = new { a = zone.planned_slots_a, b = zone.planned_slots_b };
+            zone.planned_slots_a = request.PlannedSlotsA;
+            zone.planned_slots_b = request.PlannedSlotsB;
+            Audit(actor, "ZONE_PLANNED_SLOTS_SET", ZoneEntity, zone.zone_id,
+                new { before, after = new { a = request.PlannedSlotsA, b = request.PlannedSlotsB } });
+        }, ct);
+        return await GetZoneAsync(actor, zoneId, ct);
+    }
+
+    private static ZoneStreetAxisDto? AxisOf(PricingZone z) =>
+        z.street_start_latitude is { } sLat && z.street_start_longitude is { } sLng
+        && z.street_end_latitude is { } eLat && z.street_end_longitude is { } eLng
+            ? new ZoneStreetAxisDto(sLat, sLng, eLat, eLng)
+            : null;
+
     public async Task<ZoneImpactPreviewDto> PreviewZoneImpactAsync(WardActor actor, int zoneId, ZoneImpactPreviewRequest request, CancellationToken ct)
     {
         var zone = await ZonesQuery(actor).SingleOrDefaultAsync(z => z.zone_id == zoneId, ct) ?? throw ZoneNotFound();
@@ -447,7 +515,7 @@ public sealed class WardConfigurationService(
                 components.Select(c => new ZoneFeeComponentView(c.component_id, c.component_name, c.calc_basis, c.unit_amount, c.sort_order)).ToList(),
                 ZoneToken(z, components),
                 z.price_display_unit, z.price_per_month, z.rental_mode, z.event_start_date, z.event_end_date,
-                z.quarter_discount_percent);
+                z.quarter_discount_percent, AxisOf(z), z.planned_slots_a, z.planned_slots_b);
         }).ToList();
     }
 
@@ -648,6 +716,8 @@ public sealed class WardConfigurationService(
         VersionToken.Compute(
             z.zone_name, z.zone_code, z.price_per_day, z.available_from, z.available_to, z.regulation_ref,
             z.segment_from, z.segment_to, z.application_deadline, z.price_per_month, z.quarter_discount_percent,
+            z.street_start_latitude, z.street_start_longitude, z.street_end_latitude, z.street_end_longitude,
+            z.planned_slots_a, z.planned_slots_b,
             string.Join(";", components.OrderBy(c => c.sort_order).ThenBy(c => c.component_id)
                 .Select(c => VersionToken.Compute(c.component_name, c.calc_basis, c.unit_amount))));
 

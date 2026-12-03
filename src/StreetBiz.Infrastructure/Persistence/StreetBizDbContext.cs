@@ -912,6 +912,10 @@ public partial class StreetBizDbContext : DbContext
             entity.Property(e => e.regulation_ref).HasMaxLength(120);
             entity.Property(e => e.segment_from).HasMaxLength(150);
             entity.Property(e => e.segment_to).HasMaxLength(150);
+            entity.Property(e => e.street_start_latitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.street_start_longitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.street_end_latitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.street_end_longitude).HasColumnType("decimal(9, 6)");
             entity.Property(e => e.ward_unit_type)
                 .HasMaxLength(20)
                 .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);

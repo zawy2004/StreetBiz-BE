@@ -91,9 +91,10 @@ MORE_INFORMATION_REQUIRED; 6 REJECTED; 7 WITHDRAWN; 8 DRAFT; 10 is a second APPR
 registration for vendor `0905000102` with no contract, the natural receiver of a slot
 transfer). BR-09 holds: vendor 4 carries several registrations but only one open one.
 
-Also seeded: 5 pricing zones and 33 slots (30
-ward-defined, of which the 20 `NVL-01..20` sit on the real Nguyễn Văn Linh centreline,
-10 per side; three more are vendor proposals: PENDING, APPROVED and REJECTED), 7
+Also seeded: 4 pricing zones and 31 slots (28
+ward-defined, of which the 20 `BD-01..20` sit on the real Bạch Đằng centreline north of the
+cầu Sông Hàn approach, 10 per side; three more are vendor proposals: PENDING, APPROVED and
+REJECTED), 7
 contracts (5 ACTIVE, 1 CANCELLED, 1 EXPIRED) of which 2 carry digital permits, 2 fee
 schedules with 9 instalments (2 PAID, 1 OVERDUE, 6 PENDING) and 3 invoices, 2
 storefronts with 12 menu items (each with its unit of sale, and a price history of one CREATED
@@ -114,9 +115,24 @@ photos are left empty, so the web shows its illustrative photos.
 | Ward | Street (zone) | Slots | Stalls | Accounts |
 | --- | --- | --- | --- | --- |
 | 14 Ngũ Hành Sơn (FPT City) | Nam Kỳ Khởi Nghĩa (`NHS-NKKN`, monthly) and Văn Tiến Dũng (`NHS-VTD`, daily) | `NKKN-01..16`, `VTD-01..10` | 26 | officer `0983000014`; vendors `0905140001`..`0905140026` |
-| 10 Hải Châu | Hùng Vương by Chợ Cồn (`HC-HV`) | `HV-01..08` | 4 | officer `0983000001`; vendors `0905100001`..`0905100004` |
+| 10 Hải Châu | Trần Phú, Lê Duẩn to Hùng Vương (`HC-TP`) | `TP-01..08` | 4 | officer `0983000001`; vendors `0905100001`..`0905100004` |
 | 11 Thanh Khê | Hàm Nghi (`TK-HN`) | `HN-01..08` | 3 | officer `0983000002`; vendors `0905110001`..`0905110003` |
 | 107 Cẩm Lệ | Cách Mạng Tháng Tám (`CL-CMT8`) | `CMT8-01..08` | 3 | officer `0983000107`; vendors `0905107001`..`0905107003` |
+
+Section 16 adds three more streets that suit sidewalk vending, laid on their OpenStreetMap
+centre lines, with every slot AVAILABLE: Trần Hưng Đạo on the east bank of the Hàn
+(`AH-THD`, `THD-01..12`) and Phạm Văn Đồng towards the beach (`AH-PVD`, `PVD-01..08`), both
+in ward 12 An Hải (officer `0983000003`), and the Võ Nguyên Giáp beach promenade (`NHS-VNG`,
+`VNG-01..08`, sea side only) in ward 14 Ngũ Hành Sơn (officer `0983000014`). It then gives
+every zone its street axis and planned positions per side, so the ward's slot plan
+(`/ward/slots/editor` → Sơ đồ) opens ready.
+
+Section 17 adds Đà Nẵng's night markets as EVENT zones (rented by the day, 17:00-23:00,
+open from the day the seed runs for 45 days), every slot AVAILABLE: Chợ đêm Sơn Trà on Mai Hắc
+Đế (`AH-CDST`, `CDST-01..15`, ward 12 An Hải, officer `0983000003`), Chợ đêm Helio on 2 Tháng 9
+(`HCU-HELIO`, `HELIO-01..17`, ward 101 Hòa Cường) and Phố Tây An Thượng on An Thượng 2
+(`NHS-AT2`, `AT2-01..12`, ward 14 Ngũ Hành Sơn, officer `0983000014`). Hòa Cường gets its own
+officer, `0983000101` (password `Password123!`), with the same penalty rates as the other wards.
 
 Customers `0905140101`..`0905140103` rated every one of those stalls. All these accounts use
 `Password123!` too. On the VPS the same accounts have their own passwords (kept privately).
