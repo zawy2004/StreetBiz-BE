@@ -3358,6 +3358,136 @@ UPDATE PricingZones SET street_start_latitude = 16.044960, street_start_longitud
 GO
 
 /* ============================================================
+   17. ĐÀ NẴNG NIGHT MARKETS (EVENT zones)
+   The city's evening markets as EVENT zones: rented by the day, open 17:00-23:00, only
+   between their own start and end dates (45 days from the day the seed runs). Stalls stand
+   on the OpenStreetMap centre lines of their streets:
+     Chợ đêm Sơn Trà on Mai Hắc Đế (ward 12 An Hải, officer 0983000003),
+     Chợ đêm Helio on 2 Tháng 9 (ward 101 Hòa Cường, officer 0983000101, new here),
+     Phố Tây An Thượng on An Thượng 2 (ward 14 Ngũ Hành Sơn, officer 0983000014).
+   Every slot is AVAILABLE. Each zone gets its street axis and planned positions per side.
+   ============================================================ */
+
+IF NOT EXISTS (SELECT 1 FROM PricingZones WHERE zone_id = 14)
+   AND EXISTS (SELECT 1 FROM PricingZones WHERE zone_id = 13)
+BEGIN
+    BEGIN TRAN;
+
+    SET IDENTITY_INSERT UserAccounts ON;
+    INSERT INTO UserAccounts (user_id, phone_number, password_hash, full_name, role_code, ward_unit_id, account_status, phone_verified_at, failed_login_count, lockout_until, created_at, updated_at, sanction_authority_title, avatar_url) VALUES
+        (52, N'0983000101', N'$2a$12$JKEHknbT9p45.1ftBRU.tu8AydaqFuuPI4NTNUPRdnBbOlfviRTx2', N'Đỗ Thị Thanh Hương', N'WARD_AUTHORITY', 101, N'ACTIVE', SYSUTCDATETIME(), 0, NULL, SYSUTCDATETIME(), NULL, N'Chủ tịch UBND Phường Hòa Cường', NULL);
+    SET IDENTITY_INSERT UserAccounts OFF;
+
+    SET IDENTITY_INSERT PenaltyFeeSchedules ON;
+    INSERT INTO PenaltyFeeSchedules (penalty_schedule_id, ward_unit_id, violation_type, penalty_amount, effective_from, effective_to, created_by, created_at, legal_basis) VALUES
+        (86, 101, N'BLOCK_EMERGENCY', 3000000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), NULL),
+        (87, 101, N'BLOCK_PEDESTRIAN', 1000000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), NULL),
+        (88, 101, N'EXPIRED_OR_INVALID_PERMIT', 12500000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời lòng đường, vỉa hè không phép hoặc giấy phép hết giá trị/sai nội dung (khung 10.000.000 - 15.000.000đ)'),
+        (89, 101, N'HYGIENE_LITTERING', 1500000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), N'Nghị định 45/2022/NĐ-CP: vứt, thải, để rác thải sinh hoạt trên vỉa hè, lòng đường (khung 1.000.000 - 2.000.000đ)'),
+        (90, 101, N'HYGIENE_VIOLATION', 1500000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), NULL),
+        (91, 101, N'NO_PERMIT', 2000000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), NULL),
+        (92, 101, N'NOISE_VIOLATION', 400000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), NULL),
+        (93, 101, N'OBSTRUCT_PUBLIC_ORDER', 4000000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), N'Nghị định 144/2021/NĐ-CP: đổ rác, vật cản gây mất an ninh trật tự công cộng (khung 3.000.000 - 5.000.000đ)'),
+        (94, 101, N'OUTSIDE_HOURS', 500000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), NULL),
+        (95, 101, N'OUTSIDE_SLOT', 500000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), NULL),
+        (96, 101, N'PERMIT_TAMPERING', 5000000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), NULL),
+        (97, 101, N'PRICE_ABOVE_POSTED', 7500000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), N'Nghị định 87/2024/NĐ-CP, Điều 13, khoản 2: bán cao hơn giá niêm yết hàng hóa, dịch vụ do tổ chức, cá nhân định giá; buộc trả lại cho khách hàng số tiền đã thu cao hơn giá niêm yết (khoản 4 điểm b) (khung 5.000.000 - 10.000.000đ)'),
+        (98, 101, N'PRICE_NOT_POSTED', 750000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), N'Nghị định 87/2024/NĐ-CP, Điều 13, khoản 1, điểm a: không niêm yết giá hàng hóa, dịch vụ bằng một trong các hình thức theo quy định của pháp luật; buộc niêm yết giá theo đúng quy định (khoản 4 điểm a) (khung 500.000 - 1.000.000đ)'),
+        (99, 101, N'STREET_VENDING_RESTRICTED', 225000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), N'Nghị định 168/2024/NĐ-CP: bán hàng rong tại tuyến phố cấm (khung 200.000 - 250.000đ)'),
+        (100, 101, N'UNAUTHORIZED_BUSINESS_USE', 2500000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), N'Nghị định 168/2024/NĐ-CP: sử dụng trái phép lòng đường, vỉa hè để kinh doanh dịch vụ ăn uống, bày bán hàng hóa (khung 2.000.000 - 3.000.000đ)'),
+        (101, 101, N'UNAUTHORIZED_TRANSFER', 2500000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), NULL),
+        (102, 101, N'WASTE_DISPOSAL', 750000, CAST(DATEADD(DAY, -1, SYSUTCDATETIME()) AS DATE), NULL, 52, SYSUTCDATETIME(), NULL);
+    SET IDENTITY_INSERT PenaltyFeeSchedules OFF;
+
+    SET IDENTITY_INSERT PricingZones ON;
+    INSERT INTO PricingZones (zone_id, ward_unit_id, zone_name, price_per_day, available_from, available_to, created_by, zone_code, regulation_ref, segment_from, segment_to, application_deadline, price_display_unit, price_per_month, quarter_discount_percent, rental_mode, event_start_date, event_end_date) VALUES
+        (14, 12, N'Chợ đêm Sơn Trà (Mai Hắc Đế)', 50000, '17:00:00', '23:00:00', 4, N'AH-CDST', N'QĐ 0791/QĐ-UBND', N'Trần Hưng Đạo', N'Lý Nam Đế', CAST(DATEADD(DAY, 14, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'EVENT', CAST(SYSUTCDATETIME() AS DATE), CAST(DATEADD(DAY, 45, SYSUTCDATETIME()) AS DATE)),
+        (15, 101, N'Chợ đêm Helio (đường 2 Tháng 9)', 60000, '17:00:00', '23:00:00', 52, N'HCU-HELIO', N'QĐ 0315/QĐ-UBND', N'Cổng Helio Center', N'Hướng cầu Tiên Sơn', CAST(DATEADD(DAY, 14, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'EVENT', CAST(SYSUTCDATETIME() AS DATE), CAST(DATEADD(DAY, 45, SYSUTCDATETIME()) AS DATE)),
+        (16, 14, N'Phố Tây An Thượng (An Thượng 2)', 45000, '17:00:00', '23:00:00', 11, N'NHS-AT2', N'QĐ 2217/QĐ-UBND', N'Đầu phố An Thượng 2', N'Hướng biển Mỹ Khê', CAST(DATEADD(DAY, 14, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'EVENT', CAST(SYSUTCDATETIME() AS DATE), CAST(DATEADD(DAY, 45, SYSUTCDATETIME()) AS DATE));
+    SET IDENTITY_INSERT PricingZones OFF;
+
+    SET IDENTITY_INSERT ZoneFeeComponents ON;
+    INSERT INTO ZoneFeeComponents (component_id, zone_id, component_name, calc_basis, unit_amount, sort_order) VALUES
+        (40, 14, N'Phí vệ sinh môi trường', N'PER_DAY', 5000, 1),
+        (41, 14, N'Phí quản lý hồ sơ', N'ONE_TIME', 100000, 2),
+        (42, 14, N'Tiền đặt cọc', N'DEPOSIT', 300000, 3),
+        (43, 15, N'Phí vệ sinh môi trường', N'PER_DAY', 5000, 1),
+        (44, 15, N'Phí quản lý hồ sơ', N'ONE_TIME', 100000, 2),
+        (45, 15, N'Tiền đặt cọc', N'DEPOSIT', 300000, 3),
+        (46, 16, N'Phí vệ sinh môi trường', N'PER_DAY', 5000, 1),
+        (47, 16, N'Phí quản lý hồ sơ', N'ONE_TIME', 100000, 2),
+        (48, 16, N'Tiền đặt cọc', N'DEPOSIT', 300000, 3);
+    SET IDENTITY_INSERT ZoneFeeComponents OFF;
+
+    SET IDENTITY_INSERT StreetFeatures ON;
+    INSERT INTO StreetFeatures (feature_id, zone_id, feature_type, label, latitude, longitude, blocks_business, note) VALUES
+        (18, 14, N'LIGHT_POLE', N'Cột đèn chiếu sáng', 16.061588, 108.230998, 0, NULL),
+        (19, 14, N'HYDRANT', N'Trụ nước chữa cháy', 16.061618, 108.231446, 1, N'Không được che chắn'),
+        (20, 14, N'PARKING', N'Bãi giữ xe chợ đêm', 16.061686, 108.231104, 0, NULL),
+        (21, 15, N'BUS_STOP', N'Điểm dừng xe buýt Helio', 16.037043, 108.223925, 1, N'Phạm vi 10 m mỗi bên'),
+        (22, 15, N'TREE', N'Cây xanh đô thị', 16.037440, 108.223877, 0, NULL),
+        (23, 15, N'LIGHT_POLE', N'Cột đèn chiếu sáng', 16.036835, 108.223797, 0, NULL),
+        (24, 16, N'LIGHT_POLE', N'Cột đèn chiếu sáng', 16.049361, 108.247268, 0, NULL),
+        (25, 16, N'TREE', N'Cây xanh đô thị', 16.049172, 108.247241, 0, NULL);
+    SET IDENTITY_INSERT StreetFeatures OFF;
+
+    SET IDENTITY_INSERT SidewalkSlots ON;
+    INSERT INTO SidewalkSlots (slot_id, slot_code, zone_id, latitude, longitude, width_meters, length_meters, slot_status, source, has_power, has_water, has_trash_bin, business_category) VALUES
+        (112, N'CDST-01', 14, 16.061546, 108.230495, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (113, N'CDST-02', 14, 16.061554, 108.230607, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (114, N'CDST-03', 14, 16.061561, 108.230719, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (115, N'CDST-04', 14, 16.061568, 108.230831, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'CRAFTS'),
+        (116, N'CDST-05', 14, 16.061576, 108.230943, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'RETAIL'),
+        (117, N'CDST-06', 14, 16.061583, 108.231055, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (118, N'CDST-07', 14, 16.061591, 108.231167, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (119, N'CDST-08', 14, 16.061598, 108.231279, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (120, N'CDST-09', 14, 16.061605, 108.231391, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (121, N'CDST-10', 14, 16.061612, 108.231501, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'CRAFTS'),
+        (122, N'CDST-11', 14, 16.061658, 108.230544, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'RETAIL'),
+        (123, N'CDST-12', 14, 16.061673, 108.230768, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (124, N'CDST-13', 14, 16.061688, 108.230991, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (125, N'CDST-14', 14, 16.061703, 108.231215, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (126, N'CDST-15', 14, 16.061717, 108.231439, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (127, N'HELIO-01', 15, 16.036500, 108.223992, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (128, N'HELIO-02', 15, 16.036599, 108.223982, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (129, N'HELIO-03', 15, 16.036698, 108.223971, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (130, N'HELIO-04', 15, 16.036797, 108.223961, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'CRAFTS'),
+        (131, N'HELIO-05', 15, 16.036896, 108.223950, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'RETAIL'),
+        (132, N'HELIO-06', 15, 16.036995, 108.223940, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (133, N'HELIO-07', 15, 16.037094, 108.223929, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (134, N'HELIO-08', 15, 16.037194, 108.223918, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (135, N'HELIO-09', 15, 16.037293, 108.223905, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (136, N'HELIO-10', 15, 16.037392, 108.223892, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'CRAFTS'),
+        (137, N'HELIO-11', 15, 16.037491, 108.223879, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'RETAIL'),
+        (138, N'HELIO-12', 15, 16.037585, 108.223869, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (139, N'HELIO-13', 15, 16.036537, 108.223819, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (140, N'HELIO-14', 15, 16.036735, 108.223798, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (141, N'HELIO-15', 15, 16.036933, 108.223777, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (142, N'HELIO-16', 15, 16.037131, 108.223756, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'CRAFTS'),
+        (143, N'HELIO-17', 15, 16.037327, 108.223731, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'RETAIL'),
+        (144, N'AT2-01', 16, 16.049643, 108.247181, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (145, N'AT2-02', 16, 16.049530, 108.247218, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (146, N'AT2-03', 16, 16.049418, 108.247254, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (147, N'AT2-04', 16, 16.049306, 108.247290, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'CRAFTS'),
+        (148, N'AT2-05', 16, 16.049194, 108.247327, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'RETAIL'),
+        (149, N'AT2-06', 16, 16.049082, 108.247363, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (150, N'AT2-07', 16, 16.049564, 108.247109, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (151, N'AT2-08', 16, 16.049451, 108.247145, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (152, N'AT2-09', 16, 16.049339, 108.247182, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (153, N'AT2-10', 16, 16.049227, 108.247218, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'CRAFTS'),
+        (154, N'AT2-11', 16, 16.049115, 108.247255, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'RETAIL'),
+        (155, N'AT2-12', 16, 16.049003, 108.247291, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE');
+    SET IDENTITY_INSERT SidewalkSlots OFF;
+
+    UPDATE PricingZones SET street_start_latitude = 16.061597, street_start_longitude = 108.230436, street_end_latitude = 16.061668, street_end_longitude = 108.231555, planned_slots_a = 8, planned_slots_b = 14 WHERE zone_id = 14 AND street_start_latitude IS NULL;
+    UPDATE PricingZones SET street_start_latitude = 16.036438, street_start_longitude = 108.223915, street_end_latitude = 16.037634, street_end_longitude = 108.223781, planned_slots_a = 8, planned_slots_b = 16 WHERE zone_id = 15 AND street_start_latitude IS NULL;
+    UPDATE PricingZones SET street_start_latitude = 16.049681, street_start_longitude = 108.247120, street_end_latitude = 16.048964, street_end_longitude = 108.247353, planned_slots_a = 9, planned_slots_b = 9 WHERE zone_id = 16 AND street_start_latitude IS NULL;
+
+    COMMIT;
+END;
+GO
+
+/* ============================================================
    Summary
    ============================================================ */
 SELECT
