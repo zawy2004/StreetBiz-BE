@@ -379,11 +379,22 @@ public sealed class InspectWardPermitQueryHandler(
     IWardComplianceService complianceService)
     : IRequestHandler<InspectWardPermitQuery, InspectWardPermitResult>
 {
+    internal const string InspectionPhotoMustBeUploaded = "Ảnh hiện trường phải được tải lên từ hệ thống.";
+
     public async Task<InspectWardPermitResult> Handle(
         InspectWardPermitQuery request,
         CancellationToken cancellationToken)
     {
         var actor = await actorContext.RequireAsync(cancellationToken);
+
+        // The scene photo is sent to the AI, so it must be one this officer uploaded: not a link the
+        // server would fetch for them, and not another person's identity document.
+        var photoUrl = request.Request.InspectionPhotoUrl;
+        if (!string.IsNullOrWhiteSpace(photoUrl) && !EvidenceFiles.IsOwnUpload(photoUrl, actor.UserId))
+        {
+            throw new DomainRuleException(InspectionPhotoMustBeUploaded);
+        }
+
         return await complianceService.InspectPermitAsync(actor, request.Request, cancellationToken);
     }
 }
@@ -720,7 +731,7 @@ public sealed class GetAiEncroachmentCheckQueryHandler(
         if (!EvidenceFiles.TryParseUrl(request.PhotoUrl, out _, out _)
             && request.PhotoUrl?.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) != true)
         {
-            throw new DomainRuleException("Ảnh hiện trường phải được tải lên từ hệ thống.");
+            throw new DomainRuleException(InspectWardPermitQueryHandler.InspectionPhotoMustBeUploaded);
         }
 
         return await insights.CheckEncroachmentAsync(

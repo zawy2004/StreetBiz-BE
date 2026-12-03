@@ -275,7 +275,7 @@ public sealed class AiMarketplaceRepositoryTests
             Db.RentalContracts.Add(new RentalContract
             {
                 contract_id = id, application_id = id, slot_id = id, vendor_id = userId,
-                start_date = new DateOnly(2026, 9, 1), end_date = new DateOnly(2026, 12, 1), contract_status = "ACTIVE",
+                start_date = new DateOnly(2026, 9, 1), end_date = new DateOnly(2099, 12, 1), contract_status = "ACTIVE",
             });
             Db.Storefronts.Add(new Storefront
             {
