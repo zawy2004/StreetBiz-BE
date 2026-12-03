@@ -143,7 +143,7 @@ public sealed class AiComplianceServiceTests
         var handler = new StubHandler(_ => throw new InvalidOperationException("Should never call out with no key configured"));
         var service = BuildService(handler, geminiKey: null);
 
-        var evidence = new[] { new WardEvidenceDto(1, "ID_CARD", "CCCD mặt trước", "https://files.test/id.jpg") };
+        var evidence = new[] { new WardEvidenceDto(1, "ID_CARD", "CCCD mặt trước", Inline(Jpeg)) };
         var result = await service.ExtractIdDocumentAsync(evidence, default);
 
         result.IsAiGenerated.Should().BeFalse();
@@ -154,23 +154,19 @@ public sealed class AiComplianceServiceTests
     [Fact]
     public async Task The_newest_front_of_the_card_is_read_not_an_older_replaced_one_and_never_the_back()
     {
-        var fetched = new List<string>();
-        var handler = new StubHandler(req =>
-        {
-            fetched.Add(req.RequestUri!.ToString());
-            return new HttpResponseMessage(HttpStatusCode.NotFound);
-        });
-        var service = BuildService(handler);
+        var handler = new StubHandler(_ => Gemini("{}"));
+        byte[] back = [0xFF, 0xD8, 1, 1, 1, 1], oldFront = [0xFF, 0xD8, 2, 2, 2, 2], newFront = [0xFF, 0xD8, 3, 3, 3, 3];
 
         var evidence = new[]
         {
-            new WardEvidenceDto(5, "IDENTITY_DOCUMENT_BACK", "CCCD mặt sau", "https://files.test/back.jpg"),
-            new WardEvidenceDto(3, "IDENTITY_DOCUMENT", "CCCD mặt trước", "https://files.test/old-front.jpg"),
-            new WardEvidenceDto(9, "IDENTITY_DOCUMENT", "CCCD mặt trước", "https://files.test/new-front.jpg"),
+            new WardEvidenceDto(5, "IDENTITY_DOCUMENT_BACK", "CCCD mặt sau", Inline(back)),
+            new WardEvidenceDto(3, "IDENTITY_DOCUMENT", "CCCD mặt trước", Inline(oldFront)),
+            new WardEvidenceDto(9, "IDENTITY_DOCUMENT", "CCCD mặt trước", Inline(newFront)),
         };
-        await service.ExtractIdDocumentAsync(evidence, default);
+        await BuildService(handler).ExtractIdDocumentAsync(evidence, default);
 
-        fetched.Should().ContainSingle().Which.Should().Be("https://files.test/new-front.jpg");
+        handler.LastRequestBody.Should().Contain(Convert.ToBase64String(newFront));
+        handler.LastRequestBody.Should().NotContain(Convert.ToBase64String(oldFront)).And.NotContain(Convert.ToBase64String(back));
     }
 
     [Fact]
@@ -179,14 +175,6 @@ public sealed class AiComplianceServiceTests
         var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }; // minimal JPEG-ish header
         var handler = new StubHandler(req =>
         {
-            if (req.RequestUri!.ToString().Contains("files.test"))
-            {
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new ByteArrayContent(imageBytes) { Headers = { ContentType = new("image/jpeg") } }
-                };
-            }
-
             // The Gemini call itself.
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -197,7 +185,7 @@ public sealed class AiComplianceServiceTests
         });
         var service = BuildService(handler);
 
-        var result = await service.AnalyzeInspectionPhotoAsync("https://files.test/photo.jpg", 2, 3, default);
+        var result = await service.AnalyzeInspectionPhotoAsync(Inline(imageBytes), 2, 3, default);
 
         result.IsAiGenerated.Should().BeTrue();
         handler.LastRequestBody.Should().NotBeNull();
@@ -208,13 +196,16 @@ public sealed class AiComplianceServiceTests
         handler.LastRequestBody!.Should().Contain(Convert.ToBase64String(imageBytes));
     }
 
-    [Fact]
-    public async Task Unreachable_photo_falls_back_honestly_and_is_not_labelled_AI()
+    [Theory]
+    [InlineData("http://169.254.169.254/latest/meta-data/")]
+    [InlineData("http://sqlserver:1433/")]
+    [InlineData("https://example.com/photo.jpg")]
+    [InlineData("/api/uploads/evidence/1/0123456789abcdef0123456789abcdef.jpg")] // no longer on disk
+    public async Task A_link_is_never_fetched_and_an_unreadable_photo_is_not_labelled_AI(string url)
     {
-        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
-        var service = BuildService(handler);
+        var service = BuildService(new StubHandler(_ => throw new InvalidOperationException("The server must not call out")));
 
-        var result = await service.AnalyzeInspectionPhotoAsync("https://files.test/missing.jpg", 2, 3, default);
+        var result = await service.AnalyzeInspectionPhotoAsync(url, 2, 3, default);
 
         result.IsAiGenerated.Should().BeFalse();
         result.Analysis.Should().StartWith("[Hệ thống");
@@ -338,13 +329,6 @@ public sealed class AiComplianceServiceTests
         var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 };
         var handler = new StubHandler(req =>
         {
-            if (req.RequestUri!.ToString().Contains("files.test"))
-            {
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new ByteArrayContent(imageBytes) { Headers = { ContentType = new("image/jpeg") } }
-                };
-            }
             if (req.RequestUri!.ToString().Contains("fpt.ai"))
             {
                 return new HttpResponseMessage(HttpStatusCode.OK)
@@ -380,7 +364,7 @@ public sealed class AiComplianceServiceTests
         var service = new AiComplianceService(
             new HttpClient(handler), config, NullLogger<AiComplianceService>.Instance, fptOkKeyPools,
             new GeminiVisionClient(new HttpClient(handler), config, NullLogger<GeminiVisionClient>.Instance, fptOkKeyPools));
-        var evidence = new[] { new WardEvidenceDto(1, "ID_CARD", "CCCD", "https://files.test/id.jpg") };
+        var evidence = new[] { new WardEvidenceDto(1, "ID_CARD", "CCCD", Inline(Jpeg)) };
 
         var result = await service.ExtractIdDocumentAsync(evidence, default);
 
@@ -396,13 +380,6 @@ public sealed class AiComplianceServiceTests
         var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 };
         var handler = new StubHandler(req =>
         {
-            if (req.RequestUri!.ToString().Contains("files.test"))
-            {
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new ByteArrayContent(imageBytes) { Headers = { ContentType = new("image/jpeg") } }
-                };
-            }
             if (req.RequestUri!.ToString().Contains("fpt.ai"))
             {
                 // errorCode 1 = Out of transaction / hết token
@@ -440,7 +417,7 @@ public sealed class AiComplianceServiceTests
         var service = new AiComplianceService(
             new HttpClient(handler), config, NullLogger<AiComplianceService>.Instance, fptFallbackKeyPools,
             new GeminiVisionClient(new HttpClient(handler), config, NullLogger<GeminiVisionClient>.Instance, fptFallbackKeyPools));
-        var evidence = new[] { new WardEvidenceDto(1, "ID_CARD", "CCCD", "https://files.test/id.jpg") };
+        var evidence = new[] { new WardEvidenceDto(1, "ID_CARD", "CCCD", Inline(Jpeg)) };
 
         var result = await service.ExtractIdDocumentAsync(evidence, default);
 
@@ -518,13 +495,6 @@ public sealed class AiComplianceServiceTests
                     Content = new ByteArrayContent(satelliteBytes) { Headers = { ContentType = new("image/jpeg") } }
                 };
             }
-            if (req.RequestUri!.ToString().Contains("files.test"))
-            {
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new ByteArrayContent(tinyPhotoBytes) { Headers = { ContentType = new("image/jpeg") } }
-                };
-            }
             // The Gemini Vision call itself.
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -535,7 +505,7 @@ public sealed class AiComplianceServiceTests
         });
         var service = BuildService(handler);
 
-        var result = await service.AssessProposalSiteAsync(ProposalInput(photoUrl: "https://files.test/tiny.jpg"), default);
+        var result = await service.AssessProposalSiteAsync(ProposalInput(photoUrl: Inline(tinyPhotoBytes)), default);
 
         result.UsedSatelliteImage.Should().BeTrue();
         result.UsedProposalPhoto.Should().BeFalse("the placeholder photo is under the usable-size floor");
@@ -662,6 +632,8 @@ public sealed class AiComplianceServiceTests
     private static HttpResponseMessage Image() =>
         new(HttpStatusCode.OK) { Content = new ByteArrayContent(Jpeg) { Headers = { ContentType = new("image/jpeg") } } };
 
+    private static string Inline(byte[] image) => "data:image/jpeg;base64," + Convert.ToBase64String(image);
+
     private static HttpResponseMessage Gemini(string text) =>
         new(HttpStatusCode.OK)
         {
@@ -690,7 +662,7 @@ public sealed class AiComplianceServiceTests
             new GeminiVisionClient(new HttpClient(handler), config, NullLogger<GeminiVisionClient>.Instance, pools));
     }
 
-    private static readonly WardEvidenceDto[] IdCard = { new(1, "IDENTITY_DOCUMENT", "CCCD", "https://files.test/id.jpg") };
+    private static readonly WardEvidenceDto[] IdCard = { new(1, "IDENTITY_DOCUMENT", "CCCD", Inline(Jpeg)) };
 
     [Theory]
     [InlineData("http-error")]
@@ -701,7 +673,6 @@ public sealed class AiComplianceServiceTests
         var handler = new StubHandler(req =>
         {
             var url = req.RequestUri!.ToString();
-            if (url.Contains("files.test")) return Image();
             if (url.Contains("fpt.ai"))
             {
                 return problem switch
@@ -724,7 +695,7 @@ public sealed class AiComplianceServiceTests
     [Fact]
     public async Task An_unreadable_Gemini_answer_gives_an_empty_non_AI_extraction()
     {
-        var handler = new StubHandler(req => req.RequestUri!.ToString().Contains("files.test") ? Image() : Gemini("this is not json"));
+        var handler = new StubHandler(_ => Gemini("this is not json"));
 
         var result = await BuildService(handler).ExtractIdDocumentAsync(IdCard, default);
 
@@ -776,9 +747,9 @@ public sealed class AiComplianceServiceTests
     [Fact]
     public async Task An_unreadable_inspection_photo_answer_is_reported_as_not_AI()
     {
-        var handler = new StubHandler(req => req.RequestUri!.ToString().Contains("files.test") ? Image() : Gemini("{broken"));
+        var handler = new StubHandler(_ => Gemini("{broken"));
 
-        var result = await BuildService(handler).AnalyzeInspectionPhotoAsync("https://files.test/scene.jpg", 2, 3, default);
+        var result = await BuildService(handler).AnalyzeInspectionPhotoAsync(Inline(Jpeg), 2, 3, default);
 
         result.IsAiGenerated.Should().BeFalse();
         result.DetectedEncroachment.Should().BeFalse();
@@ -787,11 +758,9 @@ public sealed class AiComplianceServiceTests
     [Fact]
     public async Task A_readable_inspection_answer_lists_its_visual_cues()
     {
-        var handler = new StubHandler(req => req.RequestUri!.ToString().Contains("files.test")
-            ? Image()
-            : Gemini("{\"detectedEncroachment\":true,\"encroachmentDistanceCm\":40,\"analysis\":\"Lấn 40 cm\",\"visualCues\":[\"Bàn ngoài vạch\",\"\",null]}"));
+        var handler = new StubHandler(_ => Gemini("{\"detectedEncroachment\":true,\"encroachmentDistanceCm\":40,\"analysis\":\"Lấn 40 cm\",\"visualCues\":[\"Bàn ngoài vạch\",\"\",null]}"));
 
-        var result = await BuildService(handler).AnalyzeInspectionPhotoAsync("https://files.test/scene.jpg", 2, 3, default);
+        var result = await BuildService(handler).AnalyzeInspectionPhotoAsync(Inline(Jpeg), 2, 3, default);
 
         result.IsAiGenerated.Should().BeTrue();
         result.DetectedEncroachment.Should().BeTrue();
