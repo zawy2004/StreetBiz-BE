@@ -64,6 +64,7 @@ services:
     image: caddy:2.8.4
     environment:
       API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN in .env}
+      API_DOMAIN_ALT: ${API_DOMAIN_ALT:-}
     ports:
       - "80:80"
       - "443:443"

@@ -195,6 +195,7 @@ nano .env
 | Biến | Giá trị |
 |---|---|
 | `API_DOMAIN` | `<API_DOMAIN>`, không có `https://` |
+| `API_DOMAIN_ALT` | Để trống. Chỉ điền khi đổi tên miền API: tên miền thứ hai trỏ về cùng API, để app đã cài và webhook cũ vẫn chạy. |
 | `SQLSERVER_SA_PASSWORD` | Mật khẩu thứ nhất |
 | `DB_APP_PASSWORD` | Mật khẩu thứ hai (tài khoản SQL của API) |
 | Các dòng còn lại | Giữ mặc định. `IMAGE_TAG` được `deploy.sh` tự cập nhật mỗi lần deploy. |
