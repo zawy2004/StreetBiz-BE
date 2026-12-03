@@ -3,6 +3,16 @@ namespace StreetBiz.Application.Features.Chatbot;
 /// <summary>Cheap, deterministic shortcuts. Ambiguous/detail questions still go through scoped model tools.</summary>
 public static class ChatbotIntent
 {
+    public static bool WantsAvailableSlot(string role, string question)
+    {
+        if (role != "VENDOR") return false;
+        var q = ChatbotScope.Pad(question);
+        if (new[] { " don thue ", " ho so thue ", " hop dong ", " thu tuc ", " huong dan " }.Any(q.Contains))
+            return false;
+        var slot = new[] { " o thue ", " thue o ", " o trong ", " o via he ", " o nao ", " mot o ", " o chua " }.Any(q.Contains);
+        return slot && new[] { " goi y ", " tim ", " phu hop ", " con trong ", " chua co ai thue ", " co o ", " muon thue " }.Any(q.Contains);
+    }
+
     /// <summary>Only simple explicit dish requests; questions with constraints still use scoped model tools.</summary>
     public static string? FoodQuery(string role, string question)
     {

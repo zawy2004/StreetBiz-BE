@@ -65,7 +65,7 @@ public static class ChatbotScope
         "admin", "vendor", "nguoi dung", "hang rong", "luu dong", "co dinh", "cua hang", "gian hang", "quay hang",
         "quan an", "quan nao", "tim quan", "quan gan", "quan ban", "quay ban", "quay nao", "tim quay",
         // sidewalk rental and compliance
-        "via he", "long duong", "o thue", "slot", "vi tri", "ban do", "khu vuc", "tuyen duong", "duong pho",
+        "via he", "long duong", "o thue", "o trong", "slot", "vi tri", "ban do", "khu vuc", "tuyen duong", "duong pho",
         "thue", "cho thue", "gia han", "tra o", "chuyen nhuong", "chuyen giao", "chuyen dia diem", "hop dong",
         "giay phep", "qr", "quet ma", "tuan tra", "hien truong", "lan chiem", "vi pham", "xu phat", "tien phat",
         "khoan phat", "khieu nai", "phan anh", "bao cao", "giai trinh", "thu hoi", "dinh chi", "duyet",
@@ -146,7 +146,7 @@ public static class ChatbotScope
         terms.Any(term => padded.Contains(" " + term + " ", StringComparison.Ordinal));
 
     /// <summary>Lower case, no accents, letters and digits only, one space between words, a space at each end.</summary>
-    private static string Pad(string text)
+    internal static string Pad(string text)
     {
         var folded = ChatbotKnowledge.Normalize(text);
         var builder = new System.Text.StringBuilder(folded.Length + 2).Append(' ');
