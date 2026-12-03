@@ -22,7 +22,7 @@ Seed demo (`db/StreetBiz_Demo_Seed.sql`, nạp bởi `scripts/setup-local-db.ps1
 đã dựng sẵn mọi thứ, không cần chạy thêm script nào:
 
 - Hồ sơ APPROVED: 1 (Bánh mì & Xôi Cô Lan) và 9 (Bún chả Hải Châu), cùng thuộc hộ `0905000101`.
-- Hợp đồng ACTIVE: 1 (ô NVL-01) và 2 (ô NVL-08), mỗi hợp đồng có giấy phép số và lịch phí.
+- Hợp đồng ACTIVE: 1 (ô BD-01) và 2 (ô BD-08), mỗi hợp đồng có giấy phép số và lịch phí.
 - Một đơn thuê PENDING (đơn 3, ô 3) để Phường duyệt thử qua WARD-07/08.
 
 Đăng nhập bằng `0905000101` / `Password123!`; danh sách tài khoản đầy đủ ở
@@ -196,7 +196,7 @@ Cần 2 tài khoản vendor đã đăng nhập (bên gửi và bên nhận — x
 ### 4.9 Màn "Ô thuê": thông tin tuyến, báo giá, giữ chỗ
 
 Cần database dựng từ schema + seed mới nhất (`scripts/setup-local-db.ps1 -Recreate`).
-Tuyến Nguyễn Văn Linh là `zoneId = 1` (xem bảng `PricingZones`).
+Tuyến Bạch Đằng là `zoneId = 1` (xem bảng `PricingZones`).
 
 | # | Thao tác | Kết quả mong đợi |
 |---|---|---|

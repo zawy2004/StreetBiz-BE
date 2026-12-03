@@ -38,6 +38,7 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
         new("navigation.list", "*", "Các màn hình được phép mở cho vai trò hiện tại."),
         new("account.notifications", "ACCOUNT", "Thông báo mới nhất của chính người gọi; chỉ đọc, không đánh dấu đã đọc."),
         new("vendor.slot", "VENDOR", "Chi tiết ô vỉa hè đã chọn, giá tham khảo không phải khoản phải trả.", true),
+        new("vendor.available_slots", "VENDOR", "Gợi ý ô vỉa hè còn trống ở phường người dùng nhắc đến để thuê."),
         new("public.vendors", "PUBLIC", "Tối đa 20 người bán công khai trên bản đồ; không là tổng toàn hệ thống."),
         new("public.vendor", "PUBLIC", "Hồ sơ công khai của người bán đã chọn; không phải xác minh QR.", true),
         new("public.food", "CUSTOMER", "Tìm món và gian hàng công khai theo tên nhận diện từ ảnh hoặc câu hỏi. Chỉ là thông tin niêm yết; không xác nhận còn món. Truyền query là tên món ngắn; không đưa cả câu hỏi."),
@@ -214,6 +215,28 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
                 var notifications = await mediator.Send(new ListNotificationsQuery(null, 20), ct);
                 foreach (var x in notifications.Items)
                     Add("Thông báo", "/account/notifications", F("Nội dung", x.Title), F("Chi tiết", x.Body));
+                break;
+            case "vendor.available_slots":
+                var matches = await mediator.Send(new RecommendSlotsQuery(question), ct);
+                title = matches.Ward is null
+                    ? "Bạn muốn tìm ô ở phường nào? Hãy ghi tên phường trong yêu cầu, ví dụ: “Tìm ô trống ở phường Hải Châu”."
+                    : matches.Slots.Count == 0
+                        ? $"Hiện chưa tìm thấy ô trống phù hợp ở {matches.Ward}."
+                        : $"[AI] Gợi ý {matches.Slots.Count} ô đang trống ở {matches.Ward}. Chọn Mở chi tiết để xem vị trí và điều kiện thuê.";
+                foreach (var bay in matches.Slots)
+                {
+                    var pricing = bay.Pricing;
+                    Add($"Ô {bay.SlotCode} · Còn trống", $"/vendor/slots/{bay.SlotId}",
+                        F("Tuyến đường", bay.ZoneName), F("Phường", matches.Ward),
+                        F("Ngành hàng", bay.BusinessCategory switch
+                        {
+                            BusinessCategories.FoodBeverage => "Ẩm thực & đồ uống", BusinessCategories.Retail => "Bán lẻ",
+                            BusinessCategories.Services => "Dịch vụ", BusinessCategories.Crafts => "Thủ công & lưu niệm",
+                            BusinessCategories.General => "Đa ngành", _ => "Chưa ghi nhận"
+                        }),
+                        pricing.BillsByMonth ? Money("Giá/tháng", pricing.MonthlyPrice) : Money("Giá/ngày", pricing.PricePerDay),
+                        F("Có điện", bay.HasPower ? "Có" : "Không"), F("Có nước", bay.HasWater ? "Có" : "Không"));
+                }
                 break;
             case "vendor.slot":
                 var slot = await mediator.Send(new GetSlotQuery(id), ct);

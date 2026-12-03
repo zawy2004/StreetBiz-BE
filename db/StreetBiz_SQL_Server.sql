@@ -465,6 +465,16 @@ CREATE TABLE PricingZones (
     rental_mode          NVARCHAR(10)   NOT NULL DEFAULT 'STANDARD',
     event_start_date     DATE           NULL,
     event_end_date       DATE           NULL,
+    -- The street's centre line, start to end, that the ward's slot-plan editor lays slots out
+    -- along (side A = left of start->end). All four NULL = not drawn yet.
+    street_start_latitude  DECIMAL(9,6) NULL,
+    street_start_longitude DECIMAL(9,6) NULL,
+    street_end_latitude    DECIMAL(9,6) NULL,
+    street_end_longitude   DECIMAL(9,6) NULL,
+    -- How many slot positions the slot plan lays out on each side of the street (A = left of
+    -- start->end), spread evenly along the axis. NULL = not planned yet.
+    planned_slots_a        INT          NULL,
+    planned_slots_b        INT          NULL,
     CONSTRAINT UQ_PricingZones_NamePerWard
         UNIQUE (ward_unit_id, zone_name),
     CONSTRAINT CK_PricingZones_PriceDisplayUnit
@@ -477,6 +487,14 @@ CREATE TABLE PricingZones (
     -- An event's day-by-day pricing has no monthly equivalent worth entering.
     CONSTRAINT CK_PricingZones_EventIsDailyPriced
         CHECK (rental_mode = 'STANDARD' OR price_display_unit = 'DAY'),
+    CONSTRAINT CK_PricingZones_StreetAxis
+        CHECK ((street_start_latitude IS NULL AND street_start_longitude IS NULL
+                AND street_end_latitude IS NULL AND street_end_longitude IS NULL)
+            OR (street_start_latitude IS NOT NULL AND street_start_longitude IS NOT NULL
+                AND street_end_latitude IS NOT NULL AND street_end_longitude IS NOT NULL)),
+    CONSTRAINT CK_PricingZones_PlannedSlots
+        CHECK ((planned_slots_a IS NULL OR planned_slots_a BETWEEN 0 AND 200)
+           AND (planned_slots_b IS NULL OR planned_slots_b BETWEEN 0 AND 200)),
     CONSTRAINT CK_PricingZones_QuarterDiscount
         CHECK (quarter_discount_percent IS NULL
             OR (rental_mode = 'STANDARD' AND quarter_discount_percent > 0 AND quarter_discount_percent < 100)),

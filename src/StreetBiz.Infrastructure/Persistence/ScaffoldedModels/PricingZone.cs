@@ -47,6 +47,18 @@ public partial class PricingZone
 
     public decimal? quarter_discount_percent { get; set; }
 
+    public decimal? street_start_latitude { get; set; }
+
+    public decimal? street_start_longitude { get; set; }
+
+    public decimal? street_end_latitude { get; set; }
+
+    public decimal? street_end_longitude { get; set; }
+
+    public int? planned_slots_a { get; set; }
+
+    public int? planned_slots_b { get; set; }
+
     public virtual AdministrativeUnit? AdministrativeUnit { get; set; }
 
     public virtual ICollection<SidewalkSlot> SidewalkSlots { get; set; } = new List<SidewalkSlot>();
