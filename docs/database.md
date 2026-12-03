@@ -127,6 +127,13 @@ in ward 12 An Hải (officer `0983000003`), and the Võ Nguyên Giáp beach prom
 every zone its street axis and planned positions per side, so the ward's slot plan
 (`/ward/slots/editor` → Sơ đồ) opens ready.
 
+Section 17 adds Đà Nẵng's night markets as EVENT zones (rented by the day, 17:00-23:00,
+open from the day the seed runs for 45 days), every slot AVAILABLE: Chợ đêm Sơn Trà on Mai Hắc
+Đế (`AH-CDST`, `CDST-01..15`, ward 12 An Hải, officer `0983000003`), Chợ đêm Helio on 2 Tháng 9
+(`HCU-HELIO`, `HELIO-01..17`, ward 101 Hòa Cường) and Phố Tây An Thượng on An Thượng 2
+(`NHS-AT2`, `AT2-01..12`, ward 14 Ngũ Hành Sơn, officer `0983000014`). Hòa Cường gets its own
+officer, `0983000101` (password `Password123!`), with the same penalty rates as the other wards.
+
 Customers `0905140101`..`0905140103` rated every one of those stalls. All these accounts use
 `Password123!` too. On the VPS the same accounts have their own passwords (kept privately).
 
