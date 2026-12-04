@@ -8,32 +8,72 @@ public sealed record ChatbotGuide(string Id, string Title, string Text, string[]
 /// <summary>Reviewed product guidance, not a source of legal opinions or live permit validity.</summary>
 public sealed class ChatbotKnowledge
 {
-    public const string Version = "streetbiz-core-2026-10-18";
+    public const string Version = "streetbiz-core-2026-12-04";
     public static readonly ChatbotGuide[] Guides =
     [
-        new("start", "Bắt đầu với StreetBiz", "StreetBiz hỗ trợ đăng ký kinh doanh và sử dụng vỉa hè, tra cứu giấy phép và phản ánh cộng đồng. Bạn có thể đăng ký tài khoản khách hàng hoặc hộ kinh doanh. Tài khoản cán bộ phường và quản trị viên do nền tảng quản lý, không tự nhận vai trò qua chat.", [], ["bắt đầu", "đăng ký tài khoản", "streetbiz", "xin chào", "hello"]),
-        new("registration", "Đăng ký kinh doanh và thuê ô", "Đăng ký kinh doanh và thuê ô là hai quy trình độc lập. Hộ kinh doanh nộp hồ sơ ở mục Đăng ký kinh doanh; việc phê duyệt thuê ô cần đăng ký đã được phê duyệt. Mở hồ sơ để xem lý do và mục cần bổ sung mà cán bộ đã ghi nhận. Trợ lý không tự nộp hoặc duyệt hồ sơ.", [], ["hồ sơ", "đăng ký", "bổ sung", "kinh doanh", "duyệt"]),
-        new("vendor-type", "Cửa hàng cố định và người bán lưu động", "Cửa hàng cố định cần kiểm tra điều kiện ô liền kề và phạm vi địa lý theo cấu hình phường. Không áp điều kiện liền kề của cửa hàng cố định cho mọi người bán lưu động. Loại hộ kinh doanh lấy từ hồ sơ thực tế; chọn hồ sơ trước khi xem điều kiện cụ thể.", ["VENDOR", "WARD_AUTHORITY", "GUEST"], ["cố định", "lưu động", "liền kề", "geofence", "loại"]),
-        new("rental", "Ô vỉa hè và hợp đồng", "Xem bản đồ ô vỉa hè, chọn ô để đọc điều kiện và báo giá. Báo giá không phải hóa đơn hay cam kết giữ ô. Sau khi cán bộ phê duyệt, hệ thống xử lý hợp đồng và giấy phép theo quy trình. Gia hạn, trả ô và chuyển giao được thực hiện ở màn hình hợp đồng; chatbot chỉ hướng dẫn.", ["VENDOR", "WARD_AUTHORITY", "GUEST"], ["thuê", "ô", "hợp đồng", "gia hạn", "trả ô", "chuyển giao", "bản đồ"]),
-        new("permit", "Kiểm tra giấy phép trực tiếp", "Hiệu lực giấy phép phải được tra cứu trực tiếp từ máy chủ. Ảnh QR, giấy phép đã lưu hoặc câu trả lời cũ không chứng minh còn hiệu lực. Giấy phép phụ thuộc hợp đồng còn hoạt động và trạng thái đình chỉ/thu hồi. Mở màn hình Quét giấy phép để kiểm tra; khi mất mạng không thể xác nhận hiệu lực.", [], ["qr", "giấy phép", "permit", "hợp lệ", "hiệu lực", "quét"]),
-        new("payment", "Phí, thanh toán và hóa đơn", "Các khoản tiền hiển thị bằng VND. Xem mục Tài chính để biết khoản thu, hạn và lịch sử thanh toán. Hệ thống chỉ xác nhận thanh toán và phát hành hóa đơn sau callback hợp lệ từ nhà cung cấp. Ảnh chuyển khoản hay lời nhắn không đủ để xác nhận đã thanh toán. Chatbot không thu tiền và không yêu cầu OTP.", ["VENDOR", "WARD_AUTHORITY"], ["phí", "tiền", "thanh toán", "hóa đơn", "nợ", "quá hạn"]),
-        new("report", "Phản ánh cộng đồng", "Bạn có thể mở hồ sơ công khai của người bán và chọn gửi phản ánh, mô tả điều đã quan sát và cung cấp chứng cứ theo form. Phản ánh là thông tin cần xác minh, không phải kết luận có vi phạm. Cán bộ phường có thẩm quyền xử lý tuân thủ vỉa hè.", ["GUEST", "CUSTOMER", "WARD_AUTHORITY"], ["phản ánh", "báo cáo người bán", "tố cáo", "cộng đồng", "người bán"]),
-        new("ward", "Hỗ trợ cán bộ phường", "Cán bộ xem hàng đợi hồ sơ và báo cáo trong đúng phường được phân công. Trợ lý tóm tắt dữ kiện và đề xuất checklist để đối chiếu. Việc duyệt, từ chối, đình chỉ, ghi vi phạm và xử phạt do cán bộ quyết định trên màn hình nghiệp vụ. Thông tin chưa đủ cần kiểm tra bổ sung, không tự kết luận.", ["WARD_AUTHORITY"], ["phường", "hàng đợi", "kiểm tra", "duyệt", "cán bộ", "báo cáo", "tổng quan"]),
-        new("admin", "Phạm vi quản trị nền tảng", "Quản trị viên hỗ trợ vận hành tài khoản, danh mục và kiểm duyệt nội dung theo chức năng đang có. Vai trò này không có quyền phê duyệt hồ sơ vỉa hè hoặc xử phạt thay cán bộ phường, và không mặc định được đọc hội thoại riêng của người dùng. Chỉ dùng số liệu từ chức năng đã có nguồn dữ liệu thật.", ["PLATFORM_ADMIN"], ["quản trị", "nền tảng", "danh mục", "kiểm duyệt", "tài khoản", "admin"]),
-        new("privacy", "Bảo vệ tài khoản", "Không gửi mật khẩu, OTP, khóa API, số CCCD hoặc ảnh giấy tờ định danh qua chatbot. Sử dụng quy trình xác minh danh tính trong Đăng ký kinh doanh. Có thể quản lý phiên đăng nhập ở mục Tài khoản; không chia sẻ mã xác thực với bất kỳ ai.", [], ["mật khẩu", "otp", "cccd", "bảo mật", "đăng nhập", "phiên", "khóa"]),
-        new("legal", "Căn cứ pháp lý và thẩm quyền", "Trợ lý hiện cung cấp hướng dẫn sản phẩm; chưa có kho văn bản pháp lý đã được duyệt để kết luận điều luật hoặc mức phạt cụ thể. Với yêu cầu pháp lý, cần đối chiếu văn bản chính thức còn hiệu lực và cán bộ có thẩm quyền. Không suy đoán mức phạt từ ảnh hoặc trí nhớ của AI.", [], ["luật", "nghị định", "điều", "pháp lý", "phạt", "bao nhiêu", "xử phạt"]),
+        new("start", "Bắt đầu với StreetBiz", "StreetBiz kết nối người mua với quầy hàng vỉa hè đã được cấp phép, đồng thời giúp hộ kinh doanh đăng ký, thuê ô vỉa hè và quản lý giấy phép, phí. Người mua có thể tìm món, xem quầy trên bản đồ, đặt món và kiểm tra giấy phép quầy. Hộ kinh doanh đăng ký tài khoản rồi nộp hồ sơ ở mục Đăng ký kinh doanh. Tài khoản cán bộ phường và quản trị viên do nền tảng cấp, không tự nhận vai trò qua chat.", [], ["bắt đầu", "đăng ký tài khoản", "streetbiz", "xin chào", "chào", "hello", "giúp gì", "làm gì", "làm được gì", "bạn là ai", "giới thiệu", "có những chức năng", "dùng như thế nào"]),
+        new("registration", "Đăng ký kinh doanh và thuê ô", "Đăng ký kinh doanh và thuê ô là hai quy trình độc lập. Hộ kinh doanh nộp hồ sơ ở mục Đăng ký kinh doanh; việc phê duyệt thuê ô cần đăng ký đã được phê duyệt. Mở hồ sơ để xem lý do và mục cần bổ sung mà cán bộ đã ghi nhận. Trợ lý không tự nộp hoặc duyệt hồ sơ.", [], ["hồ sơ", "đăng ký kinh doanh", "đăng ký bán", "đăng ký bán hàng", "muốn bán", "bổ sung", "kinh doanh", "duyệt", "nộp hồ sơ"]),
+        new("vendor-type", "Cửa hàng cố định và người bán lưu động", "Cửa hàng cố định cần kiểm tra điều kiện ô liền kề và phạm vi địa lý theo cấu hình phường. Không áp điều kiện liền kề của cửa hàng cố định cho mọi người bán lưu động. Loại hộ kinh doanh lấy từ hồ sơ thực tế; chọn hồ sơ trước khi xem điều kiện cụ thể.", ["VENDOR", "WARD_AUTHORITY", "GUEST"], ["cố định", "lưu động", "liền kề", "geofence", "loại hình"]),
+        new("rental", "Ô vỉa hè và hợp đồng", "Xem bản đồ ô vỉa hè, chọn ô để đọc điều kiện và báo giá. Báo giá không phải hóa đơn hay cam kết giữ ô. Sau khi cán bộ phê duyệt, hệ thống xử lý hợp đồng và giấy phép theo quy trình. Gia hạn, trả ô và chuyển giao được thực hiện ở màn hình hợp đồng; chatbot chỉ hướng dẫn.", ["VENDOR", "WARD_AUTHORITY", "GUEST"], ["thuê ô", "ô thuê", "ô vỉa hè", "ô trống", "vỉa hè", "thuê", "hợp đồng", "gia hạn", "trả ô", "chuyển giao", "bản đồ ô"]),
+        new("permit", "Kiểm tra giấy phép trực tiếp", "Hiệu lực giấy phép phải được tra cứu trực tiếp từ máy chủ. Ảnh QR, giấy phép đã lưu hoặc câu trả lời cũ không chứng minh còn hiệu lực. Giấy phép phụ thuộc hợp đồng còn hoạt động và trạng thái đình chỉ/thu hồi. Mở màn hình Quét giấy phép và quét mã QR dán tại quầy để kiểm tra; khi mất mạng không thể xác nhận hiệu lực.", [], ["qr", "giấy phép", "permit", "hợp lệ", "hiệu lực", "quét", "quét mã"]),
+        new("payment", "Phí, thanh toán và hóa đơn", "Các khoản tiền hiển thị bằng VND. Xem mục Tài chính để biết khoản thu, hạn và lịch sử thanh toán. Hệ thống chỉ xác nhận thanh toán và phát hành hóa đơn sau callback hợp lệ từ nhà cung cấp. Ảnh chuyển khoản hay lời nhắn không đủ để xác nhận đã thanh toán. Chatbot không thu tiền và không yêu cầu OTP.", ["VENDOR", "WARD_AUTHORITY"], ["phí", "tiền thuê", "thanh toán", "hóa đơn", "nợ", "quá hạn", "đóng phí", "công nợ"]),
+        new("report", "Phản ánh cộng đồng", "Bạn có thể mở hồ sơ công khai của người bán và chọn gửi phản ánh, mô tả điều đã quan sát và cung cấp chứng cứ theo form. Phản ánh là thông tin cần xác minh, không phải kết luận có vi phạm; bạn theo dõi phản ánh đã gửi ở mục Phản ánh của tôi. Cán bộ phường có thẩm quyền xử lý tuân thủ vỉa hè.", ["GUEST", "CUSTOMER", "WARD_AUTHORITY"], ["phản ánh", "báo cáo người bán", "tố cáo", "cộng đồng", "lấn chiếm", "chiếm vỉa hè"]),
+        new("find-food", "Tìm món và quầy hàng", "Mở Bản đồ người bán hoặc ô tìm kiếm để tìm theo tên món, tên quầy hoặc danh mục. Thẻ quầy cho biết giá niêm yết, địa chỉ, giờ mở cửa và đánh giá cộng đồng; chia sẻ vị trí để xếp quầy gần bạn trước. Giá và món là thông tin niêm yết, quầy có thể hết món trong ngày. Bạn cũng có thể hỏi trợ lý kiểu “Tôi muốn ăn bún chả”.", ["GUEST", "CUSTOMER"], ["tìm món", "món ăn", "ăn gì", "muốn ăn", "quán", "quầy", "gần tôi", "gần đây", "đang mở", "bản đồ người bán", "món ngon", "đồ uống"]),
+        new("order", "Đặt món, thanh toán và nhận món", "Chọn món ở trang quầy để thêm vào giỏ, rồi đặt hàng. Có thể thanh toán qua MoMo, ZaloPay hoặc chuyển khoản VietQR; đơn chỉ được tính là đã thanh toán khi hệ thống nhận xác nhận từ cổng thanh toán. Quầy nhận đơn, chuẩn bị rồi báo sẵn sàng; bạn đưa mã nhận món cho quầy khi lấy hàng. Theo dõi trạng thái ở mục Đơn hàng.", ["CUSTOMER", "GUEST"], ["đặt món", "đặt hàng", "đơn hàng", "giỏ hàng", "thanh toán", "momo", "zalopay", "chuyển khoản", "nhận món", "mã nhận", "lấy hàng", "hủy đơn"]),
+        new("review-complaint", "Đánh giá và khiếu nại đơn hàng", "Sau khi đơn hoàn tất, mở đơn trong mục Đơn hàng để đánh giá quầy hoặc gửi khiếu nại kèm mô tả. Khiếu nại về đơn hàng khác với phản ánh vi phạm vỉa hè: phản ánh vi phạm gửi từ hồ sơ công khai của người bán. Việc hoàn tiền chỉ được ghi nhận khi hệ thống xử lý xong, trợ lý không tự hoàn tiền.", ["CUSTOMER"], ["đánh giá", "khiếu nại", "khiếu nại đơn", "hoàn tiền", "món dở", "sai món", "thiếu món", "chất lượng"]),
+        new("storefront", "Gian hàng, thực đơn và đơn bán", "Hộ kinh doanh quản lý gian hàng và thực đơn ở mục Cửa hàng: mỗi gian hàng có tối đa 5 món đang bán và món mới cần có ảnh. Món thuộc danh mục yêu cầu an toàn thực phẩm chỉ bán được khi hồ sơ an toàn thực phẩm đã được duyệt và còn hạn. Đơn của khách xem ở Bảng đơn hàng; khi giao món, quét mã nhận món của khách. Doanh số theo ngày, tuần, tháng xem ở mục Tổng kết bán hàng.", ["VENDOR"], ["gian hàng", "cửa hàng", "thực đơn", "menu", "thêm món", "món bán", "đơn bán", "đơn hàng", "bảng đơn", "doanh số", "bán được", "mã nhận món"]),
+        new("violation", "Vi phạm và giải trình", "Vi phạm do cán bộ phường ghi nhận bằng biên bản; hộ kinh doanh xem các vi phạm và khoản phạt của mình ở mục Tài chính, phần Vi phạm. Trước khi có quyết định xử phạt, ý kiến giải trình của người vi phạm được cán bộ ghi nhận vào hồ sơ. Trợ lý không kết luận vi phạm mới và không tính mức phạt.", ["VENDOR", "WARD_AUTHORITY"], ["vi phạm", "biên bản", "giải trình", "bị phạt", "tiền phạt", "khoản phạt"]),
+        new("patrol", "Tuần tra và kiểm tra tại chỗ", "Ở màn hình Tuần tra, cán bộ quét QR tại quầy hoặc nhập mã ô để kiểm tra hiệu lực giấy phép trực tiếp, xem bản đồ ô và ghi nhận vi phạm kèm chứng cứ. Có thể hỏi trợ lý “Ô BD-01 còn hiệu lực không?” để tra nhanh. Việc lập biên bản và xử phạt do cán bộ thực hiện trên màn hình nghiệp vụ.", ["WARD_AUTHORITY"], ["tuần tra", "ghi nhận vi phạm", "kiểm tra tại chỗ", "quét qr", "lập biên bản", "ghi vi phạm", "hiện trường", "mã ô"]),
+        new("ward", "Hỗ trợ cán bộ phường", "Cán bộ xem hàng đợi hồ sơ và báo cáo trong đúng phường được phân công. Trợ lý tóm tắt dữ kiện và đề xuất checklist để đối chiếu. Việc duyệt, từ chối, đình chỉ, ghi vi phạm và xử phạt do cán bộ quyết định trên màn hình nghiệp vụ. Thông tin chưa đủ cần kiểm tra bổ sung, không tự kết luận.", ["WARD_AUTHORITY"], ["phường", "hàng đợi", "kiểm tra", "duyệt", "cán bộ", "báo cáo", "tổng quan", "hộp duyệt"]),
+        new("admin", "Phạm vi quản trị nền tảng", "Quản trị viên hỗ trợ vận hành tài khoản, danh mục và kiểm duyệt nội dung theo chức năng đang có. Vai trò này không có quyền phê duyệt hồ sơ vỉa hè hoặc xử phạt thay cán bộ phường, và không mặc định được đọc hội thoại riêng của người dùng. Chỉ dùng số liệu từ chức năng đã có nguồn dữ liệu thật.", ["PLATFORM_ADMIN"], ["quản trị", "nền tảng", "danh mục", "kiểm duyệt", "tài khoản", "admin", "quyền"]),
+        new("account", "Tài khoản và đăng nhập", "Đổi mật khẩu ở mục Tài khoản › Mật khẩu; quên mật khẩu thì chọn Quên mật khẩu ở màn hình đăng nhập và xác minh bằng OTP gửi tới số điện thoại. Mục Tài khoản cũng cho xem các phiên đăng nhập, đăng xuất thiết bị lạ và xem lịch sử đăng nhập.", [], ["mật khẩu", "quên mật khẩu", "đổi mật khẩu", "đăng nhập", "đăng xuất", "phiên", "thiết bị", "tài khoản", "lịch sử đăng nhập"]),
+        new("privacy", "Bảo vệ tài khoản", "Không gửi mật khẩu, OTP, khóa API, số CCCD hoặc ảnh giấy tờ định danh qua chatbot. Sử dụng quy trình xác minh danh tính trong Đăng ký kinh doanh. Có thể quản lý phiên đăng nhập ở mục Tài khoản; không chia sẻ mã xác thực với bất kỳ ai.", [], ["otp", "cccd", "bảo mật", "lừa đảo", "khóa", "mã xác thực"]),
+        new("legal", "Căn cứ pháp lý và thẩm quyền", "Trợ lý hiện cung cấp hướng dẫn sản phẩm; chưa có kho văn bản pháp lý đã được duyệt để kết luận điều luật hoặc mức phạt cụ thể. Với yêu cầu pháp lý, cần đối chiếu văn bản chính thức còn hiệu lực và cán bộ có thẩm quyền. Không suy đoán mức phạt từ ảnh hoặc trí nhớ của AI.", [], ["luật", "nghị định", "điều luật", "pháp lý", "mức phạt", "xử phạt", "căn cứ"]),
         new("household-tax", "Thuế và doanh thu của hộ kinh doanh", "Mục Thuế & doanh thu giúp hộ kinh doanh theo dõi doanh thu năm so với ngưỡng không chịu thuế, ghi thêm doanh thu bán trực tiếp, xem việc cần làm và hạn thông báo, xem số thuế ước tính để tham khảo và xác nhận mình đã nộp. StreetBiz không khai, không nộp và không thu thuế thay hộ; số liệu chỉ để tham khảo, ngưỡng và tỷ lệ do quản trị nền tảng cấu hình theo quy định đang áp dụng. Phường chỉ thấy doanh thu của hộ khi hộ bật cho phép trong mục Mã số thuế và quyền riêng tư. Câu hỏi cụ thể về nghĩa vụ thuế cần hỏi cơ quan thuế quản lý.", ["VENDOR", "WARD_AUTHORITY"], ["thuế", "doanh thu", "ngưỡng", "kê khai", "mã số thuế", "gtgt", "tncn", "sổ doanh thu", "hóa đơn điện tử", "thông báo doanh thu"]),
-        new("food-safety", "Hồ sơ an toàn thực phẩm", "Hộ kinh doanh có thể mở phần hồ sơ an toàn thực phẩm để xem yêu cầu và bổ sung theo form. Cán bộ đối chiếu ở hàng đợi an toàn thực phẩm. Trợ lý chưa tra cứu trạng thái riêng của hồ sơ này; mở màn hình để xem dữ liệu cập nhật.", ["VENDOR", "WARD_AUTHORITY"], ["an toàn", "thực phẩm", "attp"]),
+        new("food-safety", "Hồ sơ an toàn thực phẩm", "Hộ kinh doanh có thể mở phần hồ sơ an toàn thực phẩm để xem yêu cầu và bổ sung theo form. Cán bộ đối chiếu ở hàng đợi an toàn thực phẩm. Trợ lý chưa tra cứu trạng thái riêng của hồ sơ này; mở màn hình để xem dữ liệu cập nhật.", ["VENDOR", "WARD_AUTHORITY"], ["an toàn thực phẩm", "attp", "vệ sinh thực phẩm", "giấy chứng nhận"]),
     ];
 
+    /// <summary>
+    /// Ranks guides by the keywords a question contains, matched as whole words after accents are
+    /// removed (so "ô" never matches the "o" inside "tôi" or "ở"). A phrase counts once per word,
+    /// so "đăng ký kinh doanh" outweighs a lone "đăng ký"; ties go to the guide listed first.
+    /// </summary>
     public IReadOnlyList<ChatbotGuide> Search(string role, string question, int take = 3)
     {
-        var query = Normalize(question);
-        return Guides.Where(g => g.Roles.Length == 0 || g.Roles.Contains(role))
-            .Select(g => (Guide: g, Score: g.Keywords.Sum(k => query.Contains(Normalize(k)) ? 1 : 0)))
-            .OrderByDescending(g => g.Score).ThenBy(g => g.Guide.Id)
-            .Where(g => g.Score > 0).Take(take).Select(g => g.Guide).DefaultIfEmpty(Guides[0]).ToArray();
+        var query = ChatbotScope.Pad(question);
+        return Guides.Select((g, order) => (Guide: g, Order: order))
+            .Where(x => x.Guide.Roles.Length == 0 || x.Guide.Roles.Contains(role))
+            .Select(x => (x.Guide, x.Order, Score: Score(x.Guide, query)))
+            .Where(x => x.Score > 0)
+            .OrderByDescending(x => x.Score).ThenBy(x => x.Order)
+            .Take(take).Select(x => x.Guide).DefaultIfEmpty(Guides[0]).ToArray();
     }
+
+    /// <summary>
+    /// A "how do I / what is" question that one reviewed guide clearly answers: a guide scoring at
+    /// least 2 and beating the runner-up. Such questions are answered from the guide as written,
+    /// because a model paraphrase is where invented buttons and steps come from.
+    /// </summary>
+    public (ChatbotGuide Guide, ChatbotGuide? Next)? Confident(string role, string question)
+    {
+        var query = ChatbotScope.Pad(question);
+        string[] howTo = [" lam sao ", " the nao ", " cach ", " la gi ", " gom nhung gi ", " gom gi ", " huong dan ", " can gi ",
+            " quy trinh ", " thu tuc ", " o dau ", " lam gi ", " giup gi ", " nhu the nao ", " ra sao "];
+        if (!howTo.Any(query.Contains)) return null;
+        var ranked = Guides.Select((g, order) => (Guide: g, Order: order))
+            .Where(x => x.Guide.Roles.Length == 0 || x.Guide.Roles.Contains(role))
+            // The welcome guide is for newcomers; "what should I do next?" from an account needs its context.
+            .Where(x => x.Guide.Id != "start")
+            .Select(x => (x.Guide, x.Order, Score: Score(x.Guide, query)))
+            .Where(x => x.Score > 0).OrderByDescending(x => x.Score).ThenBy(x => x.Order).Take(2).ToArray();
+        if (ranked.Length == 0 || ranked[0].Score < 2 || (ranked.Length > 1 && ranked[1].Score == ranked[0].Score)) return null;
+        return (ranked[0].Guide, ranked.Length > 1 ? ranked[1].Guide : null);
+    }
+
+    private static int Score(ChatbotGuide guide, string padded) => guide.Keywords
+        .Select(k => ChatbotScope.Pad(k))
+        .Where(k => k.Trim().Length > 1 && padded.Contains(k, StringComparison.Ordinal))
+        .Sum(k => k.Trim().Split(' ').Length);
 
     public static string Normalize(string value)
     {
@@ -89,14 +129,33 @@ public sealed class ChatbotKnowledge
         Với ảnh lấn chiếm, chỉ nêu dấu hiệu quan sát được, yêu cầu đối chiếu ranh giới/giấy phép thực tế;
         không kết luận vi phạm hay quyết định xử phạt từ ảnh.
         Với ảnh khác, chỉ giải thích phần quan sát được; không nhận diện người hay trích xuất bí mật.
+        Cách trả lời tốt: câu đầu trả lời thẳng điều người dùng hỏi; sau đó tối đa 3 bước cụ thể,
+        mỗi bước gọi đúng tên màn hình trong danh sách dưới đây. Chỉ nhắc màn hình và chức năng có trong
+        danh sách hoặc trong hướng dẫn được cấp; không bịa mục, nút, số hotline hay quy trình.
+        Câu hỏi mơ hồ (thiếu hồ sơ, đơn, ô hoặc khu vực nào) thì hỏi lại đúng một câu ngắn kèm 2-3 lựa chọn.
+        Nếu dữ liệu riêng của người dùng có thể trả lời câu hỏi và có tool phù hợp, gọi tool thay vì đoán
+        hoặc bảo họ tự xem. Không có tool cho thông tin đó thì nói rõ và chỉ màn hình xem được thông tin.
+        Màn hình của vai trò này: {{Screens(actor.Role)}}.
+        Hôm nay: {{DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}} (giờ Việt Nam).
         {{Persona(actor.Role)}}
         """;
 
+    /// <summary>Real screens per role, named the way the menus name them, so answers can point at them.</summary>
+    public static string Screens(string role) => role switch
+    {
+        "VENDOR" => "Trang chủ; Hồ sơ kinh doanh; Bản đồ ô thuê; Hợp đồng (gia hạn, trả ô, giấy phép); Tài chính (khoản phí, tiền phạt, hóa đơn, lịch sử giao dịch, Vi phạm); Cửa hàng (thực đơn, An toàn thực phẩm); Bảng đơn hàng; Quét mã giao hàng; Tổng kết bán hàng; Thuế & doanh thu; Tài khoản",
+        "WARD_AUTHORITY" => "Tổng quan phường; Hộp duyệt (hồ sơ kinh doanh, đơn thuê, gia hạn, an toàn thực phẩm); Tuần tra (quét QR, kiểm tra giấy phép, ghi vi phạm); Báo cáo thu; Danh sách nợ phí; Cấu hình phường (biểu mức phạt); Tài khoản",
+        "PLATFORM_ADMIN" => "Kiểm duyệt nội dung; Danh mục; Quản lý tài khoản; Tài khoản",
+        "CUSTOMER" => "Bản đồ người bán; Tìm kiếm; Trang quầy; Giỏ hàng; Đơn hàng (thanh toán, đánh giá, khiếu nại); Quét giấy phép; Phản ánh của tôi; Tin nhắn với quầy; Tài khoản",
+        _ => "Bản đồ người bán; Quét giấy phép; Đăng ký tài khoản; Đăng nhập",
+    };
+
     private static string Persona(string role) => role switch
     {
-        "VENDOR" => "Giúp hộ kinh doanh hiểu việc cần làm tiếp; phân biệt loại cố định/lưu động từ dữ liệu, không hứa ngày duyệt.",
-        "WARD_AUTHORITY" => "Trình bày dữ kiện, thông tin cần đối chiếu và đề xuất riêng. Không kết luận vi phạm hoặc quyết định thay cán bộ.",
+        "VENDOR" => "Giúp hộ kinh doanh biết rõ việc cần làm tiếp và hạn chót; ưu tiên việc gấp (quá hạn, cần bổ sung, sắp hết hạn). Phân biệt loại cố định/lưu động từ dữ liệu, không hứa ngày duyệt.",
+        "WARD_AUTHORITY" => "Trình bày dữ kiện, thông tin cần đối chiếu và đề xuất riêng, ưu tiên việc tồn đọng lâu. Không kết luận vi phạm hoặc quyết định thay cán bộ.",
         "PLATFORM_ADMIN" => "Chỉ hỗ trợ vận hành và kiểm duyệt nền tảng. Không vượt sang quyền tuân thủ của phường.",
+        "CUSTOMER" => "Dùng ngôn ngữ đời thường, thân thiện. Giúp tìm món, quầy đang mở, đặt món và kiểm tra giấy phép quầy trước khi mua.",
         _ => "Dùng ngôn ngữ đời thường, hướng dẫn người dùng tới chức năng phù hợp. Không giả định họ là cán bộ hoặc đã có hồ sơ.",
     };
 }
