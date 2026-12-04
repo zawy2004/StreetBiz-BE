@@ -1718,10 +1718,36 @@ public sealed class WardComplianceService(
         }
 
         var isSuspend = string.Equals(request.Action, "SUSPEND", StringComparison.OrdinalIgnoreCase);
-        var newStatus = isSuspend ? PermitStatuses.Suspended : PermitStatuses.Revoked;
+        var isReinstate = string.Equals(request.Action, "REINSTATE", StringComparison.OrdinalIgnoreCase);
+
+        if (permit.permit_status == PermitStatuses.Revoked
+            || permit.contract.contract_status is not (ContractStatuses.Active or ContractStatuses.Suspended)
+            || permit.contract.end_date < TodayVn)
+        {
+            throw new ConflictException("Giấy phép đã bị thu hồi hoặc hợp đồng đã kết thúc, không xử lý thêm được.");
+        }
+
+        if (isSuspend && permit.permit_status != PermitStatuses.Active)
+        {
+            throw new ConflictException("Giấy phép đang bị đình chỉ rồi.");
+        }
+
+        if (isReinstate && permit.permit_status != PermitStatuses.Suspended)
+        {
+            throw new ConflictException("Giấy phép không bị đình chỉ nên không cần gỡ.");
+        }
+
+        var newStatus = isSuspend ? PermitStatuses.Suspended : isReinstate ? PermitStatuses.Active : PermitStatuses.Revoked;
 
         permit.permit_status = newStatus;
-        if (isSuspend)
+        if (isReinstate)
+        {
+            // Who suspended it, when and why stay in AuditLogs.
+            permit.suspended_at = null;
+            permit.suspension_reason = null;
+            permit.contract.contract_status = ContractStatuses.Active;
+        }
+        else if (isSuspend)
         {
             permit.suspended_at = Now;
             permit.suspension_reason = request.Reason.Trim();
@@ -1753,10 +1779,10 @@ public sealed class WardComplianceService(
         db.AuditLogs.Add(new AuditLog
         {
             actor_user_id = actor.UserId,
-            action = $"PERMIT_{newStatus}",
+            action = isReinstate ? "PERMIT_REINSTATED" : $"PERMIT_{newStatus}",
             entity_type = "DigitalPermit",
             entity_id = permit.permit_id,
-            details = $"Cán bộ {actor.Name} quyết định {newStatus} giấy phép. Lý do: {request.Reason.Trim()}" +
+            details = $"Cán bộ {actor.Name} quyết định {(isReinstate ? "gỡ đình chỉ" : newStatus)} giấy phép. Lý do: {request.Reason.Trim()}" +
                       (request.BasedOnComplianceThreshold
                           ? " Thu hồi theo điều kiện giấy phép do đạt ngưỡng vi phạm phường đã cấu hình."
                           : ""),
@@ -1771,9 +1797,10 @@ public sealed class WardComplianceService(
         db.Notifications.Add(new Notification
         {
             user_id = vendorUserId,
-            notification_type = "PERMIT_STATUS_SUSPENDED",
-            title = isSuspend ? "Giấy phép sử dụng hè phố bị tạm đình chỉ" : "Giấy phép sử dụng hè phố đã bị thu hồi",
-            body = $"UBND Phường đã {(isSuspend ? "tạm đình chỉ" : "thu hồi")} giấy phép tại ô {permit.contract.slot.slot_code}. Lý do: {request.Reason.Trim()}",
+            notification_type = isReinstate ? "PERMIT_REINSTATED" : "PERMIT_STATUS_SUSPENDED",
+            title = isReinstate ? "Giấy phép sử dụng hè phố đã được gỡ đình chỉ"
+                : isSuspend ? "Giấy phép sử dụng hè phố bị tạm đình chỉ" : "Giấy phép sử dụng hè phố đã bị thu hồi",
+            body = $"UBND Phường đã {(isReinstate ? "gỡ đình chỉ" : isSuspend ? "tạm đình chỉ" : "thu hồi")} giấy phép tại ô {permit.contract.slot.slot_code}. Lý do: {request.Reason.Trim()}",
             related_entity_type = "DigitalPermit",
             related_entity_id = permit.permit_id,
             is_read = false,

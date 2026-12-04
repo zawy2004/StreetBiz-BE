@@ -253,3 +253,70 @@ public sealed class RentalContractRepositoryTests
         return rows;
     }
 }
+
+/// <summary>The end of a contract's term: its slot goes back on offer without the ward doing anything.</summary>
+public sealed class ContractExpiryTests
+{
+    private static readonly DateOnly LastDay = new(2026, 12, 1); // ContractA in the seed
+
+    [Fact]
+    public async Task A_contract_past_its_last_day_expires_and_frees_the_slot_once()
+    {
+        using var db = await CreateAsync();
+
+        Assert.Equal(0, await new RentalContractRepository(db.Db).ExpireEndedAsync(LastDay, default)); // the last day still counts
+        Assert.Equal(1, await new RentalContractRepository(db.NewContext()).ExpireEndedAsync(LastDay.AddDays(1), default));
+        Assert.Equal(0, await new RentalContractRepository(db.NewContext()).ExpireEndedAsync(LastDay.AddDays(2), default));
+
+        using var read = db.NewContext();
+        Assert.Equal(ContractStatuses.Expired, (await read.RentalContracts.SingleAsync(c => c.contract_id == ContractA)).contract_status);
+        Assert.Equal(SlotStatuses.Available, (await read.SidewalkSlots.SingleAsync(s => s.slot_id == SlotRented)).slot_status);
+        var notice = await read.Notifications.SingleAsync(n => n.notification_type == "CONTRACT_EXPIRED");
+        Assert.Equal(VendorA, notice.user_id);
+        Assert.Contains("S-01", notice.body);
+        Assert.Equal(1, await read.AuditLogs.CountAsync(a => a.action == "CONTRACT_EXPIRED" && a.entity_id == ContractA));
+    }
+
+    [Fact]
+    public async Task A_suspended_contract_expires_too()
+    {
+        using var db = await CreateAsync();
+        (await db.Db.RentalContracts.SingleAsync(c => c.contract_id == ContractA)).contract_status = ContractStatuses.Suspended;
+        await db.Db.SaveChangesAsync();
+
+        Assert.Equal(1, await new RentalContractRepository(db.NewContext()).ExpireEndedAsync(LastDay.AddDays(1), default));
+        Assert.Equal(SlotStatuses.Available, (await db.NewContext().SidewalkSlots.SingleAsync(s => s.slot_id == SlotRented)).slot_status);
+    }
+
+    [Fact]
+    public async Task A_household_waiting_for_its_renewal_keeps_the_slot_until_the_ward_decides()
+    {
+        using var db = await CreateAsync();
+        var renewal = new RenewalRequest { contract_id = ContractA, requested_term_days = 30, renewal_status = RenewalStatuses.Pending };
+        db.Db.RenewalRequests.Add(renewal);
+        await db.Db.SaveChangesAsync();
+
+        Assert.Equal(0, await new RentalContractRepository(db.NewContext()).ExpireEndedAsync(LastDay.AddDays(5), default));
+        Assert.Equal("ACTIVE", (await db.NewContext().SidewalkSlots.SingleAsync(s => s.slot_id == SlotRented)).slot_status);
+
+        renewal.renewal_status = RenewalStatuses.Rejected;
+        await db.Db.SaveChangesAsync();
+        Assert.Equal(1, await new RentalContractRepository(db.NewContext()).ExpireEndedAsync(LastDay.AddDays(5), default));
+    }
+
+    [Fact]
+    public async Task Withdrawing_an_application_frees_a_slot_stored_as_pending()
+    {
+        using var db = await CreateAsync();
+        var applications = new RentalApplicationRepository(db.Db);
+        var id = (await applications.CreateAsync(RegistrationB, SlotFree, ApplicationMethods.ManualSelected, 30, null, default))!.Value;
+        (await db.Db.SidewalkSlots.SingleAsync(s => s.slot_id == SlotFree)).slot_status = SlotStatuses.PendingApplication;
+        await db.Db.SaveChangesAsync();
+
+        await applications.SetStatusAsync(id, ApplicationStatuses.UnderReview, default);
+        Assert.Equal(SlotStatuses.PendingApplication, (await db.NewContext().SidewalkSlots.SingleAsync(s => s.slot_id == SlotFree)).slot_status);
+
+        await applications.SetStatusAsync(id, ApplicationStatuses.Withdrawn, default);
+        Assert.Equal(SlotStatuses.Available, (await db.NewContext().SidewalkSlots.SingleAsync(s => s.slot_id == SlotFree)).slot_status);
+    }
+}

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Features.AddressChanges.ReleaseAdjacentSlots;
 using StreetBiz.Application.Features.Finance.FeeReminders;
+using StreetBiz.Application.Features.RentalContracts.ExpireContracts;
 
 namespace StreetBiz.Infrastructure.Services;
 
@@ -19,11 +20,11 @@ public sealed class FeeReminderOptions
 }
 
 /// <summary>
-/// FEE-02/SYS-06 background timer. Each tick runs four independent steps, in this order:
+/// FEE-02/SYS-06 background timer. Each tick runs five independent steps, in this order:
 /// reconcile schedules with their contracts (SYS-03: bill contracts nothing bills, close the
 /// instalments of contracts that ended early), the overdue/reminder sweep, the SIDE-10 release of
-/// slots whose address-change grace period is over, then settle or close
-/// payments left PENDING. Reconciling first means no reminder goes out for an instalment that is
+/// slots whose address-change grace period is over, the closing of contracts past their end date,
+/// then settle or close payments left PENDING. Reconciling first means no reminder goes out for an instalment that is
 /// about to be closed.
 ///
 /// A hosted service is a singleton, so it resolves <see cref="ISender"/> from a new DI scope per
@@ -88,6 +89,15 @@ public sealed class FeeReminderHostedService(
                     "Adjacent slot release: {Released} slot(s) returned after their grace period, "
                     + "{Waiting} held back by unpaid fees.",
                     result.Released, result.WaitingForPayment);
+            }
+        }, cancellationToken);
+
+        await StepAsync("Contract expiry sweep", async sender =>
+        {
+            var closed = await sender.Send(new ExpireEndedContractsCommand(today), cancellationToken);
+            if (closed > 0)
+            {
+                logger.LogInformation("Contract expiry: {Closed} ended contract(s) closed.", closed);
             }
         }, cancellationToken);
 
