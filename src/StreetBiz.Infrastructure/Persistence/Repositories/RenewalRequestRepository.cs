@@ -24,6 +24,18 @@ public sealed class RenewalRequestRepository(StreetBizDbContext dbContext) : IRe
 
         dbContext.RenewalRequests.Add(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        var about = await dbContext.RentalContracts.AsNoTracking()
+            .Where(c => c.contract_id == contractId)
+            .Select(c => new { c.slot.zone.ward_unit_id, c.slot.slot_code, c.application.registration.display_name })
+            .SingleAsync(cancellationToken);
+        await WorkNotices.AddForWardAsync(
+            dbContext, about.ward_unit_id,
+            new(WorkNotificationTypes.WardReview, "Có yêu cầu gia hạn cần duyệt",
+                $"\"{about.display_name}\" xin gia hạn ô {about.slot_code} thêm {requestedTermDays} ngày.",
+                "RenewalRequest", entity.renewal_id),
+            DateTime.UtcNow, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
         return entity.renewal_id;
     }
 

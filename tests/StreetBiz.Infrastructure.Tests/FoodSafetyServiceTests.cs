@@ -59,7 +59,8 @@ public sealed class FoodSafetyServiceTests
         Assert.Equal(FoodSafetyStatuses.Approved, approved.Status);
         Assert.Equal("ATTP-1", approved.CertificateNumber);
         Assert.Empty(approved.Actions);
-        Assert.Equal(2, await f.Db.Notifications.CountAsync());
+        // The officer about the new file, then the vendor about each of the two steps.
+        Assert.Equal([3L, 1L, 1L], await f.Db.Notifications.OrderBy(n => n.notification_id).Select(n => n.user_id).ToListAsync());
         Assert.Equal(2, await f.Db.AuditLogs.CountAsync());
         Assert.True(await f.Service.EvidenceBelongsToWardAsync(Evidence, 1, default));
         Assert.False(await f.Service.EvidenceBelongsToWardAsync(Evidence, 2, default));

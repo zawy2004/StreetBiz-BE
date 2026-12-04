@@ -72,6 +72,12 @@ public sealed class ContentReportRepository(StreetBizDbContext db, TimeProvider 
                 details = JsonSerializer.Serialize(new { draft.ContentType, draft.ContentId }),
                 created_at = now,
             });
+            await WorkNotices.AddForAdminsAsync(
+                db,
+                new(WorkNotificationTypes.ContentReportNew, "Có nội dung bị báo cáo",
+                    $"Người dùng báo cáo một nội dung, lý do: {draft.Reason}",
+                    "ReportedContent", report.content_report_id),
+                now, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new ContentReportResult(ContentReportOutcome.Created, report.content_report_id);

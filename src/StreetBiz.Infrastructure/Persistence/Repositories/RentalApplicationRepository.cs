@@ -42,6 +42,18 @@ public sealed class RentalApplicationRepository(StreetBizDbContext dbContext) : 
 
             dbContext.RentalApplications.Add(entity);
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            var about = await dbContext.RentalApplications.AsNoTracking()
+                .Where(a => a.application_id == entity.application_id)
+                .Select(a => new { a.slot.zone.ward_unit_id, a.slot.slot_code, a.registration.display_name })
+                .SingleAsync(cancellationToken);
+            await WorkNotices.AddForWardAsync(
+                dbContext, about.ward_unit_id,
+                new(WorkNotificationTypes.WardReview, "Có đơn thuê ô mới cần duyệt",
+                    $"\"{about.display_name}\" xin thuê ô {about.slot_code} trong {requestedTermDays} ngày.",
+                    "RentalApplication", entity.application_id),
+                DateTime.UtcNow, cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return entity.application_id;
         }, IsolationLevel.ReadCommitted, cancellationToken, clearTracker: false);

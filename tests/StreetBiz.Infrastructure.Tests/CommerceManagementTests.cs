@@ -270,6 +270,10 @@ public sealed class CommerceManagementTests
         await Assert.ThrowsAsync<DomainRuleException>(() => f.Service.Complain(1, new("REFUND_REQUEST", "Too much", 25001), default));
         var created = await f.Service.Complain(1, new("REFUND_REQUEST", "Partial refund", 5000), default);
         Assert.Equal("OPEN", created.Status);
+        // The seller hears that there is a request about the order, never the buyer's words.
+        var seller = await f.Db.Notifications.SingleAsync(n => n.notification_type == "ORDER_COMPLAINT_NEW" && n.related_entity_type == "ORDER");
+        Assert.Equal(1, seller.related_entity_id);
+        Assert.DoesNotContain("Partial refund", seller.body);
         await Assert.ThrowsAsync<ConflictException>(() => f.Service.Complain(1, new("COMPLAINT", "Duplicate", null), default));
         f.Customer.Setup(x => x.RequireCustomerUserIdAsync(default)).ReturnsAsync(99);
         await Assert.ThrowsAsync<NotFoundException>(() => f.Service.Complaints(1, default));

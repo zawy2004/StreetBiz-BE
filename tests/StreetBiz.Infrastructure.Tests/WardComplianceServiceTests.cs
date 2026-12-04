@@ -209,6 +209,15 @@ public sealed class WardComplianceServiceTests
         Assert.True(detail.ExplanationRequired);
         Assert.Equal(method, detail.ExplanationMethod);
         Assert.Equal(expectedDeadline, detail.ExplanationDeadlineAt);
+
+        // The ward's only officer keeps the pending decision in their own list; the household is told its right.
+        using var read = f.NewDb();
+        var notices = await read.Notifications.Where(n => n.notification_type == "VIOLATION_RECORDED").ToListAsync();
+        Assert.All(notices, n => Assert.Equal(("Violation", detail.ViolationId), (n.related_entity_type, n.related_entity_id!.Value)));
+        Assert.Equal(2, notices.Count);
+        Assert.Contains(notices, n => n.user_id == f.Actor.UserId && n.title == "Có biên bản vi phạm chờ ra quyết định");
+        Assert.Contains(notices, n => n.user_id != f.Actor.UserId
+            && n.body.Contains(method == "DIRECT" ? "hết ngày 14/10/2026" : "hết ngày 19/10/2026"));
     }
 
     [Fact]
