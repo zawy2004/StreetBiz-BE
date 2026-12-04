@@ -8,7 +8,7 @@ using StreetBiz.Application.Features.VendorKyc;
 namespace StreetBiz.Application.Tests;
 
 /// <summary>
-/// REG-02 eKYC: the two use cases spend real FPT.AI credits, so they are vendor-only, need an
+/// REG-02 eKYC: the two use cases spend real VNPT eKYC requests, so they are vendor-only, need an
 /// explicit biometric consent, and only ever read files the caller uploaded.
 /// </summary>
 public sealed class VendorKycUseCaseTests
@@ -36,14 +36,14 @@ public sealed class VendorKycUseCaseTests
 
     private static KycIdCardExtraction Extraction() => new(
         "012345678901", "NGUYỄN VĂN A", new DateOnly(1990, 5, 20), "Nam", "Việt Nam", "Kinh",
-        "Hải Châu, Đà Nẵng", new DateOnly(2021, 4, 1), "Cục CSQLHC", 92, false, [], true, "Đọc được CCCD");
+        "Hải Châu, Đà Nẵng", new DateOnly(2021, 4, 1), "Cục CSQLHC", 92, false, [], true, "Đọc được CCCD", "VNPT eKYC");
 
-    private static KycFaceMatchResult Match() => new(true, 87.5, false, false, [], true, "Khớp");
+    private static KycLivenessResult Live() => new(true, 96.4, false, [], true, "[AI - VNPT eKYC] Người thật", "VNPT eKYC");
 
     private ExtractKycIdCardCommandHandler ExtractHandler() =>
         new(vendorContext.Object, currentUser.Object, storage.Object, kyc.Object, results.Object);
 
-    private MatchKycFaceCommandHandler MatchHandler() =>
+    private CheckKycLivenessCommandHandler LivenessHandler() =>
         new(vendorContext.Object, currentUser.Object, storage.Object, kyc.Object, results.Object);
 
     // ---- ExtractKycIdCardCommand --------------------------------------------------------
@@ -156,31 +156,26 @@ public sealed class VendorKycUseCaseTests
         validator.Validate(new ExtractKycIdCardCommand(Url(UserId, Card), "  ", true)).IsValid.Should().BeTrue();
     }
 
-    // ---- MatchKycFaceCommand ------------------------------------------------------------
+    // ---- CheckKycLivenessCommand -------------------------------------------------------
 
     [Fact]
-    public async Task Compares_the_portrait_with_the_card_and_records_the_match()
+    public async Task Checks_the_portrait_alone_and_records_the_result()
     {
         var selfie = Url(UserId, Selfie);
-        var card = Url(UserId, Card);
-        var match = Match();
-        kyc.Setup(k => k.MatchFaceAsync(selfie, card, It.IsAny<CancellationToken>())).ReturnsAsync(match);
+        var live = Live();
+        kyc.Setup(k => k.CheckLivenessAsync(selfie, It.IsAny<CancellationToken>())).ReturnsAsync(live);
 
-        var result = await MatchHandler().Handle(new MatchKycFaceCommand(selfie, card, true), default);
+        var result = await LivenessHandler().Handle(new CheckKycLivenessCommand(selfie, true), default);
 
-        result.Should().BeSameAs(match);
-        results.Verify(r => r.RecordFaceMatchAsync(UserId, match, It.IsAny<CancellationToken>()), Times.Once);
+        result.Should().BeSameAs(live);
+        results.Verify(r => r.RecordLivenessAsync(UserId, live, It.IsAny<CancellationToken>()), Times.Once);
+        storage.Verify(s => s.ExistsAsync(EvidenceFiles.StoragePath(UserId, Selfie), It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task Both_photos_must_belong_to_the_caller(bool selfieIsForeign, bool cardIsForeign)
+    [Fact]
+    public async Task A_portrait_uploaded_by_someone_else_is_refused_before_the_provider_is_called()
     {
-        var selfie = Url(selfieIsForeign ? UserId + 1 : UserId, Selfie);
-        var card = Url(cardIsForeign ? UserId + 1 : UserId, Card);
-
-        var act = () => MatchHandler().Handle(new MatchKycFaceCommand(selfie, card, true), default);
+        var act = () => LivenessHandler().Handle(new CheckKycLivenessCommand(Url(UserId + 1, Selfie), true), default);
 
         await act.Should().ThrowAsync<ValidationAppException>();
         kyc.VerifyNoOtherCalls();
@@ -188,32 +183,40 @@ public sealed class VendorKycUseCaseTests
     }
 
     [Fact]
-    public async Task Only_a_vendor_may_compare_faces()
+    public async Task Only_a_vendor_may_run_the_liveness_check()
     {
         vendorContext.Setup(v => v.RequireVendorIdAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new ForbiddenException("Vendors only."));
 
-        var act = () => MatchHandler().Handle(
-            new MatchKycFaceCommand(Url(UserId, Selfie), Url(UserId, Card), true), default);
+        var act = () => LivenessHandler().Handle(new CheckKycLivenessCommand(Url(UserId, Selfie), true), default);
 
         await act.Should().ThrowAsync<ForbiddenException>();
         kyc.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public void The_match_command_needs_both_photos_and_explicit_consent()
+    public async Task A_missing_session_cannot_run_the_liveness_check()
     {
-        var validator = new MatchKycFaceCommandValidator();
+        currentUser.SetupGet(u => u.UserId).Returns((long?)null);
 
-        validator.Validate(new MatchKycFaceCommand(Url(UserId, Selfie), Url(UserId, Card), true)).IsValid.Should().BeTrue();
+        var act = () => LivenessHandler().Handle(new CheckKycLivenessCommand(Url(UserId, Selfie), true), default);
 
-        validator.Validate(new MatchKycFaceCommand("", Url(UserId, Card), true)).Errors
+        await act.Should().ThrowAsync<AuthenticationException>();
+        kyc.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public void The_liveness_command_needs_the_portrait_and_explicit_consent()
+    {
+        var validator = new CheckKycLivenessCommandValidator();
+
+        validator.Validate(new CheckKycLivenessCommand(Url(UserId, Selfie), true)).IsValid.Should().BeTrue();
+
+        validator.Validate(new CheckKycLivenessCommand("", true)).Errors
             .Should().Contain(e => e.ErrorMessage == KycMessages.SelfiePhotoRequired);
-        validator.Validate(new MatchKycFaceCommand(Url(UserId, Selfie), "", true)).Errors
-            .Should().Contain(e => e.ErrorMessage == KycMessages.FrontPhotoRequired);
-        validator.Validate(new MatchKycFaceCommand("/api/uploads/evidence/x/y", Url(UserId, Card), true)).Errors
+        validator.Validate(new CheckKycLivenessCommand("/api/uploads/evidence/x/y", true)).Errors
             .Should().Contain(e => e.ErrorMessage == RegMessages.UploadValidDocument);
-        validator.Validate(new MatchKycFaceCommand(Url(UserId, Selfie), Url(UserId, Card), false)).Errors
+        validator.Validate(new CheckKycLivenessCommand(Url(UserId, Selfie), false)).Errors
             .Should().Contain(e => e.ErrorMessage == KycMessages.ConsentRequired);
     }
 }

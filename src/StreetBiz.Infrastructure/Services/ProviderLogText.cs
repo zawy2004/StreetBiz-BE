@@ -3,14 +3,15 @@ using System.Text.Json.Nodes;
 namespace StreetBiz.Infrastructure.Services;
 
 /// <summary>
-/// What may be written to the log about an identity provider's answer (FPT.AI ID Recognition,
-/// Facematch). The body of such an answer can carry the citizen's ID number, name, address and
-/// date of birth, so it is never logged as-is: only the provider's own status fields are kept.
+/// What may be written to the log about an identity provider's answer (VNPT eKYC OCR and
+/// liveness). The body of such an answer can carry the citizen's ID number, name, address and
+/// date of birth, so it is never logged as-is: only the provider's own status fields are kept
+/// (VNPT: status, statusCode and message, e.g. "statusCode=400 message=IDG-00000102").
 /// </summary>
 public static class ProviderLogText
 {
     private const int MaxLength = 200;
-    private static readonly string[] SafeFields = ["code", "errorCode", "message", "errorMessage"];
+    private static readonly string[] SafeFields = ["code", "errorCode", "status", "statusCode", "message", "errorMessage"];
 
     /// <summary>The status fields of a JSON answer ("errorCode=3 errorMessage=..."); never its data.</summary>
     public static string ErrorSummary(string? body)

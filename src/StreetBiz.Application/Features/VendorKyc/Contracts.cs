@@ -22,24 +22,25 @@ public sealed record KycIdCardExtraction(
     bool NeedsManualVerification,
     IReadOnlyList<string> Warnings,
     bool IsAiGenerated,
-    string Summary);
+    string Summary,
+    /// <summary>Who actually read the card ("VNPT eKYC", "Gemini Vision"); null when nobody did.</summary>
+    string? Provider);
 
 /// <summary>
-/// Result of comparing the applicant's portrait against the photo printed on their CCCD.
-/// A high similarity is evidence, not proof of identity: it says the two photos show the same
-/// face, not that the card is genuine or registered to that person in the national population
-/// database. Only FPT.IDCheck/C06 could establish the latter, and it is not integrated.
+/// Whether the applicant's portrait was taken of a live person in front of the camera (not a
+/// photo of a photo, a screen or a mask). It says nothing about WHO that person is: the portrait
+/// is not compared with the CCCD photo any more, the reviewing officer compares the two by eye
+/// before approving (BR-41).
 /// </summary>
-public sealed record KycFaceMatchResult(
-    bool IsMatch,
-    double SimilarityPercent,
-    /// <summary>True when the provider detected TWO id cards instead of a portrait + a card,
-    /// i.e. the applicant tried to match a card against itself.</summary>
-    bool BothImagesAreIdCards,
+public sealed record KycLivenessResult(
+    bool IsLive,
+    /// <summary>VNPT's liveness score as a percentage; null when VNPT gave none.</summary>
+    double? ScorePercent,
     bool NeedsManualVerification,
     IReadOnlyList<string> Warnings,
     bool IsAiGenerated,
-    string Summary);
+    string Summary,
+    string? Provider);
 
 /// <summary>Server-recorded outcome of one AI check, shown to the reviewing officer.</summary>
 public sealed record KycCheckRecord(
@@ -57,7 +58,7 @@ public interface IKycVerificationService
     /// <param name="backFileUrl">Optional: without it, dân tộc / ngày cấp / nơi cấp stay null.</param>
     Task<KycIdCardExtraction> ExtractIdCardAsync(string frontFileUrl, string? backFileUrl, CancellationToken ct);
 
-    Task<KycFaceMatchResult> MatchFaceAsync(string selfieFileUrl, string idCardFrontFileUrl, CancellationToken ct);
+    Task<KycLivenessResult> CheckLivenessAsync(string selfieFileUrl, CancellationToken ct);
 }
 
 /// <summary>Persists and reads back the AI check outcomes (see db/StreetBiz_SQL_Server.sql).</summary>
@@ -65,7 +66,7 @@ public interface IKycResultRepository
 {
     Task RecordIdCardCheckAsync(long userId, KycIdCardExtraction extraction, CancellationToken ct);
 
-    Task RecordFaceMatchAsync(long userId, KycFaceMatchResult result, CancellationToken ct);
+    Task RecordLivenessAsync(long userId, KycLivenessResult result, CancellationToken ct);
 
     /// <summary>Attaches this user's not-yet-linked checks to the registration they belong to.</summary>
     Task LinkPendingResultsAsync(long userId, long registrationId, CancellationToken ct);
@@ -77,13 +78,16 @@ public interface IKycResultRepository
 public static class KycCheckTypes
 {
     public const string IdCardOcr = "ID_CARD_OCR";
+    public const string Liveness = "LIVENESS";
+
+    /// <summary>No longer run; rows recorded before the switch to liveness are still shown.</summary>
     public const string FaceMatch = "FACE_MATCH";
 }
 
 public static class KycMessages
 {
     public const string ConsentRequired =
-        "Vui lòng đồng ý cho phép xử lý dữ liệu sinh trắc học trước khi quét CCCD hoặc đối chiếu khuôn mặt.";
+        "Vui lòng đồng ý cho phép xử lý dữ liệu sinh trắc học trước khi quét CCCD hoặc kiểm tra người thật.";
     public const string FrontPhotoRequired = "Vui lòng tải ảnh mặt trước CCCD.";
     public const string SelfiePhotoRequired = "Vui lòng tải ảnh chân dung.";
     public const string NotConfigured =
@@ -92,6 +96,8 @@ public static class KycMessages
         "[Hệ thống — chưa xác minh bằng AI] Không gọi được dịch vụ eKYC. Vui lòng nhập thông tin thủ công, cán bộ sẽ đối chiếu trực tiếp.";
     public const string TookTooLong =
         "[Hệ thống — chưa xác minh bằng AI] Dịch vụ eKYC phản hồi quá lâu. Vui lòng thử lại sau ít phút hoặc nhập thông tin thủ công, cán bộ sẽ đối chiếu trực tiếp.";
-    public const string JpegOnlyForFaceMatch =
-        "Đối chiếu khuôn mặt chỉ nhận ảnh JPG. Vui lòng tải lại ảnh chân dung và ảnh CCCD ở định dạng JPG.";
+    public const string LivenessUnavailable =
+        "[Hệ thống — chưa xác minh bằng AI] Chưa kiểm tra được người thật vì dịch vụ eKYC không phản hồi. Bạn vẫn nộp hồ sơ được, cán bộ phường sẽ đối chiếu trực tiếp.";
+    public const string LivenessPhotoRejected =
+        "[Hệ thống — chưa xác minh bằng AI] Không nhận ra khuôn mặt hợp lệ trong ảnh. Chụp lại thẳng mặt, đủ sáng, chỉ một người trong khung hình.";
 }

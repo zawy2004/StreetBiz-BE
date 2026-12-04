@@ -48,7 +48,7 @@ vendors an online storefront. One API serves five roles:
 | Area | Highlights |
 | --- | --- |
 | **Identity** | Phone + password or phone + OTP sign-in, OTP by SMS through SpeedSMS.vn, JWT with rotating refresh tokens, session and login history, rate limiting |
-| **Onboarding** | Business registration with evidence files and FPT.AI eKYC, ward review queue with full audit trail |
+| **Onboarding** | Business registration with evidence files and VNPT eKYC (CCCD OCR, liveness), ward review queue with full audit trail |
 | **Sidewalk slots** | Pricing zones, slot proposals, rental applications, contracts, renewals, transfers, address conflicts, geofencing with Nominatim |
 | **Permits** | Digital permits with signed QR codes and a public verification page |
 | **Fees and payments** | Fee schedules, reminders, invoices, payOS (VietQR) paid straight to each household or ward, MoMo and ZaloPay adapters |
@@ -67,7 +67,7 @@ vendors an online storefront. One API serves five roles:
 | Data | Entity Framework Core 8 (database-first), SQL Server 2022 |
 | Logging and health | Serilog, ASP.NET Core health checks |
 | Documents and images | ClosedXML, DocumentFormat.OpenXml, PdfSharpCore, ImageSharp |
-| Integrations | SpeedSMS.vn, FPT.AI, Gemini, Groq, payOS, MoMo, ZaloPay, Nominatim |
+| Integrations | SpeedSMS.vn, VNPT eKYC, Gemini, Groq, payOS, MoMo, ZaloPay, Nominatim |
 | Tests | xUnit, FluentAssertions, Moq, WebApplicationFactory, SQLite in-memory |
 | Delivery | Docker, GitHub Actions, GHCR, Caddy (automatic HTTPS) |
 
@@ -177,7 +177,7 @@ section separator (for example `Sms__ApiKey`).
 | `Sms` | SpeedSMS.vn `ApiKey` (access token), `SmsType` (2 = random number) | For OTP |
 | `Cors:AllowedOrigins` | Web origins allowed to call the API | ✅ |
 | `Payments:PayOs` | Credential encryption key, webhook and return URLs | For payOS |
-| `AiCompliance` | FPT.AI eKYC, Gemini and Groq keys | For AI features |
+| `AiCompliance` | VNPT eKYC, Gemini and Groq keys | For AI features |
 
 The API refuses to start in Production when a required key is missing.
 [deploy/vps/api.env.example](deploy/vps/api.env.example) lists every setting with comments.

@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace StreetBiz.Infrastructure.Services;
 
 /// <summary>
-/// Shared Gemini Vision caller (AiComplianceService and FptAiKycService's fallback), so the key
+/// Shared Gemini Vision caller (AiComplianceService and VnptEkycService's fallback), so the key
 /// rotation and failover live in one place.
 ///
 /// Order of attempts: the configured model (AiCompliance:Gemini:Model) with every key of the pool,

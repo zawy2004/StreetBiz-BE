@@ -7,8 +7,8 @@ using StreetBiz.Application.Common.Security;
 namespace StreetBiz.Application.Features.VendorKyc;
 
 /// <summary>
-/// REG-02 eKYC: reads the applicant's CCCD so the REG-01 form can be pre-filled, and compares
-/// their portrait against the photo on that card.
+/// REG-02 eKYC: reads the applicant's CCCD so the REG-01 form can be pre-filled, and checks that
+/// their portrait was taken of a live person (liveness).
 ///
 /// These run BEFORE the registration row exists (the wizard is still being filled in), so
 /// consent cannot be read from BusinessRegistrations.biometric_consent_at yet -- the caller
@@ -66,23 +66,17 @@ public sealed class ExtractKycIdCardCommandHandler(
     }
 }
 
-/// <summary>REG-02 eKYC: portrait ↔ CCCD photo comparison (FPT.AI Facematch).</summary>
-public sealed record MatchKycFaceCommand(
+/// <summary>REG-02 eKYC: is the portrait a live person in front of the camera (VNPT eKYC liveness)?</summary>
+public sealed record CheckKycLivenessCommand(
     string SelfieFileUrl,
-    string IdCardFrontFileUrl,
-    bool BiometricConsent) : IRequest<KycFaceMatchResult>;
+    bool BiometricConsent) : IRequest<KycLivenessResult>;
 
-public sealed class MatchKycFaceCommandValidator : AbstractValidator<MatchKycFaceCommand>
+public sealed class CheckKycLivenessCommandValidator : AbstractValidator<CheckKycLivenessCommand>
 {
-    public MatchKycFaceCommandValidator()
+    public CheckKycLivenessCommandValidator()
     {
         RuleFor(x => x.SelfieFileUrl)
             .NotEmpty().WithMessage(KycMessages.SelfiePhotoRequired)
-            .Must(url => EvidenceFiles.TryParseUrl(url, out _, out _))
-            .WithMessage(RegMessages.UploadValidDocument);
-
-        RuleFor(x => x.IdCardFrontFileUrl)
-            .NotEmpty().WithMessage(KycMessages.FrontPhotoRequired)
             .Must(url => EvidenceFiles.TryParseUrl(url, out _, out _))
             .WithMessage(RegMessages.UploadValidDocument);
 
@@ -90,25 +84,23 @@ public sealed class MatchKycFaceCommandValidator : AbstractValidator<MatchKycFac
     }
 }
 
-public sealed class MatchKycFaceCommandHandler(
+public sealed class CheckKycLivenessCommandHandler(
     IVendorContext vendorContext,
     ICurrentUser currentUser,
     IFileStorage storage,
     IKycVerificationService kycService,
-    IKycResultRepository results) : IRequestHandler<MatchKycFaceCommand, KycFaceMatchResult>
+    IKycResultRepository results) : IRequestHandler<CheckKycLivenessCommand, KycLivenessResult>
 {
-    public async Task<KycFaceMatchResult> Handle(MatchKycFaceCommand request, CancellationToken cancellationToken)
+    public async Task<KycLivenessResult> Handle(CheckKycLivenessCommand request, CancellationToken cancellationToken)
     {
         await vendorContext.RequireVendorIdAsync(cancellationToken);
         var userId = currentUser.UserId ?? throw new AuthenticationException("No active session.");
 
         await KycFiles.RequireOwnedAsync(request.SelfieFileUrl, userId, storage, cancellationToken);
-        await KycFiles.RequireOwnedAsync(request.IdCardFrontFileUrl, userId, storage, cancellationToken);
 
-        var result = await kycService.MatchFaceAsync(
-            request.SelfieFileUrl, request.IdCardFrontFileUrl, cancellationToken);
+        var result = await kycService.CheckLivenessAsync(request.SelfieFileUrl, cancellationToken);
 
-        await results.RecordFaceMatchAsync(userId, result, cancellationToken);
+        await results.RecordLivenessAsync(userId, result, cancellationToken);
         return result;
     }
 }

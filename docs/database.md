@@ -153,7 +153,8 @@ Every queue and list has something in it:
 - **Mẫu số 01 and eKYC:** registrations 1, 2, 4, 9 and 10 carry the owner-identity fields
   with fictional ID numbers. Approved ones were confirmed by an officer; 2 and 4 were not,
   so the ward must confirm identity before approving them. Registration 1 has household
-  members; 2 and 4 have recorded OCR and face-match results (4 does not match).
+  members; 2 and 4 have recorded OCR and liveness results from VNPT eKYC (4 is not
+  accepted as a live person).
 - **Moderation and money:** 2 community comments, 1 order review, 3 reported contents, 2
   complaints, 10 payment transactions (7 SUCCESS, 2 PENDING, 1 FAILED) with 6 callback
   events, 1 automatic refund, plus
