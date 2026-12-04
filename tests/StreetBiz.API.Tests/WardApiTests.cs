@@ -11,6 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using Moq;
+using StreetBiz.Application.Common.Interfaces;
+using StreetBiz.Application.DTOs.AdministrativeUnits;
 using StreetBiz.Application.Features.WardSlots;
 
 namespace StreetBiz.API.Tests;
@@ -52,6 +54,7 @@ public sealed class WardApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var profile = await response.Content.ReadFromJsonAsync<Profile>();
         Assert.Equal(7, profile!.WardId);
+        Assert.Equal("Phường Hải Châu 1", profile.WardName);
     }
 
     [Fact]
@@ -138,6 +141,12 @@ public sealed class WardApiTests
                 services.AddSingleton(actors.Object);
                 services.RemoveAll<IWardSlots>();
                 services.AddSingleton(slots ?? Mock.Of<IWardSlots>());
+                // The profile names the ward from the administrative units, which live in the database.
+                services.RemoveAll<IAdministrativeUnitRepository>();
+                var units = new Mock<IAdministrativeUnitRepository>();
+                units.Setup(x => x.ListWardsAsync(It.IsAny<CancellationToken>()))
+                    .ReturnsAsync([new WardDto(7, "Phường Hải Châu 1", "Đà Nẵng")]);
+                services.AddSingleton(units.Object);
             });
         });
     }
@@ -147,6 +156,6 @@ public sealed class WardApiTests
                 new Claim("role", "WARD_AUTHORITY")],
             DateTime.UtcNow.AddHours(-2), expired ? DateTime.UtcNow.AddHours(-1) : DateTime.UtcNow.AddMinutes(10),
             new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Key)), SecurityAlgorithms.HmacSha256)));
-    private sealed record Profile(string UserId, int WardId);
+    private sealed record Profile(string UserId, int WardId, string? WardName = null);
     private sealed record TokenBody(string AccessToken);
 }

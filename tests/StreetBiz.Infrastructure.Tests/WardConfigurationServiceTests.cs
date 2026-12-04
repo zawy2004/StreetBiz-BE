@@ -247,6 +247,97 @@ public sealed class WardConfigurationServiceTests
     #endregion
 
     #region WARD-02
+    // About 222 m running north along the zone's slots.
+    private static readonly ZoneStreetAxisDto StreetAxis = new(16.057000m, 108.219950m, 16.059000m, 108.219950m);
+
+    [Fact]
+    public async Task A_street_axis_is_stored_returned_and_audited()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+
+        var updated = await f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(StreetAxis, zone.VersionToken), default);
+
+        Assert.Equal(StreetAxis, updated.StreetAxis);
+        Assert.Equal(StreetAxis, (await f.Service().GetZoneAsync(f.Actor, 1, default)).StreetAxis);
+        Assert.NotEqual(zone.VersionToken, updated.VersionToken);
+        Assert.Equal(1, await f.AuditCount("ZONE_STREET_AXIS_SET"));
+    }
+
+    [Fact]
+    public async Task A_street_axis_can_be_removed()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var withAxis = await f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(StreetAxis, zone.VersionToken), default);
+
+        var cleared = await f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(null, withAxis.VersionToken), default);
+
+        Assert.Null(cleared.StreetAxis);
+    }
+
+    [Fact]
+    public async Task A_street_axis_shorter_than_ten_metres_is_rejected()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var tooShort = new ZoneStreetAxisDto(16.057000m, 108.219950m, 16.057050m, 108.219950m);
+
+        var ex = await Assert.ThrowsAsync<WardException>(() =>
+            f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(tooShort, zone.VersionToken), default));
+        Assert.Equal("street_axis_length", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_street_axis_outside_the_ward_boundary_is_rejected()
+    {
+        using var f = await Fixture.Create(geolocation: new FakeGeolocation(inside: false));
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+
+        var ex = await Assert.ThrowsAsync<WardException>(() =>
+            f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(StreetAxis, zone.VersionToken), default));
+        Assert.Equal("street_axis_outside_boundary", ex.Code);
+    }
+
+    [Fact]
+    public async Task Another_wards_zone_street_axis_cannot_be_set()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            f.Service().SetZoneStreetAxisAsync(f.OtherActor, 1, new SetZoneStreetAxisRequest(StreetAxis, zone.VersionToken), default));
+    }
+
+    [Fact]
+    public async Task Planned_slots_per_side_are_stored_returned_and_audited()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+
+        var updated = await f.Service().SetZonePlannedSlotsAsync(f.Actor, 1, new SetZonePlannedSlotsRequest(10, 8, zone.VersionToken), default);
+
+        Assert.Equal(10, updated.PlannedSlotsA);
+        Assert.Equal(8, updated.PlannedSlotsB);
+        Assert.NotEqual(zone.VersionToken, updated.VersionToken);
+        Assert.Equal(1, await f.AuditCount("ZONE_PLANNED_SLOTS_SET"));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            f.Service().SetZonePlannedSlotsAsync(f.Actor, 1, new SetZonePlannedSlotsRequest(3, 3, zone.VersionToken), default));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            f.Service().SetZonePlannedSlotsAsync(f.OtherActor, 1, new SetZonePlannedSlotsRequest(3, 3, updated.VersionToken), default));
+    }
+
+    [Fact]
+    public async Task Setting_a_street_axis_with_a_stale_version_token_is_a_conflict()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        await f.Service().UpdateZoneAsync(f.Actor, 1, Edit(zone, price: 35_000), default);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(StreetAxis, zone.VersionToken), default));
+    }
+
     [Fact]
     public async Task Creating_a_zone_composes_the_regulation_reference_and_audits_once()
     {
@@ -676,6 +767,82 @@ public sealed class WardConfigurationServiceTests
         var slot = (await f.Service().GetSlotGridAsync(f.Actor, null, default)).Slots.Single(s => s.SlotId == 100);
         await f.Service().UpdateSlotAsync(f.Actor, 100, Move(slot, 16.050000m), default);
         await Assert.ThrowsAsync<ConflictException>(() => f.Service().UpdateSlotAsync(f.Actor, 100, Move(slot, 16.051000m), default));
+    }
+
+    [Fact]
+    public async Task A_new_slot_keeps_its_bearing_and_one_without_follows_the_street()
+    {
+        using var f = await Fixture.Create();
+        var turned = await f.Service().CreateSlotAsync(f.Actor, Slot(16.050000m, 108.220000m) with { BearingDegrees = 35.5m }, default);
+        var plain = await f.Service().CreateSlotAsync(f.Actor, Slot(16.051000m, 108.221000m), default);
+
+        Assert.Equal(35.5m, turned.Slot.BearingDegrees);
+        Assert.Null(plain.Slot.BearingDegrees);
+    }
+
+    [Fact]
+    public async Task Turning_a_free_slot_saves_the_bearing_and_changes_its_token()
+    {
+        using var f = await Fixture.Create();
+        var slot = (await f.Service().GetSlotGridAsync(f.Actor, null, default)).Slots.Single(s => s.SlotId == 100);
+
+        var turned = await f.Service().UpdateSlotAsync(f.Actor, 100, Move(slot, slot.Latitude) with { BearingDegrees = 90m }, default);
+
+        Assert.Equal(90m, turned.Slot.BearingDegrees);
+        Assert.NotEqual(slot.VersionToken, turned.Slot.VersionToken);
+        Assert.Equal(1, await f.AuditCount("SLOT_UPDATED"));
+    }
+
+    [Fact]
+    public async Task An_update_without_a_bearing_keeps_the_one_already_set()
+    {
+        using var f = await Fixture.Create();
+        var slot = (await f.Service().GetSlotGridAsync(f.Actor, null, default)).Slots.Single(s => s.SlotId == 100);
+        var turned = (await f.Service().UpdateSlotAsync(f.Actor, 100, Move(slot, slot.Latitude) with { BearingDegrees = 45m }, default)).Slot;
+
+        // An older client (the mobile app) sends no bearing: it must not undo the turn.
+        var renamed = await f.Service().UpdateSlotAsync(f.Actor, 100, Move(turned, turned.Latitude) with { HasPower = !turned.HasPower }, default);
+
+        Assert.Equal(45m, renamed.Slot.BearingDegrees);
+    }
+
+    [Fact]
+    public async Task Turning_a_slot_that_is_not_free_is_refused()
+    {
+        using var f = await Fixture.Create();
+        var slot = (await f.Service().GetSlotGridAsync(f.Actor, null, default)).Slots.Single(s => s.SlotId == 101);
+        var ex = await Assert.ThrowsAsync<WardException>(() =>
+            f.Service().UpdateSlotAsync(f.Actor, 101, Move(slot, slot.Latitude) with { BearingDegrees = 30m }, default));
+        Assert.Equal("slot_in_use", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_batch_lays_its_slots_along_the_segment_it_was_drawn_on()
+    {
+        using var f = await Fixture.Create();
+        // Due east: every slot's length side runs at 90 degrees.
+        var created = await f.Service().CreateBatchAsync(f.Actor, new BatchCreateRequest(1,
+            [new(16.030000m, 108.230000m), new(16.030000m, 108.230030m)], 1.5m, 2m, false, false, false, null, false, null), default);
+
+        Assert.All(created, s => Assert.Equal(90m, s.BearingDegrees));
+    }
+
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(180.0, 0.0)]
+    [InlineData(270.0, 90.0)]
+    [InlineData(-30.0, 150.0)]
+    [InlineData(359.999, 0.0)]
+    public void A_bearing_is_folded_into_half_a_circle(double raw, double folded) =>
+        Assert.Equal((decimal)folded, SlotBearing.Normalize((decimal)raw));
+
+    [Fact]
+    public void A_line_runs_north_at_0_and_a_single_point_has_no_bearing()
+    {
+        Assert.Equal(0m, SlotBearing.OfLine([new(16.03m, 108.23m), new(16.04m, 108.23m)]));
+        Assert.Equal(0m, SlotBearing.OfLine([new(16.04m, 108.23m), new(16.03m, 108.23m)]));
+        Assert.Null(SlotBearing.OfLine([new(16.03m, 108.23m)]));
+        Assert.Null(SlotBearing.OfLine([new(16.03m, 108.23m), new(16.03m, 108.23m)]));
     }
 
     [Fact]

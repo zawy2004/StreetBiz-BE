@@ -69,6 +69,8 @@ public partial class StreetBizDbContext : DbContext
 
     public virtual DbSet<OtpChallenge> OtpChallenges { get; set; }
 
+    public virtual DbSet<EmailVerification> EmailVerifications { get; set; }
+
     public virtual DbSet<PaymentCallbackEvent> PaymentCallbackEvents { get; set; }
 
     public virtual DbSet<PaymentTransaction> PaymentTransactions { get; set; }
@@ -728,6 +730,23 @@ public partial class StreetBizDbContext : DbContext
             entity.Property(e => e.purpose).HasMaxLength(20);
         });
 
+        modelBuilder.Entity<EmailVerification>(entity =>
+        {
+            entity.HasKey(e => e.verification_id);
+
+            entity.HasIndex(e => new { e.user_id, e.created_at }, "IX_EmailVerifications_User");
+
+            entity.Property(e => e.code_hash).HasMaxLength(32);
+            entity.Property(e => e.created_at).HasDefaultValueSql("(sysutcdatetime())");
+            entity.Property(e => e.email).HasMaxLength(254);
+            entity.Property(e => e.max_attempts).HasDefaultValue((byte)5);
+
+            entity.HasOne(d => d.user).WithMany(p => p.EmailVerifications)
+                .HasForeignKey(d => d.user_id)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_EmailVerifications_User");
+        });
+
         modelBuilder.Entity<PaymentCallbackEvent>(entity =>
         {
             entity.HasKey(e => e.callback_event_id).HasName("PK__PaymentC__F8EC28E548571383");
@@ -893,6 +912,10 @@ public partial class StreetBizDbContext : DbContext
             entity.Property(e => e.regulation_ref).HasMaxLength(120);
             entity.Property(e => e.segment_from).HasMaxLength(150);
             entity.Property(e => e.segment_to).HasMaxLength(150);
+            entity.Property(e => e.street_start_latitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.street_start_longitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.street_end_latitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.street_end_longitude).HasColumnType("decimal(9, 6)");
             entity.Property(e => e.ward_unit_type)
                 .HasMaxLength(20)
                 .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);
@@ -1224,6 +1247,7 @@ public partial class StreetBizDbContext : DbContext
                 .HasMaxLength(20)
                 .HasDefaultValue("WARD_DEFINED");
             entity.Property(e => e.width_meters).HasColumnType("decimal(5, 2)");
+            entity.Property(e => e.bearing_degrees).HasColumnType("decimal(5, 2)");
 
             entity.HasOne(d => d.proposed_by_registration).WithMany(p => p.SidewalkSlots)
                 .HasForeignKey(d => d.proposed_by_registration_id)
@@ -1386,6 +1410,8 @@ public partial class StreetBizDbContext : DbContext
                 .HasDefaultValue("ACTIVE");
             entity.Property(e => e.created_at).HasDefaultValueSql("(sysutcdatetime())");
             entity.Property(e => e.failed_login_count).HasDefaultValue(0);
+            entity.Property(e => e.email).HasMaxLength(254);
+            entity.Property(e => e.email_notifications_enabled).HasDefaultValue(true);
             entity.Property(e => e.full_name).HasMaxLength(150);
             entity.Property(e => e.password_hash).HasMaxLength(255);
             entity.Property(e => e.phone_number).HasMaxLength(15);

@@ -37,10 +37,15 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
         new("help.search", "*", "Tìm hướng dẫn sản phẩm StreetBiz theo câu hỏi, không phải căn cứ pháp luật."),
         new("navigation.list", "*", "Các màn hình được phép mở cho vai trò hiện tại."),
         new("account.notifications", "ACCOUNT", "Thông báo mới nhất của chính người gọi; chỉ đọc, không đánh dấu đã đọc."),
+        new("account.next_steps", "ACCOUNT", "Việc cần chú ý tiếp theo của người gọi: khoản quá hạn, hợp đồng sắp hết hạn, hồ sơ cần bổ sung, hàng đợi của phường."),
         new("vendor.slot", "VENDOR", "Chi tiết ô vỉa hè đã chọn, giá tham khảo không phải khoản phải trả.", true),
+        new("vendor.available_slots", "VENDOR", "Gợi ý ô vỉa hè còn trống ở phường người dùng nhắc đến để thuê."),
         new("public.vendors", "PUBLIC", "Tối đa 20 người bán công khai trên bản đồ; không là tổng toàn hệ thống."),
         new("public.vendor", "PUBLIC", "Hồ sơ công khai của người bán đã chọn; không phải xác minh QR.", true),
         new("public.food", "CUSTOMER", "Tìm món và gian hàng công khai theo tên nhận diện từ ảnh hoặc câu hỏi. Chỉ là thông tin niêm yết; không xác nhận còn món. Truyền query là tên món ngắn; không đưa cả câu hỏi."),
+        new("customer.orders", "CUSTOMER", "Các đơn hàng gần nhất của chính người gọi: quầy, trạng thái, tổng tiền, thanh toán."),
+        new("vendor.orders", "VENDOR", "Đơn khách đặt tại gian hàng của tôi đang cần xử lý (mới, đã nhận, đang làm, sẵn sàng)."),
+        new("vendor.sales", "VENDOR", "Doanh số bán hàng của gian hàng tôi hôm nay, tuần này và tháng này (đơn đã hoàn tất)."),
         new("vendor.registrations", "VENDOR", "Danh sách hồ sơ kinh doanh của chính người gọi."),
         new("vendor.registration", "VENDOR", "Trạng thái và lý do xử lý hồ sơ của chính người gọi.", true),
         new("vendor.rentals", "VENDOR", "Các đơn thuê ô của chính người gọi."),
@@ -174,7 +179,10 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
         var actions = new List<ChatbotAction>();
         var publicImages = new List<ChatbotPublicImage>();
         var title = spec.Description;
-        var authoritative = name is "vendor.permit" or "vendor.finance" or "vendor.fees" or "vendor.penalties" or "vendor.invoice" or "vendor.invoices" or "vendor.payments" or "ward.collection" or "ward.dashboard" or "ward.slot_permit";
+        var pendingOnly = name is "ward.registrations" or "ward.rentals" or "ward.renewals" && AsksForPending(question);
+        if (pendingOnly) title = spec.Description + " Chỉ gồm mục đang chờ xử lý.";
+        var authoritative = name is "vendor.permit" or "vendor.finance" or "vendor.fees" or "vendor.penalties" or "vendor.invoice" or "vendor.invoices" or "vendor.payments" or "ward.collection" or "ward.dashboard" or "ward.slot_permit"
+            or "customer.orders" or "vendor.orders" or "vendor.sales" or "account.next_steps";
         void Add(string heading, string route, params ChatbotField[] fields) => AddPlace(heading, route, null, fields);
         void AddPlace(string heading, string route, ChatbotPlace? place, params ChatbotField[] fields)
         {
@@ -214,6 +222,65 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
                 var notifications = await mediator.Send(new ListNotificationsQuery(null, 20), ct);
                 foreach (var x in notifications.Items)
                     Add("Thông báo", "/account/notifications", F("Nội dung", x.Title), F("Chi tiết", x.Body));
+                break;
+            case "vendor.available_slots":
+                var matches = await mediator.Send(new RecommendSlotsQuery(question), ct);
+                title = matches.Ward is null
+                    ? "Bạn muốn tìm ô ở phường nào? Hãy ghi tên phường trong yêu cầu, ví dụ: “Tìm ô trống ở phường Hải Châu”."
+                    : matches.Slots.Count == 0
+                        ? $"Hiện chưa tìm thấy ô trống phù hợp ở {matches.Ward}."
+                        : $"[AI] Gợi ý {matches.Slots.Count} ô đang trống ở {matches.Ward}. Chọn Mở chi tiết để xem vị trí và điều kiện thuê.";
+                foreach (var bay in matches.Slots)
+                {
+                    var pricing = bay.Pricing;
+                    Add($"Ô {bay.SlotCode} · Còn trống", $"/vendor/slots/{bay.SlotId}",
+                        F("Tuyến đường", bay.ZoneName), F("Phường", matches.Ward),
+                        F("Ngành hàng", bay.BusinessCategory switch
+                        {
+                            BusinessCategories.FoodBeverage => "Ẩm thực & đồ uống", BusinessCategories.Retail => "Bán lẻ",
+                            BusinessCategories.Services => "Dịch vụ", BusinessCategories.Crafts => "Thủ công & lưu niệm",
+                            BusinessCategories.General => "Đa ngành", _ => "Chưa ghi nhận"
+                        }),
+                        pricing.BillsByMonth ? Money("Giá/tháng", pricing.MonthlyPrice) : Money("Giá/ngày", pricing.PricePerDay),
+                        F("Có điện", bay.HasPower ? "Có" : "Không"), F("Có nước", bay.HasWater ? "Có" : "Không"));
+                }
+                break;
+            case "account.next_steps":
+                foreach (var item in (await BriefingAsync(actor, ct)).Items)
+                {
+                    // The detail is server-written (amounts included), not user input, so it skips the
+                    // redaction pass that would mistake "22.625.000 ₫" for a personal number.
+                    Add(item.Title, item.Action?.Route ?? "/account", F("Mức độ", item.Tone == "warning" ? "Cần làm sớm" : "Nên xem"),
+                        new ChatbotField("Chi tiết", item.Detail));
+                    if (item.Action is { } go) actions[^1] = actions[^1] with { Label = go.Label };
+                }
+                break;
+            case "customer.orders":
+                foreach (var order in (await mediator.Send(new ListCustomerOrdersQuery(), ct)).OrderByDescending(o => o.CreatedAt).Take(10))
+                    Add($"Đơn {order.OrderCode}", $"/customer/orders/{order.OrderId}",
+                        F("Quầy", order.StorefrontName), F("Trạng thái", order.OrderStatus), Money("Tổng tiền", order.TotalAmount),
+                        F("Thanh toán", order.PaymentStatus is null ? null : PaymentLabel(order.PaymentStatus)),
+                        F("Đặt lúc", Vn(order.PlacedAt ?? order.CreatedAt)),
+                        Opt("Lý do từ chối", order.RejectionReason));
+                break;
+            case "vendor.orders":
+                var open = (await mediator.Send(new ListSellerOrdersQuery(null), ct))
+                    .Where(o => o.OrderStatus is OrderStatuses.Placed or OrderStatuses.Accepted or OrderStatuses.Preparing or OrderStatuses.ReadyForPickup)
+                    .OrderBy(o => o.PlacedAt ?? o.CreatedAt).Take(15).ToArray();
+                foreach (var order in open)
+                    Add($"Đơn {order.OrderCode}", "/vendor/orders",
+                        F("Khách", order.CustomerName), F("Trạng thái", order.OrderStatus), Money("Tổng tiền", order.TotalAmount),
+                        F("Món", string.Join(", ", order.Items.Take(4).Select(i => $"{i.Quantity}× {i.ItemName}"))),
+                        F("Đặt lúc", Vn(order.PlacedAt ?? order.CreatedAt)));
+                break;
+            case "vendor.sales":
+                foreach (var (period, label) in new[] { (SalesPeriods.Day, "Hôm nay"), (SalesPeriods.Week, "Tuần này"), (SalesPeriods.Month, "Tháng này") })
+                {
+                    var sales = await mediator.Send(new GetSalesSummaryQuery(period), ct);
+                    Add($"Doanh số {label.ToLowerInvariant()}", "/vendor/orders/sales-summary",
+                        F("Kỳ", label), F("Đơn hoàn tất", sales.CompletedOrderCount), Money("Doanh số", sales.GrossSales),
+                        Money("Đã hoàn tiền", sales.RefundedAmount), Money("Thực nhận", sales.NetSales));
+                }
                 break;
             case "vendor.slot":
                 var slot = await mediator.Send(new GetSlotQuery(id), ct);
@@ -327,19 +394,19 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
                 var report = await mediator.Send(new GetCollectionReportQuery(from, to), ct);
                 Add("Báo cáo thu của phường", "/ward/reports", F("Từ ngày", report.From), F("Đến ngày", report.To), Money("Phí đã thu", report.FeeCollected), Money("Phí chờ thu", report.FeePending), Money("Phí quá hạn", report.FeeOverdue), Money("Phạt đã thu", report.PenaltyCollected)); break;
             case "ward.registrations":
-                foreach (var x in (await mediator.Send(new ListWardEnrollmentsQuery(null, page), ct)).Take(20))
+                foreach (var x in (await mediator.Send(new ListWardEnrollmentsQuery(null, page), ct)).Where(x => !pendingOnly || IsPending(x.Status)).Take(20))
                     Add($"Hồ sơ #{x.Id}", $"/ward/inbox/registrations/{x.Id}", F("Mã hồ sơ", x.Id), F("Loại", x.VendorType), F("Trạng thái", x.Status)); break;
             case "ward.registration":
                 var enrollment = await mediator.Send(new GetWardEnrollmentDetailQuery(id), ct);
                 Add($"Hồ sơ #{id}", $"/ward/inbox/registrations/{id}", F("Loại", enrollment.VendorType), F("Trạng thái", enrollment.Status), F("Ý kiến đã ghi nhận", enrollment.ReviewReason), F("Xác minh thủ công", enrollment.IdentityVerified ? "Đã ghi nhận" : "Cần cán bộ đối chiếu")); break;
             case "ward.rentals":
-                foreach (var x in (await mediator.Send(new ListWardRentalApplicationsQuery(null, page), ct)).Take(20))
+                foreach (var x in (await mediator.Send(new ListWardRentalApplicationsQuery(null, page), ct)).Where(x => !pendingOnly || IsPending(x.Status)).Take(20))
                     Add($"Đơn thuê #{x.Id}", $"/ward/inbox/rental-applications/{x.Id}", F("Mã đơn", x.Id), F("Ô", x.SlotCode), F("Trạng thái", x.Status)); break;
             case "ward.rental":
                 var wardRental = await mediator.Send(new GetWardRentalApplicationDetailQuery(id), ct);
                 Add($"Đơn thuê #{id}", $"/ward/inbox/rental-applications/{id}", F("Trạng thái", wardRental.Status), F("Đăng ký", wardRental.RegistrationStatus), F("Điều cần kiểm tra", string.Join("; ", wardRental.Blockers))); break;
             case "ward.renewals":
-                foreach (var x in (await mediator.Send(new ListWardRenewalsQuery(null, page), ct)).Take(20))
+                foreach (var x in (await mediator.Send(new ListWardRenewalsQuery(null, page), ct)).Where(x => !pendingOnly || IsPending(x.Status)).Take(20))
                     Add($"Gia hạn #{x.Id}", $"/ward/inbox/renewals/{x.Id}", F("Mã yêu cầu", x.Id), F("Trạng thái", x.Status)); break;
             case "ward.violations":
                 foreach (var x in (await mediator.Send(new ListWardViolationsQuery(null, page), ct)).Take(20))
@@ -444,6 +511,32 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
         "VALID" => "Hợp lệ", "INVALID" => "Không hợp lệ", "REVOKED" => "Đã thu hồi",
         "NOT_YET_VALID" => "Chưa đến ngày hiệu lực", "NO_PERMIT" => "Chưa có giấy phép",
         "FIXED_STOREFRONT" or "FIXED" => "Cửa hàng cố định", "ITINERANT" or "MOBILE" => "Lưu động",
+        "DISMISSED" => "Đã bác bỏ", "RESOLVED" => "Đã xử lý", "ACTIONED" => "Đã xử lý", "OPEN" => "Đang mở",
+        "IN_REVIEW" => "Đang xem xét", "HIDDEN" => "Đã ẩn", "REMOVED" => "Đã gỡ",
+        "PENDING_PAYMENT" => "Chờ thanh toán", "PLACED" => "Mới đặt", "ACCEPTED" => "Quầy đã nhận",
+        "PREPARING" => "Đang chuẩn bị", "READY_FOR_PICKUP" => "Sẵn sàng để lấy", "COMPLETED" => "Hoàn tất",
+        "PENDING_APPROVAL" => "Chờ duyệt", "APPEALED" => "Đã giải trình", "CLOSED" => "Đã đóng",
         _ => value,
     };
+
+    private static string PaymentLabel(string value) => value switch
+    {
+        PaymentStatuses.Pending => "Chờ thanh toán",
+        PaymentStatuses.Success => "Đã thanh toán",
+        PaymentStatuses.Failed => "Không thành công",
+        _ => StatusLabel(value),
+    };
+
+    /// <summary>Order times are stored in UTC; people read them in Vietnam time.</summary>
+    private static string Vn(DateTime utc) =>
+        DateTime.SpecifyKind(utc, DateTimeKind.Utc).AddHours(7).ToString("HH:mm dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>"Hồ sơ nào đang chờ…?" asks for the open queue, not every record on the page.</summary>
+    public static bool AsksForPending(string question)
+    {
+        var q = ChatbotScope.Pad(question);
+        return new[] { " cho xu ly ", " dang cho ", " chua xu ly ", " cho duyet ", " ton dong ", " can xu ly ", " duyet giup ", " hay duyet ", " tu choi giup ", " duyet ho " }.Any(q.Contains);
+    }
+
+    public static bool IsPending(string? status) => status is "PENDING" or "SUBMITTED" or "UNDER_REVIEW" or "PENDING_APPROVAL" or "IN_REVIEW";
 }

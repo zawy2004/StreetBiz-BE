@@ -302,6 +302,41 @@ public sealed class WardComplianceHandlerTests
     }
 }
 
+/// <summary>WARD-11: the scene photo goes to the AI, so it must be the officer's own upload.</summary>
+public sealed class InspectPermitPhotoTests
+{
+    private static readonly WardActor Officer = new(2, 10, "Cán bộ");
+    private readonly Mock<IWardActorContext> actor = new();
+    private readonly Mock<IWardComplianceService> service = new();
+
+    public InspectPermitPhotoTests() => actor.Setup(a => a.RequireAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Officer);
+
+    private Task<InspectWardPermitResult> Run(string? photoUrl) =>
+        new InspectWardPermitQueryHandler(actor.Object, service.Object)
+            .Handle(new InspectWardPermitQuery(new InspectWardPermitRequest("SBP1.x", null, null, photoUrl)), default);
+
+    [Theory]
+    [InlineData("http://169.254.169.254/latest/meta-data/")]
+    [InlineData("https://example.com/photo.jpg")]
+    [InlineData("data:image/jpeg;base64,/9j/4AAQ")]
+    [InlineData("/api/uploads/evidence/3/0123456789abcdef0123456789abcdef.jpg")] // someone else's file
+    public async Task A_photo_the_officer_did_not_upload_is_refused(string url)
+    {
+        await FluentActions.Invoking(() => Run(url)).Should().ThrowAsync<DomainRuleException>();
+        service.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("/api/uploads/evidence/2/0123456789abcdef0123456789abcdef.jpg")]
+    public async Task No_photo_or_the_officers_own_upload_is_accepted(string? url)
+    {
+        await Run(url);
+        service.Verify(s => s.InspectPermitAsync(Officer, It.Is<InspectWardPermitRequest>(r => r.InspectionPhotoUrl == url), It.IsAny<CancellationToken>()));
+    }
+}
+
 /// <summary>AIC-05: the encroachment check only reads photos the platform stores itself (SSRF guard).</summary>
 public sealed class AiEncroachmentCheckHandlerTests
 {

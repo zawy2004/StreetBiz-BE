@@ -57,7 +57,8 @@ public sealed class PushQueue : IPushQueue
 /// transaction, only when it commits. A rolled-back transaction pushes nothing.
 /// Stateless singleton; the per-context state lives in a weak table keyed by the DbContext.
 /// </summary>
-public sealed class NotificationPushInterceptor(IPushQueue queue) : SaveChangesInterceptor, IDbTransactionInterceptor
+public sealed class NotificationPushInterceptor(IPushQueue queue, Email.INotificationEmailQueue? emails = null)
+    : SaveChangesInterceptor, IDbTransactionInterceptor
 {
     private sealed class State
     {
@@ -158,7 +159,7 @@ public sealed class NotificationPushInterceptor(IPushQueue queue) : SaveChangesI
 
         if (context.Database.CurrentTransaction is null)
         {
-            queue.Enqueue(messages);
+            Publish(messages);
         }
         else
         {
@@ -181,8 +182,15 @@ public sealed class NotificationPushInterceptor(IPushQueue queue) : SaveChangesI
             return;
         }
 
-        queue.Enqueue(state.AwaitingCommit.ToList());
+        Publish(state.AwaitingCommit.ToList());
         state.AwaitingCommit.Clear();
+    }
+
+    // The same committed notifications go to the phones and, for the few kinds worth a mail, to email.
+    private void Publish(List<PushMessage> messages)
+    {
+        queue.Enqueue(messages);
+        emails?.Enqueue(messages);
     }
 
     private void Discard(DbContext? context)

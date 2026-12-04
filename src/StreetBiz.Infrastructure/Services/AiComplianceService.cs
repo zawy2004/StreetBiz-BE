@@ -86,7 +86,7 @@ public sealed class AiComplianceService : IAiComplianceService
                 _logger.LogWarning(
                     "FPT.AI ID Recognition HTTP call failed with code {StatusCode}: {Error}. Falling back to Gemini Vision...",
                     response.StatusCode,
-                    responseBody);
+                    ProviderLogText.ErrorSummary(responseBody));
                 return (false, null);
             }
 
@@ -120,7 +120,8 @@ public sealed class AiComplianceService : IAiComplianceService
             var addrProb = double.TryParse(item?["address_prob"]?.GetValue<string?>(), out var ap) ? ap : 90.0;
             var confidence = (int)Math.Round((idProb + nameProb + addrProb) / 3.0);
 
-            _logger.LogInformation("FPT.AI ID Recognition succeeded for ID {IdNumber} (Confidence: {Confidence}%).", idNumber, confidence);
+            // The ID number, name and address are personal data: only the outcome is logged.
+            _logger.LogInformation("FPT.AI ID Recognition succeeded (Confidence: {Confidence}%).", confidence);
 
             return (true, new AiIdExtractionResult(
                 idNumber,
@@ -158,7 +159,7 @@ public sealed class AiComplianceService : IAiComplianceService
             return new AiIdExtractionResult(null, null, null, 0, IsAiGenerated: false);
         }
 
-        var image = await TryFetchImageAsync(idPhoto.FileUrl, ct);
+        var image = await TryReadImageAsync(idPhoto.FileUrl, ct);
         if (image is null)
         {
             _logger.LogWarning("Could not fetch evidence image {Url} for OCR extraction.", idPhoto.FileUrl);
@@ -332,10 +333,10 @@ public sealed class AiComplianceService : IAiComplianceService
         double? slotLength,
         CancellationToken ct)
     {
-        var image = await TryFetchImageAsync(photoUrl, ct);
+        var image = await TryReadImageAsync(photoUrl, ct);
         if (image is null)
         {
-            _logger.LogWarning("Could not fetch inspection photo {Url} for AI Vision analysis.", photoUrl);
+            _logger.LogWarning("Could not read the inspection photo for AI Vision analysis.");
             return FallbackEncroachment();
         }
 
@@ -402,7 +403,7 @@ public sealed class AiComplianceService : IAiComplianceService
 
         if (!string.IsNullOrWhiteSpace(input.ProposalPhotoUrl))
         {
-            var photo = await TryFetchImageAsync(input.ProposalPhotoUrl, ct);
+            var photo = await TryReadImageAsync(input.ProposalPhotoUrl, ct);
             // The seeded demo proposal photo is a 1x1 placeholder JPEG -- a vision model asked to
             // describe it would either refuse or hallucinate, neither of which is useful.
             if (photo is not null && photo.Value.Bytes.Length >= MinUsableProposalPhotoBytes)
@@ -851,7 +852,9 @@ public sealed class AiComplianceService : IAiComplianceService
     private static string NormalizeForCompare(string s) =>
         s.Trim().ToUpperInvariant();
 
-    private async Task<(byte[] Bytes, string MimeType)?> TryFetchImageAsync(string url, CancellationToken ct)
+    /// <summary>Reads an image we store ourselves, or an inline one. Never fetches a link: these URLs
+    /// come from users, and the server can reach hosts they cannot (SSRF).</summary>
+    private async Task<(byte[] Bytes, string MimeType)?> TryReadImageAsync(string url, CancellationToken ct)
     {
         // 1. If stored locally in EvidenceFiles storage, read directly from disk
         if (_fileStorage != null && EvidenceFiles.TryParseUrl(url, out var ownerUserId, out var fileName))
@@ -897,34 +900,8 @@ public sealed class AiComplianceService : IAiComplianceService
             }
         }
 
-        // 3. HTTP URL
-        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            try
-            {
-                using var response = await _httpClient.GetAsync(url, ct);
-                if (response.IsSuccessStatusCode)
-                {
-                    var bytes = await response.Content.ReadAsByteArrayAsync(ct);
-                    var mimeType = response.Content.Headers.ContentType?.MediaType ?? GuessMimeType(url);
-                    return (bytes, mimeType);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to fetch image bytes via HTTP from {Url}", url);
-            }
-        }
-
         return null;
     }
-
-    private static string GuessMimeType(string url) => url.ToLowerInvariant() switch
-    {
-        var u when u.EndsWith(".png") => "image/png",
-        var u when u.EndsWith(".webp") => "image/webp",
-        _ => "image/jpeg"
-    };
 
     /// <summary>Thin wrapper kept so every existing call site below reads unchanged; the actual
     /// key-pool rotation / retry logic now lives in GeminiVisionClient, shared with

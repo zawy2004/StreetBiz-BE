@@ -11,10 +11,11 @@ The whole database is built from exactly **two scripts** in `db/`:
 | `db/StreetBiz_Demo_Seed.sql` | Demo accounts and a full demo scenario. Development only |
 
 Nothing else creates or alters the database: no delta scripts, no per-feature seed
-files, no SQL under `docs/`. The one exception is the pair of one-off ward upgrades in
-[Upgrading a database built before the 94 wards](#upgrading-a-database-built-before-the-94-wards):
-they only bring an older database to what the two scripts above build, and a build
-never runs them.
+files, no upgrade scripts, no SQL under `docs/`. The one-off upgrades written in October and
+November 2026 (94 wards, demo ward names, guest vendor reports, slot bearing, surveyed demo
+slot positions) are folded into these two files and were removed: a database built from them
+already has every change, and the production database matches the schema file object for
+object. A database built before those changes is rebuilt (below); it is not patched.
 
 ## Build a local database
 
@@ -40,35 +41,6 @@ Both scripts must run on an empty database; the schema file is not an upgrade sc
 
 Point the API at it with `STREETBIZ_DB_CONNECTION` (or `ConnectionStrings:StreetBizDB`).
 Never run the demo seed against a shared or production database.
-
-## Upgrading a database built before the 94 wards
-
-Since October 2026 the schema seeds the 94 commune-level units of Đà Nẵng (Nghị quyết
-1659/NQ-UBTVQH15, from 1/7/2025: 23 phường, 70 xã and Đặc khu Hoàng Sa), all directly
-under the city: there is no district level any more. A database built before that still
-lists 5 wards (Phường Hải Châu 1, Thanh Khê Đông, An Hải Bắc, Nam Dương, Hòa Quý) under
-4 districts. Either rebuild it as above, which drops every row, or keep its rows and run,
-in this order:
-
-~~~powershell
-sqlcmd -S "(localdb)\MSSQLLocalDB" -d StreetBizDB -E -I -f 65001 -i db\StreetBiz_Upgrade_DaNang_94_Wards.sql
-# only on a development database that has the demo seed:
-sqlcmd -S "(localdb)\MSSQLLocalDB" -d StreetBizDB -E -I -f 65001 -i db\StreetBiz_Upgrade_Demo_Ward_Names.sql
-~~~
-
-For Docker use `-S "localhost,1433" -U sa -P <password>` in place of `-S … -E`.
-
-| Script | Does |
-| --- | --- |
-| `db/StreetBiz_Upgrade_DaNang_94_Wards.sql` | Makes `AdministrativeUnits` exactly the schema's 94 units. Wards 10/11/12/14 keep their ids, contacts and every row that points at them, renamed Phường Hải Châu / Thanh Khê / An Hải / Ngũ Hành Sơn; ward 13 (Nam Dương, now part of phường Hải Châu) and the districts are removed. Stops, changing nothing, while ward 13 is still used by an account, registration, pricing zone, penalty rate or compliance policy: moving those is the ward's decision |
-| `db/StreetBiz_Upgrade_Guest_Vendor_Reports.sql` | Any database, before the API that accepts guest reports (BUY-05): makes `VendorReports.reporter_user_id` NULL-able and keeps reports without a reporter out of `UQ_VendorReports_OnePendingPerReporter`. Existing rows are untouched |
-| `db/StreetBiz_Upgrade_Demo_Ward_Names.sql` | Writes the current ward names into the demo rows that spell out the old ones: officers' sanction titles, registration addresses, address-change requests, notifications. Never on a pilot database, where an address stays as the vendor declared it |
-
-Each script runs in one transaction (any error changes nothing), refuses a file not read
-as UTF-8 (`-f 65001`) and a database older than the current schema, and is safe to run
-twice; on a database already built from the current scripts it changes nothing. A
-database upgraded with both matches a fresh build of the current scripts in every table
-(timestamps aside).
 
 ## Changing the database
 
@@ -119,18 +91,51 @@ MORE_INFORMATION_REQUIRED; 6 REJECTED; 7 WITHDRAWN; 8 DRAFT; 10 is a second APPR
 registration for vendor `0905000102` with no contract, the natural receiver of a slot
 transfer). BR-09 holds: vendor 4 carries several registrations but only one open one.
 
-Also seeded: 5 pricing zones and 33 slots (30
-ward-defined, of which the 20 `NVL-01..20` sit on the real Nguyễn Văn Linh centreline,
-10 per side; three more are vendor proposals: PENDING, APPROVED and REJECTED), 7
+Also seeded: 4 pricing zones and 31 slots (28
+ward-defined, of which the 20 `BD-01..20` sit on the real Bạch Đằng centreline north of the
+cầu Sông Hàn approach, 10 per side; three more are vendor proposals: PENDING, APPROVED and
+REJECTED), 7
 contracts (5 ACTIVE, 1 CANCELLED, 1 EXPIRED) of which 2 carry digital permits, 2 fee
 schedules with 9 instalments (2 PAID, 1 OVERDUE, 6 PENDING) and 3 invoices, 2
 storefronts with 12 menu items (each with its unit of sale, and a price history of one CREATED
 row per dish plus the archival of the two archived ones: both boards are at "bản số 7"), 5 orders
 across COMPLETED / READY_FOR_PICKUP / PREPARING / PENDING_PAYMENT /
-REJECTED, 17 violation types and penalty rates for the three wards that have an officer
+REJECTED, 17 violation types and penalty rates for every ward that has an officer
 (the seven legal-citation types carry `legal_basis`, among them the price-posting pair of
 Nghị định 87/2024/NĐ-CP Điều 13). Officers get a
 `sanction_authority_title` for their own ward.
+
+Section 15 of the seed adds the pilot demo that runs on the VPS: **36 food stalls in four more
+wards**, renting every slot of five streets surveyed on satellite imagery. Each stall has an
+APPROVED registration, an ACTIVE contract and permit, a 90-day fee schedule whose first
+instalment was collected in cash at the ward office, business hours, five dishes with their
+price history, an APPROVED ATTP certificate and three customer ratings. Dish and storefront
+photos are left empty, so the web shows its illustrative photos.
+
+| Ward | Street (zone) | Slots | Stalls | Accounts |
+| --- | --- | --- | --- | --- |
+| 14 Ngũ Hành Sơn (FPT City) | Nam Kỳ Khởi Nghĩa (`NHS-NKKN`, monthly) and Văn Tiến Dũng (`NHS-VTD`, daily) | `NKKN-01..16`, `VTD-01..10` | 26 | officer `0983000014`; vendors `0905140001`..`0905140026` |
+| 10 Hải Châu | Trần Phú, Lê Duẩn to Hùng Vương (`HC-TP`) | `TP-01..08` | 4 | officer `0983000001`; vendors `0905100001`..`0905100004` |
+| 11 Thanh Khê | Hàm Nghi (`TK-HN`) | `HN-01..08` | 3 | officer `0983000002`; vendors `0905110001`..`0905110003` |
+| 107 Cẩm Lệ | Cách Mạng Tháng Tám (`CL-CMT8`) | `CMT8-01..08` | 3 | officer `0983000107`; vendors `0905107001`..`0905107003` |
+
+Section 16 adds three more streets that suit sidewalk vending, laid on their OpenStreetMap
+centre lines, with every slot AVAILABLE: Trần Hưng Đạo on the east bank of the Hàn
+(`AH-THD`, `THD-01..12`) and Phạm Văn Đồng towards the beach (`AH-PVD`, `PVD-01..08`), both
+in ward 12 An Hải (officer `0983000003`), and the Võ Nguyên Giáp beach promenade (`NHS-VNG`,
+`VNG-01..08`, sea side only) in ward 14 Ngũ Hành Sơn (officer `0983000014`). It then gives
+every zone its street axis and planned positions per side, so the ward's slot plan
+(`/ward/slots/editor` → Sơ đồ) opens ready.
+
+Section 17 adds Đà Nẵng's night markets as EVENT zones (rented by the day, 17:00-23:00,
+open from the day the seed runs for 45 days), every slot AVAILABLE: Chợ đêm Sơn Trà on Mai Hắc
+Đế (`AH-CDST`, `CDST-01..15`, ward 12 An Hải, officer `0983000003`), Chợ đêm Helio on 2 Tháng 9
+(`HCU-HELIO`, `HELIO-01..17`, ward 101 Hòa Cường) and Phố Tây An Thượng on An Thượng 2
+(`NHS-AT2`, `AT2-01..12`, ward 14 Ngũ Hành Sơn, officer `0983000014`). Hòa Cường gets its own
+officer, `0983000101` (password `Password123!`), with the same penalty rates as the other wards.
+
+Customers `0905140101`..`0905140103` rated every one of those stalls. All these accounts use
+`Password123!` too. On the VPS the same accounts have their own passwords (kept privately).
 
 Every queue and list has something in it:
 

@@ -384,6 +384,18 @@ public sealed class CommerceManagement(StreetBizDbContext db, IVendorContext ven
                 status = "OPEN", created_at = Now };
             db.Complaints.Add(row);
             await db.SaveChangesAsync(ct);
+            var refund = input.ComplaintType == "REFUND_REQUEST";
+            await WorkNotices.AddForAdminsAsync(db,
+                new(WorkNotificationTypes.ComplaintNew, refund ? "Có yêu cầu hoàn tiền mới" : "Có khiếu nại đơn hàng mới",
+                    $"Đơn {order.order_code} có {(refund ? "yêu cầu hoàn tiền" : "khiếu nại")} đang chờ xử lý.",
+                    "Complaint", row.complaint_id), Now, ct);
+            var seller = await db.Storefronts.AsNoTracking().Where(x => x.storefront_id == order.storefront_id)
+                .Select(x => x.registration.vendor_id).SingleAsync(ct);
+            await WorkNotices.AddForVendorAsync(db, seller,
+                new(WorkNotificationTypes.ComplaintNew, refund ? "Khách yêu cầu hoàn tiền" : "Khách khiếu nại đơn hàng",
+                    $"Đơn {order.order_code} có {(refund ? "yêu cầu hoàn tiền" : "khiếu nại")} của khách. Quản trị viên sẽ xem xét và báo kết quả.",
+                    "ORDER", orderId), Now, ct);
+            await db.SaveChangesAsync(ct);
             return new CustomerComplaintDto(row.complaint_id, orderId, row.complaint_type, row.description,
                 row.requested_refund_amount, row.status, null, row.created_at);
         }, ct);

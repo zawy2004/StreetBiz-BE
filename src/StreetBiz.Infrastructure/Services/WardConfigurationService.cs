@@ -337,6 +337,74 @@ public sealed class WardConfigurationService(
         }, ct);
     }
 
+    private const double MinStreetAxisMeters = 10;
+    private const double MaxStreetAxisMeters = 2_000;
+
+    public async Task<WardZoneDto> SetZoneStreetAxisAsync(WardActor actor, int zoneId, SetZoneStreetAxisRequest request, CancellationToken ct)
+    {
+        await Write(async () =>
+        {
+            var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents)
+                .SingleOrDefaultAsync(z => z.zone_id == zoneId && z.ward_unit_id == actor.WardId, ct)
+                ?? throw ZoneNotFound();
+            EnsureToken(ZoneToken(zone, zone.ZoneFeeComponents), request.VersionToken);
+
+            var axis = request.Axis;
+            if (axis is not null)
+            {
+                var length = GeoMath.DistanceMeters(
+                    (double)axis.StartLatitude, (double)axis.StartLongitude, (double)axis.EndLatitude, (double)axis.EndLongitude);
+                if (length < MinStreetAxisMeters || length > MaxStreetAxisMeters)
+                    throw new WardException(400, "street_axis_length",
+                        $"Trục tuyến phải dài từ {MinStreetAxisMeters:0} m đến {MaxStreetAxisMeters:0} m (đang là {length:0} m).");
+                foreach (var (lat, lng) in new[] { (axis.StartLatitude, axis.StartLongitude), (axis.EndLatitude, axis.EndLongitude) })
+                {
+                    try
+                    {
+                        if (!geolocation.Verify(actor.WardId, new GeoPoint((double)lat, (double)lng)).Inside)
+                            throw new WardException(400, "street_axis_outside_boundary", "Đầu trục tuyến nằm ngoài ranh giới phường.");
+                    }
+                    catch (WardException ex) when (ex.Code == "boundary_unavailable")
+                    {
+                        // No boundary configured for this ward: nothing to check against.
+                    }
+                }
+            }
+
+            var before = AxisOf(zone);
+            zone.street_start_latitude = axis?.StartLatitude;
+            zone.street_start_longitude = axis?.StartLongitude;
+            zone.street_end_latitude = axis?.EndLatitude;
+            zone.street_end_longitude = axis?.EndLongitude;
+            Audit(actor, "ZONE_STREET_AXIS_SET", ZoneEntity, zone.zone_id, new { before, after = axis });
+        }, ct);
+        return await GetZoneAsync(actor, zoneId, ct);
+    }
+
+    public async Task<WardZoneDto> SetZonePlannedSlotsAsync(WardActor actor, int zoneId, SetZonePlannedSlotsRequest request, CancellationToken ct)
+    {
+        await Write(async () =>
+        {
+            var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents)
+                .SingleOrDefaultAsync(z => z.zone_id == zoneId && z.ward_unit_id == actor.WardId, ct)
+                ?? throw ZoneNotFound();
+            EnsureToken(ZoneToken(zone, zone.ZoneFeeComponents), request.VersionToken);
+
+            var before = new { a = zone.planned_slots_a, b = zone.planned_slots_b };
+            zone.planned_slots_a = request.PlannedSlotsA;
+            zone.planned_slots_b = request.PlannedSlotsB;
+            Audit(actor, "ZONE_PLANNED_SLOTS_SET", ZoneEntity, zone.zone_id,
+                new { before, after = new { a = request.PlannedSlotsA, b = request.PlannedSlotsB } });
+        }, ct);
+        return await GetZoneAsync(actor, zoneId, ct);
+    }
+
+    private static ZoneStreetAxisDto? AxisOf(PricingZone z) =>
+        z.street_start_latitude is { } sLat && z.street_start_longitude is { } sLng
+        && z.street_end_latitude is { } eLat && z.street_end_longitude is { } eLng
+            ? new ZoneStreetAxisDto(sLat, sLng, eLat, eLng)
+            : null;
+
     public async Task<ZoneImpactPreviewDto> PreviewZoneImpactAsync(WardActor actor, int zoneId, ZoneImpactPreviewRequest request, CancellationToken ct)
     {
         var zone = await ZonesQuery(actor).SingleOrDefaultAsync(z => z.zone_id == zoneId, ct) ?? throw ZoneNotFound();
@@ -447,7 +515,7 @@ public sealed class WardConfigurationService(
                 components.Select(c => new ZoneFeeComponentView(c.component_id, c.component_name, c.calc_basis, c.unit_amount, c.sort_order)).ToList(),
                 ZoneToken(z, components),
                 z.price_display_unit, z.price_per_month, z.rental_mode, z.event_start_date, z.event_end_date,
-                z.quarter_discount_percent);
+                z.quarter_discount_percent, AxisOf(z), z.planned_slots_a, z.planned_slots_b);
         }).ToList();
     }
 
@@ -648,6 +716,8 @@ public sealed class WardConfigurationService(
         VersionToken.Compute(
             z.zone_name, z.zone_code, z.price_per_day, z.available_from, z.available_to, z.regulation_ref,
             z.segment_from, z.segment_to, z.application_deadline, z.price_per_month, z.quarter_discount_percent,
+            z.street_start_latitude, z.street_start_longitude, z.street_end_latitude, z.street_end_longitude,
+            z.planned_slots_a, z.planned_slots_b,
             string.Join(";", components.OrderBy(c => c.sort_order).ThenBy(c => c.component_id)
                 .Select(c => VersionToken.Compute(c.component_name, c.calc_basis, c.unit_amount))));
 
@@ -705,6 +775,7 @@ public sealed class WardConfigurationService(
                 longitude = request.Longitude,
                 width_meters = request.WidthMeters,
                 length_meters = request.LengthMeters,
+                bearing_degrees = SlotBearing.Normalize(request.BearingDegrees),
                 slot_status = SlotStatuses.Available,
                 source = SlotSources.WardDefined,
                 has_power = request.HasPower,
@@ -742,11 +813,14 @@ public sealed class WardConfigurationService(
                 throw new WardException(400, "vendor_proposed_readonly", "Ô do hộ kinh doanh đề xuất được xử lý ở luồng duyệt đề xuất (WARD-16), không sửa tại đây.");
             EnsureToken(SlotToken(slot), request.VersionToken);
 
+            // A turned slot covers different ground, so the bearing is geometry like the position.
+            var bearing = request.BearingDegrees is null ? slot.bearing_degrees : SlotBearing.Normalize(request.BearingDegrees);
             var geometryChanged = slot.zone_id != request.ZoneId || slot.latitude != request.Latitude
                                   || slot.longitude != request.Longitude || slot.width_meters != request.WidthMeters
-                                  || slot.length_meters != request.LengthMeters || slot.slot_code != request.SlotCode.Trim();
+                                  || slot.length_meters != request.LengthMeters || slot.slot_code != request.SlotCode.Trim()
+                                  || slot.bearing_degrees != bearing;
             if (geometryChanged && slot.slot_status != SlotStatuses.Available)
-                throw new WardException(400, "slot_in_use", "Chỉ sửa mã, vị trí, kích thước hoặc khu vực khi ô đang trống (AVAILABLE).");
+                throw new WardException(400, "slot_in_use", "Chỉ sửa mã, vị trí, hướng, kích thước hoặc khu vực khi ô đang trống (AVAILABLE).");
 
             if (geometryChanged)
             {
@@ -765,6 +839,7 @@ public sealed class WardConfigurationService(
             slot.longitude = request.Longitude;
             slot.width_meters = request.WidthMeters;
             slot.length_meters = request.LengthMeters;
+            slot.bearing_degrees = bearing;
             slot.has_power = request.HasPower;
             slot.has_water = request.HasWater;
             slot.has_trash_bin = request.HasTrashBin;
@@ -863,6 +938,8 @@ public sealed class WardConfigurationService(
                 throw new WardException(400, "placement_warnings", "Có vị trí đang có cảnh báo. Hãy xem lại và xác nhận kèm lý do.");
 
             var codes = await NextSlotCodesAsync(zone, request.Positions.Count, ct);
+            // The batch lays slots end to end along one segment: that segment is their street.
+            var lineBearing = SlotBearing.OfLine(request.Positions);
             var slots = request.Positions.Select((p, i) => new SidewalkSlot
             {
                 slot_code = codes[i],
@@ -871,6 +948,7 @@ public sealed class WardConfigurationService(
                 longitude = p.Longitude,
                 width_meters = request.WidthMeters,
                 length_meters = request.LengthMeters,
+                bearing_degrees = lineBearing,
                 slot_status = SlotStatuses.Available,
                 source = SlotSources.WardDefined,
                 has_power = request.HasPower,
@@ -991,7 +1069,7 @@ public sealed class WardConfigurationService(
         return new WardSlotDto(
             s.slot_id, s.slot_code, s.zone_id, s.zone.zone_name, s.latitude, s.longitude, s.width_meters, s.length_meters,
             s.slot_status, s.source, s.has_power, s.has_water, s.has_trash_bin, s.business_category,
-            editable && !hasHistory, editable, SlotToken(s), OrderedImageUrls(s));
+            editable && !hasHistory, editable, SlotToken(s), OrderedImageUrls(s), s.bearing_degrees);
     }
 
     private WardStreetFeatureDto ToFeatureDto(StreetFeature f) =>
@@ -1196,6 +1274,7 @@ public sealed class WardConfigurationService(
         longitude = s.longitude,
         widthMeters = s.width_meters,
         lengthMeters = s.length_meters,
+        bearingDegrees = s.bearing_degrees,
         status = s.slot_status,
         hasPower = s.has_power,
         hasWater = s.has_water,
@@ -1217,7 +1296,7 @@ public sealed class WardConfigurationService(
 
     private static string SlotToken(SidewalkSlot s) =>
         VersionToken.Compute(s.slot_code, s.zone_id, s.latitude, s.longitude, s.width_meters, s.length_meters, s.slot_status,
-            s.has_power, s.has_water, s.has_trash_bin, s.business_category, string.Join('|', OrderedImageUrls(s)));
+            s.has_power, s.has_water, s.has_trash_bin, s.business_category, string.Join('|', OrderedImageUrls(s)), s.bearing_degrees);
 
     private static List<string> OrderedImageUrls(SidewalkSlot s) =>
         s.SlotImages.OrderBy(i => i.sort_order).ThenBy(i => i.image_id).Select(i => i.image_url).ToList();
@@ -1358,6 +1437,35 @@ internal static class SlotLine
                 Math.Round((decimal)(sLat + (eLat - sLat) * t), 6),
                 Math.Round((decimal)(sLng + (eLng - sLng) * t), 6));
         }).ToList();
+    }
+}
+
+/// <summary>
+/// A slot's orientation: the compass bearing (0 = north, clockwise) of its length side, folded
+/// into [0, 180) since a rectangle turned half a circle covers the same ground.
+/// </summary>
+public static class SlotBearing
+{
+    public static decimal? Normalize(decimal? bearing)
+    {
+        if (bearing is null) return null;
+        var folded = Math.Round(bearing.Value, 2) % 180m;
+        if (folded < 0) folded += 180m;
+        return folded == 180m ? 0m : folded;
+    }
+
+    /// <summary>The bearing from the first position to the last; null for a single slot (no line).</summary>
+    public static decimal? OfLine(IReadOnlyList<BatchSlotPosition> positions)
+    {
+        if (positions.Count < 2) return null;
+        var (a, b) = (positions[0], positions[^1]);
+        if (a.Latitude == b.Latitude && a.Longitude == b.Longitude) return null;
+        var lat1 = (double)a.Latitude * Math.PI / 180;
+        var lat2 = (double)b.Latitude * Math.PI / 180;
+        var dLng = ((double)b.Longitude - (double)a.Longitude) * Math.PI / 180;
+        var y = Math.Sin(dLng) * Math.Cos(lat2);
+        var x = Math.Cos(lat1) * Math.Sin(lat2) - Math.Sin(lat1) * Math.Cos(lat2) * Math.Cos(dLng);
+        return Normalize((decimal)(Math.Atan2(y, x) * 180 / Math.PI));
     }
 }
 

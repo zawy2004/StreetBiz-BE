@@ -211,6 +211,53 @@ public sealed class UpdateWardZoneCommandHandler(IWardActorContext actorContext,
         await service.UpdateZoneAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
 }
 
+public sealed record SetWardZoneStreetAxisCommand(int ZoneId, SetZoneStreetAxisRequest Request) : IRequest<WardZoneDto>;
+
+public sealed class SetWardZoneStreetAxisCommandValidator : AbstractValidator<SetWardZoneStreetAxisCommand>
+{
+    public SetWardZoneStreetAxisCommandValidator()
+    {
+        RuleFor(x => x.ZoneId).GreaterThan(0);
+        RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
+        When(x => x.Request.Axis is not null, () =>
+        {
+            RuleFor(x => x.Request.Axis!.StartLatitude).InclusiveBetween(-90, 90);
+            RuleFor(x => x.Request.Axis!.EndLatitude).InclusiveBetween(-90, 90);
+            RuleFor(x => x.Request.Axis!.StartLongitude).InclusiveBetween(-180, 180);
+            RuleFor(x => x.Request.Axis!.EndLongitude).InclusiveBetween(-180, 180);
+        });
+    }
+}
+
+public sealed class SetWardZoneStreetAxisCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<SetWardZoneStreetAxisCommand, WardZoneDto>
+{
+    public async Task<WardZoneDto> Handle(SetWardZoneStreetAxisCommand request, CancellationToken ct) =>
+        await service.SetZoneStreetAxisAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
+}
+
+public sealed record SetWardZonePlannedSlotsCommand(int ZoneId, SetZonePlannedSlotsRequest Request) : IRequest<WardZoneDto>;
+
+public sealed class SetWardZonePlannedSlotsCommandValidator : AbstractValidator<SetWardZonePlannedSlotsCommand>
+{
+    public SetWardZonePlannedSlotsCommandValidator()
+    {
+        RuleFor(x => x.ZoneId).GreaterThan(0);
+        RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
+        RuleFor(x => x.Request.PlannedSlotsA).InclusiveBetween(0, 200).When(x => x.Request.PlannedSlotsA.HasValue)
+            .WithMessage("Số ô mỗi dãy từ 0 đến 200.");
+        RuleFor(x => x.Request.PlannedSlotsB).InclusiveBetween(0, 200).When(x => x.Request.PlannedSlotsB.HasValue)
+            .WithMessage("Số ô mỗi dãy từ 0 đến 200.");
+    }
+}
+
+public sealed class SetWardZonePlannedSlotsCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<SetWardZonePlannedSlotsCommand, WardZoneDto>
+{
+    public async Task<WardZoneDto> Handle(SetWardZonePlannedSlotsCommand request, CancellationToken ct) =>
+        await service.SetZonePlannedSlotsAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
+}
+
 public sealed record DeleteWardZoneCommand(int ZoneId, string VersionToken) : IRequest<Unit>;
 
 public sealed class DeleteWardZoneCommandValidator : AbstractValidator<DeleteWardZoneCommand>
@@ -288,6 +335,10 @@ internal static class SlotRules
     public static IRuleBuilderOptions<T, decimal> Dimension<T>(this IRuleBuilder<T, decimal> rule) =>
         rule.GreaterThan(0m).LessThanOrEqualTo(MaxDimension).WithMessage("Kích thước ô phải lớn hơn 0 và không quá 999,99 m.");
 
+    /// <summary>A slot is a rectangle, so a bearing and the same bearing + 180 are one orientation.</summary>
+    public static IRuleBuilderOptions<T, decimal?> Bearing<T>(this IRuleBuilder<T, decimal?> rule) =>
+        rule.Must(b => b is null or >= 0m and < 180m).WithMessage("Hướng ô phải từ 0 đến dưới 180 độ.");
+
     public static IRuleBuilderOptions<T, string?> Category<T>(this IRuleBuilder<T, string?> rule) =>
         rule.Must(c => c is null || Categories.Contains(c)).WithMessage("Ngành hàng không hợp lệ.");
 }
@@ -335,6 +386,7 @@ public sealed class CreateWardSlotCommandValidator : AbstractValidator<CreateWar
         RuleFor(x => x.Request.WidthMeters).Dimension();
         RuleFor(x => x.Request.LengthMeters).Dimension();
         RuleFor(x => x.Request.BusinessCategory).Category();
+        RuleFor(x => x.Request.BearingDegrees).Bearing();
         RuleFor(x => x.Request.WarningReason).MaximumLength(500);
         RuleFor(x => x.Request.WarningReason).NotEmpty().When(x => x.Request.AcknowledgeWarnings)
             .WithMessage("Nhập lý do khi xác nhận bỏ qua cảnh báo.");
@@ -362,6 +414,7 @@ public sealed class UpdateWardSlotCommandValidator : AbstractValidator<UpdateWar
         RuleFor(x => x.Request.WidthMeters).Dimension();
         RuleFor(x => x.Request.LengthMeters).Dimension();
         RuleFor(x => x.Request.BusinessCategory).Category();
+        RuleFor(x => x.Request.BearingDegrees).Bearing();
         RuleFor(x => x.Request.VersionToken).NotEmpty();
         RuleFor(x => x.Request.WarningReason).MaximumLength(500);
         RuleFor(x => x.Request.WarningReason).NotEmpty().When(x => x.Request.AcknowledgeWarnings)

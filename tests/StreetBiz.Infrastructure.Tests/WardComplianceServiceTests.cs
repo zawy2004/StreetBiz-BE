@@ -51,6 +51,27 @@ public sealed class WardComplianceServiceTests
     }
 
     [Fact]
+    public async Task A_decided_rental_application_cannot_be_decided_again_even_with_its_current_status()
+    {
+        using var f = await Fixture.Create();
+        await f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 1, new WardRentalApplicationDecision("APPROVE", "Đạt yêu cầu", "PENDING"), default);
+        await f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 2, new WardRentalApplicationDecision("REJECT", "Ô đã có người thuê", "PENDING"), default);
+
+        // A stale page sends the status it now shows: that matches, but the application is closed.
+        await Assert.ThrowsAsync<ConflictException>(() => f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 1, new WardRentalApplicationDecision("REJECT", "Đổi ý", "APPROVED"), default));
+        await Assert.ThrowsAsync<ConflictException>(() => f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 2, new WardRentalApplicationDecision("APPROVE", "Đổi ý", "REJECTED"), default));
+
+        using var verify = f.NewDb();
+        Assert.Equal("APPROVED", (await verify.RentalApplications.SingleAsync(a => a.application_id == 1)).application_status);
+        Assert.Equal("REJECTED", (await verify.RentalApplications.SingleAsync(a => a.application_id == 2)).application_status);
+        Assert.Equal(1, await verify.RentalContracts.CountAsync(c => c.slot_id == 100 && c.contract_status == "ACTIVE"));
+    }
+
+    [Fact]
     public async Task An_event_zones_rental_application_is_blocked_once_the_term_outruns_the_event()
     {
         using var f = await Fixture.Create();
@@ -188,6 +209,15 @@ public sealed class WardComplianceServiceTests
         Assert.True(detail.ExplanationRequired);
         Assert.Equal(method, detail.ExplanationMethod);
         Assert.Equal(expectedDeadline, detail.ExplanationDeadlineAt);
+
+        // The ward's only officer keeps the pending decision in their own list; the household is told its right.
+        using var read = f.NewDb();
+        var notices = await read.Notifications.Where(n => n.notification_type == "VIOLATION_RECORDED").ToListAsync();
+        Assert.All(notices, n => Assert.Equal(("Violation", detail.ViolationId), (n.related_entity_type, n.related_entity_id!.Value)));
+        Assert.Equal(2, notices.Count);
+        Assert.Contains(notices, n => n.user_id == f.Actor.UserId && n.title == "Có biên bản vi phạm chờ ra quyết định");
+        Assert.Contains(notices, n => n.user_id != f.Actor.UserId
+            && n.body.Contains(method == "DIRECT" ? "hết ngày 14/10/2026" : "hết ngày 19/10/2026"));
     }
 
     [Fact]
@@ -1185,6 +1215,95 @@ public sealed class WardComplianceServiceTests
     }
 
     [Fact]
+    public async Task Violation_targets_are_found_by_slot_code_name_or_phone_and_stay_in_the_ward()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            seed.RentalContracts.Add(new RentalContract
+            {
+                contract_id = 905, application_id = 1, slot_id = 100, vendor_id = 10,
+                start_date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-5),
+                end_date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30),
+                contract_status = "SUSPENDED", created_at = DateTime.UtcNow
+            });
+            // More households than one page: the old picker only ever showed the first 20.
+            for (var i = 0; i < 25; i++)
+            {
+                seed.UserAccounts.Add(new UserAccount { user_id = 200 + i, phone_number = $"09111{i:00000}", password_hash = "x", full_name = $"Bà Năm {i}", role_code = "VENDOR", account_status = "ACTIVE" });
+                seed.Vendors.Add(new Vendor { vendor_id = 200 + i, user_id = 200 + i });
+                seed.BusinessRegistrations.Add(new BusinessRegistration { registration_id = 200 + i, vendor_id = 200 + i, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = $"Quán chè số {i}", registration_status = "APPROVED" });
+            }
+            await seed.SaveChangesAsync();
+        }
+
+        var service = f.NewService();
+        var all = await service.SearchViolationTargetsAsync(f.Actor, null, default);
+        Assert.Equal(26, all.Total); // Hộ B is only SUBMITTED
+        Assert.Equal(20, all.Items.Count);
+        Assert.Equal(10, all.Items[0].VendorId); // the one holding a slot comes first
+
+        var hits = (await service.SearchViolationTargetsAsync(f.Actor, " a-01 ", default)).Items;
+        var bySlot = Assert.Single(hits);
+        var slot = Assert.Single(bySlot.Slots);
+        Assert.Equal((905L, 100L, "A-01", "SUSPENDED"), (slot.ContractId, slot.SlotId, slot.SlotCode, slot.ContractStatus));
+        // Typed without the dash, as on a phone keyboard.
+        Assert.Equal(bySlot.VendorId, Assert.Single((await service.SearchViolationTargetsAsync(f.Actor, "A01", default)).Items).VendorId);
+        Assert.Equal(10, Assert.Single((await service.SearchViolationTargetsAsync(f.Actor, "chu ho a", default)).Items).VendorId);
+        Assert.Equal(10, Assert.Single((await service.SearchViolationTargetsAsync(f.Actor, "0900000010", default)).Items).VendorId);
+
+        var late = await service.SearchViolationTargetsAsync(f.Actor, "chè số 24", default);
+        Assert.Equal(224, Assert.Single(late.Items).VendorId); // found although it is past the first 20
+
+        var otherWard = await service.SearchViolationTargetsAsync(new WardActor(2, 2, "Cán bộ 2"), null, default);
+        Assert.Equal(0, otherWard.Total);
+    }
+
+    [Fact]
+    public async Task A_suspended_permit_can_be_reinstated_and_a_revoked_one_takes_no_further_action()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            seed.RentalContracts.Add(new RentalContract
+            {
+                contract_id = 903, application_id = 1, slot_id = 100, vendor_id = 10,
+                start_date = DateOnly.FromDateTime(DateTime.UtcNow),
+                end_date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30),
+                contract_status = "ACTIVE", created_at = DateTime.UtcNow
+            });
+            seed.SidewalkSlots.First(s => s.slot_id == 100).slot_status = "ACTIVE";
+            seed.DigitalPermits.Add(new DigitalPermit
+            {
+                permit_id = 952, contract_id = 903, qr_payload = "reinstate-payload",
+                permit_status = "ACTIVE", issued_at = DateTime.UtcNow
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        Task Act(string action) => f.NewService().ExecutePermitActionAsync(f.Actor, 952, new WardPermitActionRequest(action, "Đã khắc phục"), default);
+
+        await Assert.ThrowsAsync<ConflictException>(() => Act("REINSTATE")); // nothing to lift
+        await Act("SUSPEND");
+        await Assert.ThrowsAsync<ConflictException>(() => Act("SUSPEND"));
+        await Act("REINSTATE");
+
+        using (var read = f.NewDb())
+        {
+            var permit = await read.DigitalPermits.Include(p => p.contract).ThenInclude(x => x.slot).SingleAsync(p => p.permit_id == 952);
+            Assert.Equal(("ACTIVE", "ACTIVE", "ACTIVE"), (permit.permit_status, permit.contract.contract_status, permit.contract.slot.slot_status));
+            Assert.Null(permit.suspended_at);
+            Assert.Equal(1, await read.Notifications.CountAsync(n => n.notification_type == "PERMIT_REINSTATED"));
+        }
+
+        await Act("REVOKE");
+        foreach (var action in new[] { "SUSPEND", "REINSTATE", "REVOKE" })
+        {
+            await Assert.ThrowsAsync<ConflictException>(() => Act(action));
+        }
+    }
+
+    [Fact]
     public async Task Suspending_a_permit_notifies_the_vendors_account_not_the_user_with_the_vendor_id()
     {
         // Regression: the notice was addressed to user_id = vendor_id. The fixture's vendors
@@ -1853,6 +1972,37 @@ public sealed class WardComplianceServiceTests
     }
 
     [Fact]
+    public async Task A_typed_permit_number_is_not_lost_to_another_wards_contract_with_that_number()
+    {
+        // Production: permit 39 (BD-04, this ward) answered "not found" because contract 39 of a
+        // permit in another ward matched the same number first.
+        using var f = await Fixture.Create();
+        await SeedPermitsInTwoWards(f);
+        using (var seed = f.NewDb())
+        {
+            var today = BusinessCalendar.Today(TimeProvider.System);
+            seed.SidewalkSlots.Add(new SidewalkSlot { slot_id = 201, zone_id = 2, slot_code = "B-02", source = "WARD_DEFINED", slot_status = "ACTIVE", latitude = 10, longitude = 106 });
+            seed.RentalApplications.Add(new RentalApplication { application_id = 21, registration_id = 1, slot_id = 201, application_method = "MANUAL_SELECTED", application_status = "APPROVED", requested_term_days = 30 });
+            seed.RentalContracts.Add(new RentalContract { contract_id = 960, application_id = 21, slot_id = 201, vendor_id = 10, start_date = today, end_date = today.AddDays(30), contract_status = "ACTIVE", created_at = DateTime.UtcNow });
+            await seed.SaveChangesAsync();
+            // The other ward's row is stored first, so a plain "first match" picks it.
+            var own = await seed.Database.SqlQueryRaw<string>("SELECT qr_payload AS Value FROM vw_PermitValidity WHERE permit_id = 960").SingleAsync();
+            await seed.Database.ExecuteSqlRawAsync("DELETE FROM vw_PermitValidity WHERE permit_id = 960");
+            await seed.Database.ExecuteSqlRawAsync(
+                "INSERT INTO vw_PermitValidity VALUES (962, 960, 'other-960', 201, 10, {0}, {1}, 'ACTIVE', 'ACTIVE', 'VALID'), " +
+                "(960, 910, {2}, 100, 10, {0}, {1}, 'ACTIVE', 'ACTIVE', 'VALID')",
+                today.ToString("yyyy-MM-dd"), today.AddDays(30).ToString("yyyy-MM-dd"), own);
+        }
+
+        var result = await f.NewService().InspectPermitAsync(f.Actor, new InspectWardPermitRequest("960", null, null, null), default);
+
+        Assert.True(result.Found);
+        Assert.True(result.IsOwnWard);
+        Assert.Equal(960, result.PermitId);
+        Assert.Equal(910, result.ContractId);
+    }
+
+    [Fact]
     public async Task Another_wards_permit_cannot_be_looked_up_by_its_sequential_number()
     {
         // Permit and contract numbers are sequential; answering them for every ward would let an
@@ -2049,6 +2199,327 @@ public sealed class WardComplianceServiceTests
         seed.VendorReports.Add(report);
         await seed.SaveChangesAsync();
         return report.report_id;
+    }
+
+    // ---------------- ward lists: renewals, rental applications, patrol heatmap ----------------
+
+    private static async Task SeedRenewal(TestContext seed, long contractId, long renewalId, DateTime createdAt, bool clean, long applicationId = 1)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        seed.RentalContracts.Add(new RentalContract
+        {
+            contract_id = contractId, application_id = applicationId, slot_id = 100, vendor_id = 10,
+            start_date = today.AddDays(-30), end_date = today.AddDays(10), contract_status = "ACTIVE", created_at = createdAt,
+        });
+        seed.DigitalPermits.Add(new DigitalPermit
+        {
+            permit_id = contractId, contract_id = contractId, qr_payload = $"qr-{contractId}", permit_status = "ACTIVE", issued_at = createdAt,
+        });
+        seed.FeeSchedules.Add(new FeeSchedule { fee_schedule_id = contractId, contract_id = contractId, revision = 1, total_amount = 1_500_000, generated_at = createdAt });
+        if (!clean)
+        {
+            seed.FeeScheduleItems.Add(new FeeScheduleItem
+            {
+                fee_schedule_id = contractId, due_date = today.AddDays(-5), amount = 500_000, item_status = "OVERDUE",
+            });
+        }
+        seed.RenewalRequests.Add(new RenewalRequest
+        {
+            renewal_id = renewalId, contract_id = contractId, requested_term_days = 30, renewal_status = "PENDING", created_at = createdAt,
+        });
+        await seed.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task The_renewal_list_marks_clean_files_prices_the_term_and_flags_overdue_ones()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            await SeedRenewal(seed, 801, 811, DateTime.UtcNow.AddHours(-1), clean: true);
+            await SeedRenewal(seed, 802, 812, DateTime.UtcNow.AddDays(-40), clean: false, applicationId: 2);
+        }
+
+        var list = await f.NewService().ListRenewalsAsync(f.Actor, null, 1, default);
+
+        var fresh = Assert.Single(list, r => r.ContractId == 801);
+        var stale = Assert.Single(list, r => r.ContractId == 802);
+        // Newest first.
+        Assert.True(list.ToList().IndexOf(fresh) < list.ToList().IndexOf(stale));
+        Assert.True(fresh.IsFastTrackEligible);
+        Assert.False(fresh.IsOverdue);
+        Assert.Equal(fresh.CurrentEndDate.AddDays(30), fresh.ProposedEndDate);
+        Assert.True(fresh.TotalFee > 0);
+        // An overdue instalment makes the file not clean; 40 days past the decision deadline it is overdue.
+        Assert.False(stale.IsFastTrackEligible);
+        Assert.True(stale.IsOverdue);
+    }
+
+    [Fact]
+    public async Task The_renewal_list_filters_by_status_pages_by_twenty_and_stays_in_the_ward()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            await SeedRenewal(seed, 803, 813, DateTime.UtcNow, clean: true);
+        }
+        var service = f.NewService();
+
+        Assert.Single(await service.ListRenewalsAsync(f.Actor, "PENDING", 1, default));
+        Assert.Empty(await service.ListRenewalsAsync(f.Actor, "APPROVED", 1, default));
+        Assert.Empty(await service.ListRenewalsAsync(f.Actor, null, 2, default));
+        Assert.Empty(await service.ListRenewalsAsync(new WardActor(2, 2, "Cán bộ Phường 2"), null, 1, default));
+    }
+
+    [Fact]
+    public async Task The_rental_application_list_is_the_wards_own_newest_first_and_filters_by_status()
+    {
+        using var f = await Fixture.Create();
+        var service = f.NewService();
+
+        var all = await service.ListRentalApplicationsAsync(f.Actor, null, 1, default);
+        Assert.Equal(2, all.Count);
+        Assert.All(all, a => Assert.Equal("PENDING", a.Status));
+        Assert.Equal(2, (await service.ListRentalApplicationsAsync(f.Actor, " ", 1, default)).Count);
+        Assert.Empty(await service.ListRentalApplicationsAsync(f.Actor, "APPROVED", 1, default));
+        Assert.Empty(await service.ListRentalApplicationsAsync(f.Actor, null, 2, default));
+        Assert.Empty(await service.ListRentalApplicationsAsync(new WardActor(2, 2, "Cán bộ Phường 2"), null, 1, default));
+    }
+
+    [Fact]
+    public async Task The_patrol_heatmap_groups_the_wards_violations_by_weekday_hour_and_zone()
+    {
+        using var f = await Fixture.Create();
+        var tuesday8 = new DateTime(2026, 11, 17, 1, 0, 0, DateTimeKind.Utc); // 08:00 Tuesday in Da Nang
+        using (var seed = f.NewDb())
+        {
+            seed.Violations.AddRange(
+                new Violation { violation_id = 901, slot_id = 100, vendor_id = 10, violation_type = "UNAUTHORIZED_BUSINESS_USE", description = "a", recorded_by = 1, recorded_at = tuesday8, source = "WARD_INSPECTION" },
+                new Violation { violation_id = 902, slot_id = 100, vendor_id = 10, violation_type = "UNAUTHORIZED_BUSINESS_USE", description = "b", recorded_by = 1, recorded_at = tuesday8.AddMinutes(20), source = "WARD_INSPECTION" },
+                new Violation { violation_id = 903, slot_id = 100, vendor_id = 10, violation_type = "UNAUTHORIZED_BUSINESS_USE", description = "c", recorded_by = 1, recorded_at = tuesday8.AddDays(1).AddHours(5), source = "WARD_INSPECTION" });
+            await seed.SaveChangesAsync();
+        }
+
+        var points = await f.NewService().GetPatrolHeatmapAsync(f.Actor, default);
+
+        Assert.Equal(3, points.Sum(p => p.ViolationCount));
+        Assert.Contains(points, p => p.ViolationCount == 2);
+        Assert.Empty(await f.NewService().GetPatrolHeatmapAsync(new WardActor(2, 2, "Cán bộ Phường 2"), default));
+    }
+
+    // ---- Rental application decisions: the refusal path and its guards ----
+
+    [Fact]
+    public async Task Rejecting_a_rental_application_frees_the_slot_tells_the_vendor_and_is_audited()
+    {
+        using var f = await Fixture.Create();
+
+        var detail = await f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 1, new WardRentalApplicationDecision("REJECT", "  Không phù hợp quy hoạch tuyến  ", "PENDING"), default);
+
+        Assert.Equal("REJECTED", detail.Status);
+        using var verify = f.NewDb();
+        var app = await verify.RentalApplications.SingleAsync(a => a.application_id == 1);
+        Assert.Equal("REJECTED", app.application_status);
+        Assert.Equal("Không phù hợp quy hoạch tuyến", app.review_decision_reason);
+        Assert.Equal(1, app.reviewed_by);
+        Assert.Equal("AVAILABLE", (await verify.SidewalkSlots.SingleAsync(s => s.slot_id == 100)).slot_status);
+        var note = await verify.Notifications.SingleAsync();
+        Assert.Equal(10, note.user_id);
+        Assert.Equal("PERMIT_APPLICATION_REJECTED", note.notification_type);
+        Assert.Contains("A-01", note.body);
+        Assert.Contains(await verify.AuditLogs.Select(a => a.action).ToListAsync(), a => a == "PERMIT_REJECTED");
+        Assert.False(await verify.RentalContracts.AnyAsync());
+    }
+
+    [Fact]
+    public async Task A_rental_decision_needs_the_status_the_officer_saw_and_the_officers_own_ward()
+    {
+        using var f = await Fixture.Create();
+        var otherWard = new WardActor(2, 2, "Cán bộ 2", "Chủ tịch UBND Phường 2");
+
+        await Assert.ThrowsAsync<ConflictException>(() => f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 1, new WardRentalApplicationDecision("REJECT", "Lý do", "UNDER_REVIEW"), default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.NewService().DecideRentalApplicationAsync(
+            otherWard, 1, new WardRentalApplicationDecision("REJECT", "Lý do", "PENDING"), default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.NewService().GetRentalApplicationDetailAsync(otherWard, 1, default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 999, new WardRentalApplicationDecision("APPROVE", "Lý do", "PENDING"), default));
+    }
+
+    [Fact]
+    public async Task An_application_whose_registration_is_not_approved_shows_the_blocker_and_cannot_be_approved()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            seed.RentalApplications.Add(new RentalApplication { application_id = 3, registration_id = 2, slot_id = 100,
+                application_method = "MANUAL_SELECTED", application_status = "PENDING", requested_term_days = 30 });
+            await seed.SaveChangesAsync();
+        }
+
+        var detail = await f.NewService().GetRentalApplicationDetailAsync(f.Actor, 3, default);
+        Assert.Contains(detail.Blockers, b => b.Contains("BR-16"));
+
+        var ex = await Assert.ThrowsAsync<DomainRuleException>(() => f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 3, new WardRentalApplicationDecision("APPROVE", "Đạt", "PENDING"), default));
+        Assert.Contains("BR-16", ex.Message);
+    }
+
+    // ---- On-site inspection: position check and photo analysis ----
+
+    [Fact]
+    public async Task Inspecting_far_from_the_slot_warns_and_an_ai_photo_check_is_logged_against_the_scan()
+    {
+        using var f = await Fixture.Create();
+        var (ownPayload, _) = await SeedPermitsInTwoWards(f);
+        var ai = new VisionAi();
+
+        // The slot sits at (10, 106); 0.01° of latitude is ~1.1 km away.
+        var result = await f.NewService(ai).InspectPermitAsync(f.Actor,
+            new InspectWardPermitRequest(ownPayload, 10.01, 106, "/api/uploads/evidence/1/0123456789abcdef0123456789abcdef.jpg"), default);
+
+        Assert.True(result.Found);
+        Assert.False(result.IsLocationMatched);
+        Assert.True(result.DistanceMeters > 1000);
+        Assert.Contains("lệch vị trí", result.LocationWarning);
+        Assert.NotNull(result.AiVisionResult);
+        Assert.True(result.AiVisionResult!.DetectedEncroachment);
+        Assert.NotNull(result.AiVisionResult.AiLogId);
+        Assert.Equal(1, ai.PhotoCalls);
+        using var verify = f.NewDb();
+        var scan = await verify.PermitScanLogs.SingleAsync();
+        Assert.Equal(10.01m, scan.latitude);
+        Assert.NotNull(scan.photo_url);
+    }
+
+    [Fact]
+    public async Task Inspecting_at_the_slot_matches_the_position_and_skips_the_photo_check_without_a_photo()
+    {
+        using var f = await Fixture.Create();
+        var (ownPayload, _) = await SeedPermitsInTwoWards(f);
+        var ai = new VisionAi();
+
+        var result = await f.NewService(ai).InspectPermitAsync(f.Actor,
+            new InspectWardPermitRequest(ownPayload, 10.00001, 106.00001, null), default);
+
+        Assert.True(result.IsLocationMatched);
+        Assert.Null(result.LocationWarning);
+        Assert.Null(result.AiVisionResult);
+        Assert.Equal(0, ai.PhotoCalls);
+    }
+
+    // ---- The biên bản carries every fact that was recorded ----
+
+    [Fact]
+    public async Task The_bien_ban_lists_the_violators_identity_witness_containment_explanation_and_delivery()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            var reg = await seed.BusinessRegistrations.SingleAsync(r => r.registration_id == 1);
+            reg.owner_gender = "FEMALE";
+            reg.owner_date_of_birth = new DateOnly(1985, 4, 12);
+            reg.owner_nationality = "Việt Nam";
+            reg.id_number = "048185000123";
+            reg.id_issued_date = new DateOnly(2021, 6, 1);
+            reg.id_issued_place = "Cục Cảnh sát QLHC về TTXH";
+            reg.permanent_address = "12 Lê Duẩn, Hải Châu, Đà Nẵng";
+            await seed.SaveChangesAsync();
+        }
+        var service = f.NewService();
+        await service.RecordViolationAsync(f.Actor, new RecordWardViolationRequest(
+            null, 100, 10, "UNAUTHORIZED_BUSINESS_USE", "Kê bàn ghế lấn lối đi", null,
+            WitnessName: "Trần Văn Chứng", WitnessRole: "WITNESS",
+            WitnessOccupation: "Bảo vệ tổ dân phố", WitnessAddress: "5 Hùng Vương",
+            ContainmentMeasures: "Yêu cầu thu dọn bàn ghế ngay",
+            ExplanationRequired: true, ExplanationMethod: "WRITTEN"), default);
+        long violationId;
+        using (var read = f.NewDb()) violationId = (await read.Violations.SingleAsync()).violation_id;
+        await service.RecordExplanationAsync(f.Actor, violationId, new RecordExplanationRequest("Tôi xin khắc phục ngay."), default);
+        await service.DeliverViolationAsync(f.Actor, violationId, new DeliverViolationRequest("Chủ hộ A", false, null), default);
+
+        var doc = await service.GenerateViolationDocumentAsync(f.Actor, violationId, default);
+
+        using var stream = new MemoryStream(doc.Content);
+        using var word = WordprocessingDocument.Open(stream, false);
+        var text = word.MainDocumentPart!.Document!.Body!.InnerText;
+        Assert.Contains("Giới tính: Nữ", text);
+        Assert.Contains("12/04/1985", text);
+        Assert.Contains("Quốc tịch: Việt Nam", text);
+        Assert.Contains("Nơi ở hiện tại: 12 Lê Duẩn", text);
+        Assert.Contains("048185000123; ngày cấp: 01/06/2021; nơi cấp: Cục Cảnh sát QLHC về TTXH", text);
+        Assert.Contains("Nghề nghiệp: Bảo vệ tổ dân phố", text);
+        Assert.Contains("Địa chỉ: 5 Hùng Vương", text);
+        Assert.Contains("Yêu cầu thu dọn bàn ghế ngay", text);
+        Assert.Contains("Đã nhận giải trình", text);
+        Assert.Contains("Tôi xin khắc phục ngay.", text);
+        Assert.Contains("Biên bản đã giao trực tiếp cho Chủ hộ A", text);
+    }
+
+    [Fact]
+    public async Task The_bien_ban_says_when_the_violator_refused_to_take_it()
+    {
+        using var f = await Fixture.Create();
+        var service = f.NewService();
+        await service.RecordViolationAsync(f.Actor, new RecordWardViolationRequest(
+            null, 100, 10, "UNAUTHORIZED_BUSINESS_USE", "Vi phạm", null), default);
+        long violationId;
+        using (var read = f.NewDb()) violationId = (await read.Violations.SingleAsync()).violation_id;
+        await service.DeliverViolationAsync(f.Actor, violationId, new DeliverViolationRequest(null, true, "Bỏ đi"), default);
+
+        var doc = await service.GenerateViolationDocumentAsync(f.Actor, violationId, default);
+
+        using var stream = new MemoryStream(doc.Content);
+        using var word = WordprocessingDocument.Open(stream, false);
+        Assert.Contains("Người vi phạm từ chối nhận biên bản. Lý do: Bỏ đi", word.MainDocumentPart!.Document!.Body!.InnerText);
+    }
+
+    // ---- Risk queue ----
+
+    [Fact]
+    public async Task Risk_queue_scores_recent_violations_and_an_unverified_fast_track_file()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            var reg = await seed.BusinessRegistrations.SingleAsync(r => r.registration_id == 2);
+            reg.fast_track_flag = true;
+            reg.id_number = null;
+            await seed.SaveChangesAsync();
+        }
+        var service = f.NewService();
+        for (var i = 0; i < 4; i++)
+        {
+            await service.RecordViolationAsync(f.Actor, new RecordWardViolationRequest(
+                null, 100, 11, "UNAUTHORIZED_BUSINESS_USE", $"Vi phạm {i}", null), default);
+        }
+
+        var queue = await service.GetRiskQueueAsync(f.Actor, default);
+
+        var item = Assert.Single(queue, q => q.RegistrationId == "2");
+        Assert.Contains(item.Breakdown, b => b.Reason == "4 vi phạm trong 90 ngày qua" && b.Points == 9);
+        Assert.Contains(item.Breakdown, b => b.Reason.Contains("xét nhanh") && b.Points == 5);
+        Assert.Empty(await service.GetRiskQueueAsync(new WardActor(2, 2, "Cán bộ 2", "Chủ tịch"), default));
+    }
+
+    private sealed class VisionAi : IAiComplianceService
+    {
+        private readonly NoOpAiComplianceService inner = new();
+        public int PhotoCalls { get; private set; }
+        public Task<AiIdExtractionResult> ExtractIdDocumentAsync(IReadOnlyList<WardEvidenceDto> evidence, CancellationToken ct) => inner.ExtractIdDocumentAsync(evidence, ct);
+        public Task<AiDocumentCheckResult> CompareDeclaredProfileAsync(string declaredName, string? extractedIdNumber, string declaredAddress, AiIdExtractionResult extraction, CancellationToken ct) =>
+            inner.CompareDeclaredProfileAsync(declaredName, extractedIdNumber, declaredAddress, extraction, ct);
+        public Task<AiEncroachmentResult> AnalyzeInspectionPhotoAsync(string photoUrl, double? slotWidth, double? slotLength, CancellationToken ct)
+        {
+            PhotoCalls++;
+            return Task.FromResult(new AiEncroachmentResult(true, 35, "Bàn ghế vượt vạch 35 cm.", new[] { "Bàn nhựa ngoài vạch" }, true));
+        }
+        public Task<AiLegalSuggestion> ClassifyAndDraftAsync(string? description, IReadOnlyList<PenaltyScheduleItemDto> availableSchedules, CancellationToken ct) => inner.ClassifyAndDraftAsync(description, availableSchedules, ct);
+        public Task<string> AnswerVendorAssistantAsync(string question, string? context, CancellationToken ct) => inner.AnswerVendorAssistantAsync(question, context, ct);
+        public Task<AiProposalAssessment> AssessProposalSiteAsync(AiProposalSiteInput input, CancellationToken ct) => inner.AssessProposalSiteAsync(input, ct);
+        public Task<IReadOnlyDictionary<long, string>?> ExplainGeofenceDriftAsync(IReadOnlyList<GeofenceDriftFacts> items, CancellationToken ct) => inner.ExplainGeofenceDriftAsync(items, ct);
+        public Task<AiPriceAdvice?> AdviseZonePriceAsync(ZonePriceFacts facts, CancellationToken ct) => inner.AdviseZonePriceAsync(facts, ct);
     }
 
     private sealed class Fixture : IDisposable

@@ -59,6 +59,14 @@ public sealed class WardConfigurationController(ISender sender) : ControllerBase
         return NoContent();
     }
 
+    [HttpPut("pricing-zones/{id:int}/street-axis")]
+    public async Task<ActionResult<WardZoneDto>> SetZoneStreetAxis(int id, SetZoneStreetAxisRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new SetWardZoneStreetAxisCommand(id, request), ct));
+
+    [HttpPut("pricing-zones/{id:int}/planned-slots")]
+    public async Task<ActionResult<WardZoneDto>> SetZonePlannedSlots(int id, SetZonePlannedSlotsRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new SetWardZonePlannedSlotsCommand(id, request), ct));
+
     [HttpPost("pricing-zones/{id:int}/impact-preview")]
     public async Task<ActionResult<ZoneImpactPreviewDto>> PreviewZoneImpact(int id, ZoneImpactPreviewRequest request, CancellationToken ct) =>
         Ok(await sender.Send(new PreviewWardZoneImpactQuery(id, request), ct));

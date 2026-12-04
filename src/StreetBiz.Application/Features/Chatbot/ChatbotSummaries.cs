@@ -23,6 +23,8 @@ public static class ChatbotSummaries
         string Statuses() => string.Join(", ", cards.GroupBy(c => V(c, "Trạng thái ghi nhận") ?? "chưa rõ trạng thái")
             .OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key.ToLower(Vi)}"));
         string Bold(string? value) => value is null ? "" : $"**{value}**";
+        string Statuses2() => string.Join(", ", cards.GroupBy(c => V(c, "Trạng thái") ?? "chưa rõ trạng thái")
+            .OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key.ToLower(Vi)}"));
 
         switch (evidence.Tool)
         {
@@ -46,7 +48,11 @@ public static class ChatbotSummaries
                 return $"Bạn có **{cards.Count} hợp đồng**, trong đó {active.Length} đang hiệu lực."
                     + (soonest.Card is { } c1 ? $" Hợp đồng sắp hết hạn nhất là ô **{V(c1, "Thông tin")}**, kết thúc ngày **{soonest.End:dd/MM/yyyy}**." : "");
             case "vendor.registrations":
-                return $"Bạn có **{cards.Count} hồ sơ kinh doanh**: {Statuses()}.";
+                var revise = cards.FirstOrDefault(c => V(c, "Trạng thái ghi nhận") == "Cần bổ sung");
+                var draft = cards.FirstOrDefault(c => V(c, "Trạng thái ghi nhận") == "Bản nháp");
+                return $"Bạn có **{cards.Count} hồ sơ kinh doanh**: {Statuses()}."
+                    + (revise is not null ? $" Việc cần làm trước: **{revise.Title} cần bổ sung**, mở hồ sơ để xem cán bộ yêu cầu gì." : "")
+                    + (revise is null && draft is not null ? $" {draft.Title} vẫn là bản nháp, chưa được gửi tới phường." : "");
             case "vendor.registration":
                 return $"{first.Title} đang {Bold(V(first, "Trạng thái"))}." + (V(first, "Lý do đã ghi nhận") is { } why ? $" Ghi chú của cán bộ: {why}" : "");
             case "vendor.rentals":
@@ -78,7 +84,39 @@ public static class ChatbotSummaries
                     + (V(first, "Đến ngày") is { } end ? $", hợp đồng đến ngày {end}" : "") + ".";
             case "ward.registrations" or "ward.rentals" or "ward.renewals" or "ward.violations":
                 var noun = evidence.Tool switch { "ward.registrations" => "hồ sơ", "ward.rentals" => "đơn thuê", "ward.renewals" => "đề nghị gia hạn", _ => "biên bản" };
-                return $"Trang này có **{cards.Count} {noun}** trong phường: {string.Join(", ", cards.GroupBy(c => V(c, "Trạng thái") ?? "chưa rõ").Select(g => $"{g.Count()} {g.Key.ToLower(Vi)}"))}.";
+                var groups = string.Join(", ", cards.GroupBy(c => V(c, "Trạng thái") ?? "chưa rõ").Select(g => $"{g.Count()} {g.Key.ToLower(Vi)}"));
+                if (evidence.Source.Title.Contains("Chỉ gồm mục đang chờ", StringComparison.Ordinal))
+                    return $"Có **{cards.Count} {noun} đang chờ xử lý** trong phường ({groups}). Mở từng thẻ để đối chiếu hồ sơ gốc trước khi quyết định.";
+                return $"Trang này có **{cards.Count} {noun}** trong phường: {groups}.";
+            case "customer.orders":
+                var activeOrders = cards.Where(c => V(c, "Trạng thái") is "Mới đặt" or "Quầy đã nhận" or "Đang chuẩn bị" or "Sẵn sàng để lấy" or "Chờ thanh toán").ToArray();
+                var ready = cards.FirstOrDefault(c => V(c, "Trạng thái") == "Sẵn sàng để lấy");
+                var waitingPay = cards.FirstOrDefault(c => V(c, "Trạng thái") == "Chờ thanh toán");
+                return $"Bạn có **{cards.Count} đơn gần đây**, {activeOrders.Length} đơn đang xử lý."
+                    + (ready is not null ? $" **{ready.Title}** tại {V(ready, "Quầy")} đã **sẵn sàng để lấy**: mở đơn để lấy mã nhận món." : "")
+                    + (waitingPay is not null ? $" **{waitingPay.Title}** đang **chờ thanh toán**." : "")
+                    + (ready is null && waitingPay is null && activeOrders.FirstOrDefault() is { } inProgress
+                        ? $" **{inProgress.Title}** tại {V(inProgress, "Quầy")} đang ở bước **{V(inProgress, "Trạng thái")?.ToLower(Vi)}**." : "")
+                    + (activeOrders.Length == 0 ? $" Đơn mới nhất: **{first.Title}** ({V(first, "Trạng thái")?.ToLower(Vi)})." : "");
+            case "account.next_steps":
+                var urgent = cards.Count(c => V(c, "Mức độ") == "Cần làm sớm");
+                return $"Có **{cards.Count} việc** bạn nên chú ý" + (urgent > 0 ? $", trong đó **{urgent} việc cần làm sớm**" : "") + ":\n\n"
+                    + string.Join("\n", cards.Select(c => $"- **{c.Title}** — {V(c, "Chi tiết")}"));
+            case "public.vendors":
+                var fixedCount = cards.Count(c => V(c, "Loại") == "Cửa hàng cố định");
+                return $"Bản đồ đang hiển thị **{cards.Count} người bán** đang hoạt động ({fixedCount} cửa hàng cố định, {cards.Count - fixedCount} lưu động)."
+                    + (cards.Count >= 20 ? " Đây là 20 người bán đầu tiên; mở Bản đồ người bán để xem đầy đủ và lọc theo khu vực." : "");
+            case "admin.categories":
+                return $"Nền tảng có **{cards.Count} danh mục**: {string.Join(", ", cards.Select(c => V(c, "Thông tin")).Where(n => n is not null))}.";
+            case "vendor.orders":
+                var placed = cards.Count(c => V(c, "Trạng thái") == "Mới đặt");
+                var readyCount = cards.Count(c => V(c, "Trạng thái") == "Sẵn sàng để lấy");
+                return $"Gian hàng đang có **{cards.Count} đơn cần xử lý**: {Statuses2()}."
+                    + (placed > 0 ? $" Có **{placed} đơn mới** chờ bạn nhận hoặc từ chối ở Bảng đơn hàng." : "")
+                    + (readyCount > 0 ? $" {readyCount} đơn đã sẵn sàng: quét mã nhận món khi khách đến." : "");
+            case "vendor.sales":
+                string Line(ChatbotCard c) => $"{V(c, "Kỳ")}: {Bold(V(c, "Thực nhận"))} từ {V(c, "Đơn hoàn tất")} đơn";
+                return "Doanh số gian hàng (đơn đã hoàn tất, sau hoàn tiền) — " + string.Join("; ", cards.Select(Line)) + ".";
             case "admin.reports":
                 return $"Có **{cards.Count} nội dung bị báo cáo** trong trang này: {string.Join(", ", cards.GroupBy(c => V(c, "Trạng thái") ?? "chưa rõ").Select(g => $"{g.Count()} {g.Key.ToLower(Vi)}"))}.";
             default:

@@ -131,6 +131,26 @@ Runs every `TaxSweep:IntervalMinutes` (default 360). One run:
 A household that already confirmed a period gets no reminder for it, and a quarter is only chased
 for households whose cumulative revenue through the quarter exceeds the threshold.
 
+## End-of-day reminder (`RevenueReminderHostedService`)
+
+Every threshold warning above is computed from the revenue the book knows about, and cash at the
+stall or a transfer to the household's own account only reaches the book if the household records
+it. So a household that never records direct sales would never be warned at all. The end-of-day
+reminder closes that gap:
+
+- checks every `RevenueReminder:IntervalMinutes` (default 15) and does nothing before
+  `RevenueReminder:FromHour` (default 20, Vietnamese time);
+- from then until midnight, every household with an `ACTIVE` contract covering today and an
+  active account that has recorded no (non-voided) sale dated today gets one notification,
+  type `TAX`, related `TAX_REVENUE_DAY` / `yyyymmdd`, so at most one per household per day and
+  none once something is recorded;
+- `RevenueReminder:Enabled=false` turns it off. No `appsettings.json` entry is needed for the defaults.
+
+The tax home (`/vendor/tax`) carries the same nudge as a banner, driven by
+`TaxOverviewDto.LastRecordedDate` (the latest non-voided entry date, any year): "Hôm nay bạn chưa
+ghi…" or "Đã N ngày…", with a button that opens the add-entry sheet for today. "Hôm nay không bán
+trực tiếp" hides it for the rest of the day on that device.
+
 ## Operating it
 
 1. **Seed** (`db/StreetBiz_Demo_Seed.sql`, section 14): two 2026 policies (500 million, superseded by

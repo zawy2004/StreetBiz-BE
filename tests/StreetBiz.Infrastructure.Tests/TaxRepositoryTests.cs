@@ -684,6 +684,60 @@ public sealed class TaxRepositoryTests
         Assert.Equal([(1L, 5L), (2L, 6L), (3L, 7L)], vendors.OrderBy(v => v.VendorId));
     }
 
+    [Fact]
+    public async Task Only_households_that_may_trade_today_and_recorded_nothing_today_are_due_a_reminder()
+    {
+        using var f = await Fixture.Create();
+        var repository = f.Repository;
+
+        // Vendor1 and Vendor3 hold an ACTIVE contract covering today; Vendor2's ended five days ago.
+        Assert.Equal([(1L, 5L), (3L, 7L)], (await repository.ListTradingVendorsWithoutEntryAsync(Today, default)).OrderBy(v => v.VendorId));
+
+        // A sale recorded for yesterday does not count for today; one for today does.
+        await repository.AddEntryAsync(Vendor1, Today.AddDays(-1), 900_000m, "CASH", null, Now, default);
+        Assert.Equal([1L, 3L], (await repository.ListTradingVendorsWithoutEntryAsync(Today, default)).Select(v => v.VendorId).Order());
+        var today = await repository.AddEntryAsync(Vendor1, Today, 1_500_000m, "CASH", null, Now, default);
+        Assert.Equal([(3L, 7L)], await repository.ListTradingVendorsWithoutEntryAsync(Today, default));
+
+        // A voided entry is as if it was never written.
+        await repository.VoidEntryAsync(Vendor1, 5, today.EntryId, "Ghi nhầm", Now, default);
+        Assert.Equal([1L, 3L], (await repository.ListTradingVendorsWithoutEntryAsync(Today, default)).Select(v => v.VendorId).Order());
+    }
+
+    [Fact]
+    public async Task A_suspended_account_or_a_day_outside_every_contract_gets_no_reminder()
+    {
+        using var f = await Fixture.Create();
+        var user7 = await f.Db.UserAccounts.SingleAsync(row => row.user_id == 7);
+        user7.account_status = "SUSPENDED";
+        await f.Db.SaveChangesAsync();
+
+        Assert.Equal([(1L, 5L)], await f.Repository.ListTradingVendorsWithoutEntryAsync(Today, default));
+        // Both live contracts end on 29 December.
+        Assert.Empty(await f.Repository.ListTradingVendorsWithoutEntryAsync(new DateOnly(2026, 12, 30), default));
+    }
+
+    [Fact]
+    public async Task The_last_recorded_day_ignores_voided_entries_other_households_and_days_after_the_cut_off()
+    {
+        using var f = await Fixture.Create();
+        var repository = f.Repository;
+        Assert.Null(await repository.GetLastEntryDateAsync(Vendor1, Today, default));
+
+        await repository.AddEntryAsync(Vendor1, new DateOnly(2025, 12, 30), 400_000m, "CASH", null, Now, default);
+        Assert.Equal(new DateOnly(2025, 12, 30), await repository.GetLastEntryDateAsync(Vendor1, Today, default)); // any year
+
+        await repository.AddEntryAsync(Vendor1, new DateOnly(2026, 10, 15), 400_000m, "CASH", null, Now, default);
+        var voided = await repository.AddEntryAsync(Vendor1, new DateOnly(2026, 10, 17), 400_000m, "CASH", null, Now, default);
+        await repository.VoidEntryAsync(Vendor1, 5, voided.EntryId, "Ghi nhầm", Now, default);
+        await repository.AddEntryAsync(Vendor1, new DateOnly(2026, 10, 20), 400_000m, "CASH", null, Now, default);
+        await repository.AddEntryAsync(Vendor3, Today, 400_000m, "CASH", null, Now, default);
+
+        Assert.Equal(new DateOnly(2026, 10, 15), await repository.GetLastEntryDateAsync(Vendor1, Today, default));
+        Assert.Equal(Today, await repository.GetLastEntryDateAsync(Vendor3, Today, default));
+        Assert.Null(await repository.GetLastEntryDateAsync(Vendor2, Today, default));
+    }
+
     // --------------------------------------------------------------------------------- setup
 
     private static UserAccount User(long id, string role, int? ward, string name) => new()

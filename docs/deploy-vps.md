@@ -195,6 +195,7 @@ nano .env
 | Biến | Giá trị |
 |---|---|
 | `API_DOMAIN` | `<API_DOMAIN>`, không có `https://` |
+| `API_DOMAIN_ALT` | Để trống. Chỉ điền khi đổi tên miền API: tên miền thứ hai trỏ về cùng API, để app đã cài và webhook cũ vẫn chạy. |
 | `SQLSERVER_SA_PASSWORD` | Mật khẩu thứ nhất |
 | `DB_APP_PASSWORD` | Mật khẩu thứ hai (tài khoản SQL của API) |
 | Các dòng còn lại | Giữ mặc định. `IMAGE_TAG` được `deploy.sh` tự cập nhật mỗi lần deploy. |
@@ -517,6 +518,10 @@ API bản mới đọc cột này mỗi lần đăng nhập, nên phải chạy 
 - Job `OrphanImageCleanup` chạy mỗi 6 giờ. Nó xoá ảnh trong `menu/` và `avatars/` đã quá 24 giờ mà không món, gian
   hàng, tài khoản, tin nhắn chatbot hay audit log nào còn trỏ tới. Tắt bằng `OrphanImageCleanup__Enabled=false` trong
   `api.env`.
+- Cùng job đó dọn cả minh chứng riêng tư trong `evidence/` (ảnh CCCD, chân dung, giấy phép, biên lai) **không gắn vào
+  bản ghi nào**, ví dụ ảnh selfie chỉ dùng để so khuôn mặt hoặc hồ sơ bỏ dở. Một file chỉ bị xoá khi đã quá 7 ngày
+  (`OrphanImageCleanup__EvidenceGraceHours`, mặc định 168) và tên file không xuất hiện trong bất kỳ cột chữ nào của
+  bất kỳ bảng nào. Minh chứng đã gắn vào hồ sơ thì do job `EvidenceRetention` huỷ khi hết hạn lưu trữ 2 năm.
 
 ## 12. Xử lý sự cố
 

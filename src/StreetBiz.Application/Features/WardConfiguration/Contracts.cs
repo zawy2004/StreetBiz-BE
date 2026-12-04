@@ -66,7 +66,25 @@ public sealed record WardZoneDto(
     string RentalMode,
     DateOnly? EventStartDate,
     DateOnly? EventEndDate,
-    decimal? QuarterDiscountPercent = null);
+    decimal? QuarterDiscountPercent = null,
+    ZoneStreetAxisDto? StreetAxis = null,
+    int? PlannedSlotsA = null,
+    int? PlannedSlotsB = null);
+
+/// <summary>The zone street's centre line, start to end. Side A of the slot plan is on the left
+/// of start -> end. Slots and features stay stored as plain coordinates; this is only the frame
+/// the ward's slot-plan editor lays them out along.</summary>
+public sealed record ZoneStreetAxisDto(
+    decimal StartLatitude,
+    decimal StartLongitude,
+    decimal EndLatitude,
+    decimal EndLongitude);
+
+/// <summary>Axis null removes the zone's street axis.</summary>
+public sealed record SetZoneStreetAxisRequest(ZoneStreetAxisDto? Axis, string VersionToken);
+
+/// <summary>How many slot positions the slot plan shows on each side; null = not planned.</summary>
+public sealed record SetZonePlannedSlotsRequest(int? PlannedSlotsA, int? PlannedSlotsB, string VersionToken);
 
 /// <summary>
 /// Regulation parts are composed server-side into regulation_ref. On update, leaving all three
@@ -161,7 +179,12 @@ public sealed record WardSlotDto(
     bool CanHardDelete,
     bool CanEditGeometry,
     string VersionToken,
-    IReadOnlyList<string>? ImageUrls = null);
+    IReadOnlyList<string>? ImageUrls = null,
+    /// <summary>
+    /// Compass bearing (0 = north, clockwise, [0, 180)) of the slot's length side, the side that runs
+    /// along the street. null = not set: maps lay the slot along the street fitted through its zone.
+    /// </summary>
+    decimal? BearingDegrees = null);
 
 public sealed record WardStreetFeatureDto(
     int FeatureId,
@@ -203,7 +226,9 @@ public sealed record CreateSlotRequest(
     string? BusinessCategory,
     bool AcknowledgeWarnings,
     string? WarningReason,
-    IReadOnlyList<string>? ImageUrls = null);
+    IReadOnlyList<string>? ImageUrls = null,
+    /// <summary>See <see cref="WardSlotDto.BearingDegrees"/>; null = follow the street.</summary>
+    decimal? BearingDegrees = null);
 
 public sealed record UpdateSlotRequest(
     int ZoneId,
@@ -220,7 +245,12 @@ public sealed record UpdateSlotRequest(
     bool AcknowledgeWarnings,
     string? WarningReason,
     /// <summary>null keeps the current photos; a list replaces them all (first = cover, max 6).</summary>
-    IReadOnlyList<string>? ImageUrls = null);
+    IReadOnlyList<string>? ImageUrls = null,
+    /// <summary>
+    /// null keeps the current bearing (a client that does not know about bearings never clears one);
+    /// a value sets it. See <see cref="WardSlotDto.BearingDegrees"/>.
+    /// </summary>
+    decimal? BearingDegrees = null);
 
 public sealed record SetSlotStatusRequest(string Status, string Reason, string VersionToken);
 
@@ -356,6 +386,8 @@ public interface IWardConfigurationService
     Task DeleteZoneAsync(WardActor actor, int zoneId, string versionToken, CancellationToken ct);
     Task<ZoneImpactPreviewDto> PreviewZoneImpactAsync(WardActor actor, int zoneId, ZoneImpactPreviewRequest request, CancellationToken ct);
     Task<IReadOnlyList<ConfigHistoryEntryDto>> ListZoneHistoryAsync(WardActor actor, int zoneId, CancellationToken ct);
+    Task<WardZoneDto> SetZoneStreetAxisAsync(WardActor actor, int zoneId, SetZoneStreetAxisRequest request, CancellationToken ct);
+    Task<WardZoneDto> SetZonePlannedSlotsAsync(WardActor actor, int zoneId, SetZonePlannedSlotsRequest request, CancellationToken ct);
 
     // WARD-01
     Task<WardSlotGridDto> GetSlotGridAsync(WardActor actor, int? zoneId, CancellationToken ct);

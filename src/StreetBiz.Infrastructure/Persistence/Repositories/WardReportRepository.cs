@@ -100,7 +100,7 @@ public sealed class WardReportRepository(StreetBizDbContext db, TimeProvider? cl
                 && openApplicationStatuses.Contains(application.application_status),
                 cancellationToken);
 
-        // In force today: nothing moves a contract to EXPIRED when its end date passes.
+        // In force today: the hourly sweep may not have closed a contract that ended yesterday.
         var activeContracts = await db.RentalContracts.AsNoTracking()
             .CountAsync(contract => contract.slot.zone.ward_unit_id == wardUnitId
                 && contract.contract_status == ContractStatuses.Active

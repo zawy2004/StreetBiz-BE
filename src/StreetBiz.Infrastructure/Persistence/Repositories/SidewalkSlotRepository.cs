@@ -87,6 +87,17 @@ public sealed class SidewalkSlotRepository(StreetBizDbContext dbContext, IDateTi
             throw;
         }
 
+        var about = await dbContext.SidewalkSlots.AsNoTracking()
+            .Where(s => s.slot_id == entity.slot_id)
+            .Select(s => new { s.zone.ward_unit_id, s.zone.zone_name, s.proposed_by_registration!.display_name })
+            .SingleAsync(cancellationToken);
+        await WorkNotices.AddForWardAsync(
+            dbContext, about.ward_unit_id,
+            new(WorkNotificationTypes.WardReview, "Có đề xuất ô mới cần duyệt",
+                $"\"{about.display_name}\" đề xuất mở một ô mới tại {about.zone_name}.",
+                "proposals", entity.slot_id),
+            clock.UtcNow, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
         return entity.slot_id;
     }
 
@@ -137,7 +148,7 @@ public sealed class SidewalkSlotRepository(StreetBizDbContext dbContext, IDateTi
                 .FirstOrDefault(),
             s.SlotHold != null && s.SlotHold.expires_at > nowUtc ? s.SlotHold.expires_at : (DateTime?)null,
             s.zone.price_display_unit, s.zone.price_per_month, s.zone.rental_mode, s.zone.event_end_date,
-            s.zone.quarter_discount_percent, s.price_override);
+            s.zone.quarter_discount_percent, s.price_override, s.bearing_degrees);
 
     // proposal_review_status/proposal_photo_url are nullable in the scaffolded model (null for
     // ward-defined slots) but guaranteed set for VENDOR_PROPOSED rows by CK_SidewalkSlots_ProposalCoherent.

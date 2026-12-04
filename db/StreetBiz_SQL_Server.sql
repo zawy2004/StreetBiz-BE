@@ -158,6 +158,13 @@ CREATE TABLE UserAccounts (
     sanction_authority_title NVARCHAR(100)   NULL,
     -- Profile photo: a URL issued by POST /api/account/avatar (public, re-encoded 256x256 JPEG).
     avatar_url               NVARCHAR(500)   NULL,
+    -- Transactional email (registration results, receipts, permit expiry). Optional: sign-in stays
+    -- phone-based. Set only once the owner typed back the code mailed to it (EmailVerifications),
+    -- so nothing personal is ever mailed to an address nobody proved they read.
+    email                    NVARCHAR(254)   NULL,
+    email_verified_at        DATETIME2       NULL,
+    -- The owner may keep the address but stop the mails (the in-app notifications stay).
+    email_notifications_enabled BIT          NOT NULL DEFAULT 1,
     CONSTRAINT CK_UserAccounts_Status
         CHECK (account_status IN ('ACTIVE','SUSPENDED','DEACTIVATED')),
     -- redundant as a key (user_id is already unique), but required as the
@@ -219,6 +226,25 @@ CREATE TABLE OtpChallenges (
         CHECK (attempt_count <= max_attempts)
 );
 CREATE INDEX IX_OtpChallenges_Lookup ON OtpChallenges(phone_number, purpose, expires_at);
+
+-- Proving an email address before UserAccounts.email is set: a 6-digit code mailed to it,
+-- hashed like OtpChallenges (HMAC-SHA256 keyed by Otp:HashKey, never the plain code).
+CREATE TABLE EmailVerifications (
+    verification_id BIGINT IDENTITY(1,1)  PRIMARY KEY,
+    user_id         BIGINT                NOT NULL,
+    email           NVARCHAR(254)         NOT NULL,
+    code_hash       VARBINARY(32)         NOT NULL,
+    attempt_count   TINYINT               NOT NULL DEFAULT 0,
+    max_attempts    TINYINT               NOT NULL DEFAULT 5,
+    expires_at      DATETIME2             NOT NULL,
+    consumed_at     DATETIME2             NULL,
+    created_at      DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT CK_EmailVerifications_Attempts
+        CHECK (attempt_count <= max_attempts),
+    CONSTRAINT FK_EmailVerifications_User
+        FOREIGN KEY (user_id) REFERENCES UserAccounts(user_id)
+);
+CREATE INDEX IX_EmailVerifications_User ON EmailVerifications(user_id, created_at);
 
 -- Push notification targets. Notifications holds the in-app record; this holds
 -- the device to actually deliver it to. Without it a mobile client can be
@@ -439,6 +465,16 @@ CREATE TABLE PricingZones (
     rental_mode          NVARCHAR(10)   NOT NULL DEFAULT 'STANDARD',
     event_start_date     DATE           NULL,
     event_end_date       DATE           NULL,
+    -- The street's centre line, start to end, that the ward's slot-plan editor lays slots out
+    -- along (side A = left of start->end). All four NULL = not drawn yet.
+    street_start_latitude  DECIMAL(9,6) NULL,
+    street_start_longitude DECIMAL(9,6) NULL,
+    street_end_latitude    DECIMAL(9,6) NULL,
+    street_end_longitude   DECIMAL(9,6) NULL,
+    -- How many slot positions the slot plan lays out on each side of the street (A = left of
+    -- start->end), spread evenly along the axis. NULL = not planned yet.
+    planned_slots_a        INT          NULL,
+    planned_slots_b        INT          NULL,
     CONSTRAINT UQ_PricingZones_NamePerWard
         UNIQUE (ward_unit_id, zone_name),
     CONSTRAINT CK_PricingZones_PriceDisplayUnit
@@ -451,6 +487,14 @@ CREATE TABLE PricingZones (
     -- An event's day-by-day pricing has no monthly equivalent worth entering.
     CONSTRAINT CK_PricingZones_EventIsDailyPriced
         CHECK (rental_mode = 'STANDARD' OR price_display_unit = 'DAY'),
+    CONSTRAINT CK_PricingZones_StreetAxis
+        CHECK ((street_start_latitude IS NULL AND street_start_longitude IS NULL
+                AND street_end_latitude IS NULL AND street_end_longitude IS NULL)
+            OR (street_start_latitude IS NOT NULL AND street_start_longitude IS NOT NULL
+                AND street_end_latitude IS NOT NULL AND street_end_longitude IS NOT NULL)),
+    CONSTRAINT CK_PricingZones_PlannedSlots
+        CHECK ((planned_slots_a IS NULL OR planned_slots_a BETWEEN 0 AND 200)
+           AND (planned_slots_b IS NULL OR planned_slots_b BETWEEN 0 AND 200)),
     CONSTRAINT CK_PricingZones_QuarterDiscount
         CHECK (quarter_discount_percent IS NULL
             OR (rental_mode = 'STANDARD' AND quarter_discount_percent > 0 AND quarter_discount_percent < 100)),
@@ -474,6 +518,8 @@ CREATE TABLE SidewalkSlots (
     longitude                     DECIMAL(9,6)          NOT NULL,
     width_meters                  DECIMAL(5,2)          NULL,
     length_meters                 DECIMAL(5,2)          NULL,
+    -- Compass bearing of the length side (along the street), [0, 180). NULL = follow the zone's street.
+    bearing_degrees               DECIMAL(5,2)          NULL,
     slot_status                   NVARCHAR(20)          NOT NULL DEFAULT 'AVAILABLE',
     source                        NVARCHAR(20)          NOT NULL DEFAULT 'WARD_DEFINED',
     proposed_by_registration_id   BIGINT                NULL,  -- SIDE-11
@@ -494,6 +540,8 @@ CREATE TABLE SidewalkSlots (
     price_override                DECIMAL(18,0)         NULL,
     CONSTRAINT CK_SidewalkSlots_PriceOverride
         CHECK (price_override IS NULL OR price_override > 0),
+    CONSTRAINT CK_SidewalkSlots_Bearing
+        CHECK (bearing_degrees IS NULL OR (bearing_degrees >= 0 AND bearing_degrees < 180)),
     CONSTRAINT CK_SidewalkSlots_Status
         CHECK (slot_status IN ('AVAILABLE','PENDING_APPLICATION','ACTIVE','SUSPENDED')),
     CONSTRAINT CK_SidewalkSlots_Source
@@ -2800,9 +2848,10 @@ GO
 /* ============================================================
    Table count summary
    ------------------------------------------------------------
-   1  Identity & Reference ....... 6  (AdministrativeUnits, Roles,
+   1  Identity & Reference ....... 7  (AdministrativeUnits, Roles,
                                       UserAccounts, UserSessions,
-                                      OtpChallenges, UserDevices)
+                                      OtpChallenges, EmailVerifications,
+                                      UserDevices)
    2  Vendor Registration ........ 5  (Vendors, BusinessRegistrations,
                                       RegistrationEvidence,
                                       BusinessRegistrationHouseholdMembers,
@@ -2842,7 +2891,7 @@ GO
                                       TaxDeclarations, TaxReferrals,
                                       TaxAnnouncements)
    ------------------------------------------------------------
-   TOTAL: 72 tables (plus __EFMigrationsHistory), 6 triggers, 2 views
+   TOTAL: 73 tables (plus __EFMigrationsHistory), 6 triggers, 2 views
 
    Use-case coverage: the 70 Core and 31 Phase 2 use cases of the actor
    specification. AIAssistanceLogs backs AIC-01 (document check), AIC-02

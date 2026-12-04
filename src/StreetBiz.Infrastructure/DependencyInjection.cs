@@ -51,6 +51,18 @@ public static class DependencyInjection
         services.Configure<Notifications.Push.PushSettings>(configuration.GetSection(Notifications.Push.PushSettings.SectionName));
         services.AddSingleton<Notifications.Push.PushQueue>();
         services.AddSingleton<StreetBiz.Application.Features.Notifications.IPushQueue>(sp => sp.GetRequiredService<Notifications.Push.PushQueue>());
+        // Transactional email (Email/): the same committed notifications, for the few kinds worth a
+        // mail, sent in the background to an address the owner verified. Off until Email:Enabled.
+        services.Configure<Email.EmailSettings>(configuration.GetSection(Email.EmailSettings.SectionName));
+        services.AddSingleton<StreetBiz.Application.Common.Interfaces.IEmailService, Email.SmtpEmailService>();
+        services.AddSingleton<Email.NotificationEmailQueue>();
+        services.AddSingleton<Email.INotificationEmailQueue>(sp => sp.GetRequiredService<Email.NotificationEmailQueue>());
+        services.AddScoped<Email.NotificationEmailComposer>();
+        services.AddHostedService<Email.NotificationEmailDispatcher>();
+        services.AddScoped<StreetBiz.Application.Features.Account.Email.IAccountEmailService, Email.AccountEmailService>();
+        services.Configure<Services.PermitExpiryReminderOptions>(configuration.GetSection(Services.PermitExpiryReminderOptions.SectionName));
+        services.AddScoped<Services.PermitExpiryReminderSweeper>();
+        services.AddHostedService<Services.PermitExpiryReminderService>();
         services.AddSingleton<Notifications.Push.NotificationPushInterceptor>();
         services.AddHttpClient<Notifications.Push.ExpoPushSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
         services.AddHostedService<Notifications.Push.PushDispatcherService>();
@@ -191,6 +203,8 @@ public static class DependencyInjection
         services.AddSingleton<ITaxDocumentRenderer, Documents.TaxDocumentRenderer>();
         services.Configure<TaxSweepOptions>(configuration.GetSection(TaxSweepOptions.SectionName));
         services.AddHostedService<TaxSweepHostedService>();
+        services.Configure<RevenueReminderOptions>(configuration.GetSection(RevenueReminderOptions.SectionName));
+        services.AddHostedService<RevenueReminderHostedService>();
 
         services.AddScoped<CommerceRepository>();
         services.AddScoped<ICommerceRepository>(provider => provider.GetRequiredService<CommerceRepository>());

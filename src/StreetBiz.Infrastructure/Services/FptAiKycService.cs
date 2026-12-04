@@ -301,13 +301,13 @@ public sealed class FptAiKycService(
             {
                 logger.LogWarning(
                     "FPT.AI Facematch gave no usable answer ({StatusCode}): {Body}",
-                    response.StatusCode, body);
+                    response.StatusCode, ProviderLogText.ErrorSummary(body));
                 return (true, null);
             }
 
             if (!response.IsSuccessStatusCode || code != "200")
             {
-                logger.LogInformation("FPT.AI Facematch returned code {Code}: {Body}", code, body);
+                logger.LogInformation("FPT.AI Facematch returned code {Code}: {Body}", code, ProviderLogText.ErrorSummary(body));
                 return (false, FailedFaceMatch(FaceMatchErrorMessage(code)));
             }
 
@@ -619,7 +619,7 @@ public sealed class FptAiKycService(
             {
                 logger.LogWarning(
                     "FPT.AI ID Recognition ({Side}) failed with {StatusCode}: {Body}",
-                    sideLabel, response.StatusCode, body);
+                    sideLabel, response.StatusCode, ProviderLogText.ErrorSummary(body));
                 return (true, null);
             }
 

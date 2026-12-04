@@ -13,7 +13,8 @@
     { "key": "storefrontId", "value": "" },
     { "key": "categoryId", "value": "" },
     { "key": "menuItemId", "value": "" },
-    { "key": "orderId", "value": "" }
+    { "key": "orderId", "value": "" },
+    { "key": "mealPhotoUrl", "value": "" }
   ],
   "item": [
     {
@@ -94,6 +95,29 @@
       }
     },
     {
+      "name": "Upload meal photo (choose a JPG/PNG/WEBP; sets mealPhotoUrl)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["if (pm.response.code === 200) pm.collectionVariables.set('mealPhotoUrl', pm.response.json().fileUrl);"]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/uploads/menu-images",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            { "key": "token", "value": "{{vendorToken}}", "type": "string" }
+          ]
+        },
+        "body": { "mode": "formdata", "formdata": [{ "key": "file", "type": "file", "src": "" }] }
+      }
+    },
+    {
       "name": "Create meal",
       "request": {
         "method": "POST",
@@ -107,7 +131,7 @@
         "header": [{ "key": "Content-Type", "value": "application/json" }],
         "body": {
           "mode": "raw",
-          "raw": "{\"categoryId\":{{categoryId}},\"name\":\"Test meal\",\"description\":null,\"unitPrice\":25000,\"availabilityStatus\":\"AVAILABLE\"}",
+          "raw": "{\"categoryId\":{{categoryId}},\"name\":\"Test meal\",\"description\":null,\"unitPrice\":25000,\"priceUnit\":\"phần\",\"availabilityStatus\":\"AVAILABLE\",\"imageUrl\":\"{{mealPhotoUrl}}\"}",
           "options": { "raw": { "language": "json" } }
         }
       }
@@ -126,7 +150,7 @@
         "header": [{ "key": "Content-Type", "value": "application/json" }],
         "body": {
           "mode": "raw",
-          "raw": "{\"categoryId\":{{categoryId}},\"name\":\"Test meal\",\"description\":null,\"unitPrice\":25000,\"availabilityStatus\":\"SOLD_OUT\"}",
+          "raw": "{\"categoryId\":{{categoryId}},\"name\":\"Test meal\",\"description\":null,\"unitPrice\":25000,\"priceUnit\":\"phần\",\"availabilityStatus\":\"SOLD_OUT\"}",
           "options": { "raw": { "language": "json" } }
         }
       }
