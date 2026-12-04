@@ -18,6 +18,11 @@ namespace StreetBiz.API.Controllers;
 [Route("api/ward")]
 public sealed class WardComplianceController(ISender sender) : ControllerBase
 {
+    /// <summary>WARD-12: find the household to write a violation record against.</summary>
+    [HttpGet("violation-targets")]
+    public async Task<ActionResult<WardViolationTargetsDto>> SearchViolationTargets([FromQuery] string? q, CancellationToken ct) =>
+        Ok(await sender.Send(new SearchWardViolationTargetsQuery(q), ct));
+
     #region Enrollments
     [HttpGet("enrollments")]
     public async Task<ActionResult<IReadOnlyList<WardEnrollmentListItemDto>>> ListEnrollments(
