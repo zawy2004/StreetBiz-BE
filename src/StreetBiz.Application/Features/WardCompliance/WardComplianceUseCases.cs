@@ -8,6 +8,25 @@ using StreetBiz.Application.Features.WardSlots;
 namespace StreetBiz.Application.Features.WardCompliance;
 
 #region Enrollment / Registration Use Cases
+public sealed record SearchWardViolationTargetsQuery(string? Query) : IRequest<WardViolationTargetsDto>;
+
+public sealed class SearchWardViolationTargetsQueryValidator : AbstractValidator<SearchWardViolationTargetsQuery>
+{
+    public SearchWardViolationTargetsQueryValidator() =>
+        RuleFor(x => x.Query).MaximumLength(WardViolationTargets.MaxQueryLength)
+            .WithMessage($"Từ khoá tìm kiếm tối đa {WardViolationTargets.MaxQueryLength} ký tự.");
+}
+
+public sealed class SearchWardViolationTargetsQueryHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<SearchWardViolationTargetsQuery, WardViolationTargetsDto>
+{
+    public async Task<WardViolationTargetsDto> Handle(SearchWardViolationTargetsQuery request, CancellationToken cancellationToken) =>
+        await complianceService.SearchViolationTargetsAsync(
+            await actorContext.RequireAsync(cancellationToken), request.Query, cancellationToken);
+}
+
 public sealed record ListWardEnrollmentsQuery(string? Status, int Page = 1, string? VendorType = null)
     : IRequest<IReadOnlyList<WardEnrollmentListItemDto>>;
 

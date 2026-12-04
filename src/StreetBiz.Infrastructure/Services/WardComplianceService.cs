@@ -78,6 +78,70 @@ public sealed class WardComplianceService(
     }
 
     #region Enrollment / Registration Review
+    public async Task<WardViolationTargetsDto> SearchViolationTargetsAsync(WardActor actor, string? query, CancellationToken ct)
+    {
+        var today = TodayVn;
+        var registrations = await db.BusinessRegistrations.AsNoTracking()
+            .Where(r => r.ward_unit_id == actor.WardId && r.registration_status == RegistrationStatuses.Approved)
+            .Select(r => new { r.vendor_id, r.display_name, Owner = r.vendor.user.full_name, Phone = r.vendor.user.phone_number })
+            .ToListAsync(ct);
+        var contracts = await db.RentalContracts.AsNoTracking()
+            .Where(c => c.slot.zone.ward_unit_id == actor.WardId
+                && (c.contract_status == ContractStatuses.Active || c.contract_status == ContractStatuses.Suspended)
+                && c.end_date >= today)
+            .Select(c => new
+            {
+                c.vendor_id, c.contract_id, c.slot_id, c.slot.slot_code, c.slot.zone.zone_name, c.contract_status,
+                StoreName = c.application.registration.display_name,
+                Owner = c.vendor.user.full_name, Phone = c.vendor.user.phone_number,
+            })
+            .ToListAsync(ct);
+
+        var households = registrations.Select(r => (r.vendor_id, r.Owner, r.Phone, Store: r.display_name))
+            .Concat(contracts.Select(c => (c.vendor_id, c.Owner, c.Phone, Store: c.StoreName)))
+            .GroupBy(x => x.vendor_id)
+            .Select(g => new WardViolationTargetDto(
+                g.Key,
+                g.First().Owner ?? "",
+                g.First().Phone,
+                g.Select(x => x.Store).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().Order(StringComparer.CurrentCulture).ToList(),
+                contracts.Where(c => c.vendor_id == g.Key).OrderBy(c => c.slot_code)
+                    .Select(c => new WardViolationTargetSlotDto(c.contract_id, c.slot_id, c.slot_code, c.zone_name, c.contract_status))
+                    .ToList()))
+            .ToList();
+
+        var words = Fold(query ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var matches = households
+            .Select(h =>
+            {
+                var codes = h.Slots.Select(s => Fold(s.SlotCode)).ToList();
+                // "bd01" finds BD-01: on a phone keyboard the dash is the part people skip.
+                var compactCodes = codes.Select(Compact).ToList();
+                var text = Fold(string.Join(' ', h.StoreNames.Append(h.OwnerName).Append(h.Phone).Concat(codes).Concat(compactCodes).Concat(h.Slots.Select(s => s.ZoneName))));
+                // A slot code typed in full is what an officer standing at the stall reads off its plate.
+                var exact = words.Length > 0 && words.All(w => codes.Contains(w) || compactCodes.Contains(Compact(w)));
+                return (h, exact, hit: words.All(text.Contains));
+            })
+            .Where(x => x.hit)
+            .OrderByDescending(x => x.exact)
+            .ThenByDescending(x => x.h.Slots.Count > 0)
+            .ThenBy(x => x.h.StoreNames.FirstOrDefault() ?? x.h.OwnerName, StringComparer.CurrentCulture)
+            .Select(x => x.h)
+            .ToList();
+        return new WardViolationTargetsDto(matches.Take(WardViolationTargets.MaxItems).ToList(), matches.Count);
+    }
+
+    /// <summary>Lower case, no Vietnamese accents (đ → d), single spaces: "Bánh mì  Cô Lan" → "banh mi co lan".</summary>
+    private static string Fold(string text)
+    {
+        var decomposed = text.Trim().ToLowerInvariant().Replace('đ', 'd').Normalize(System.Text.NormalizationForm.FormD);
+        var kept = decomposed.Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark);
+        return string.Join(' ', new string(kept.ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    /// <summary>Letters and digits only: "bd-01" → "bd01".</summary>
+    private static string Compact(string folded) => new(folded.Where(char.IsLetterOrDigit).ToArray());
+
     public async Task<IReadOnlyList<WardEnrollmentListItemDto>> ListEnrollmentsAsync(
         WardActor actor,
         string? status,

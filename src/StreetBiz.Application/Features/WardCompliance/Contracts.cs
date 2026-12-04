@@ -19,6 +19,26 @@ public sealed record WardEnrollmentListItemDto(
     /// must use -- not the registration id in Id above.</summary>
     long VendorId);
 
+/// <summary>WARD-12 step 1: a household the officer can write a violation record against.</summary>
+public sealed record WardViolationTargetDto(
+    long VendorId,
+    string OwnerName,
+    string Phone,
+    IReadOnlyList<string> StoreNames,
+    IReadOnlyList<WardViolationTargetSlotDto> Slots);
+
+/// <summary>A slot the household holds in this ward under a contract still in force (ACTIVE or SUSPENDED).</summary>
+public sealed record WardViolationTargetSlotDto(long ContractId, long SlotId, string SlotCode, string ZoneName, string ContractStatus);
+
+/// <summary>At most <see cref="WardViolationTargets.MaxItems"/> matches; Total counts them all.</summary>
+public sealed record WardViolationTargetsDto(IReadOnlyList<WardViolationTargetDto> Items, int Total);
+
+public static class WardViolationTargets
+{
+    public const int MaxItems = 20;
+    public const int MaxQueryLength = 100;
+}
+
 public sealed record WardEvidenceDto(
     long EvidenceId,
     string Type,
@@ -532,6 +552,13 @@ public interface IWardComplianceService
     Task<IReadOnlyList<WardViolationListItemDto>> ListViolationsAsync(WardActor actor, string? status, int page, CancellationToken ct);
     Task<WardViolationDetailDto> GetViolationDetailAsync(WardActor actor, long violationId, CancellationToken ct);
     Task<WardViolationDetailDto> RecordViolationAsync(WardActor actor, RecordWardViolationRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// WARD-12: households of the officer's ward to record a violation against: those with an approved
+    /// registration here, or a contract in force on one of its slots. The query matches store name, owner
+    /// name, phone number or slot code, ignoring case and Vietnamese accents; empty lists the first ones.
+    /// </summary>
+    Task<WardViolationTargetsDto> SearchViolationTargetsAsync(WardActor actor, string? query, CancellationToken ct);
     /// <summary>Mẫu 01 mục 10: records the violator's giải trình before a sanction decision.</summary>
     Task<WardViolationDetailDto> RecordExplanationAsync(WardActor actor, long violationId, RecordExplanationRequest request, CancellationToken ct);
     /// <summary>Mẫu 01's handover block / the refusal-to-receive record.</summary>

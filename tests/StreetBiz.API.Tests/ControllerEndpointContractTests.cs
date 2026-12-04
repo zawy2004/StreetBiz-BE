@@ -256,6 +256,7 @@ public sealed class ControllerEndpointContractTests
         "POST /api/ward/cases/proposals/{id}/ai-assessment",
         "GET /api/ward/geo/search",
         "POST /api/ward/geo/verify",
+        "GET /api/ward/violation-targets",
         "GET /api/ward/enrollments",
         "GET /api/ward/enrollments/{id}",
         "GET /api/ward/enrollments/{id}/document",
