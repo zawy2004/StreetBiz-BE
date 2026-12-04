@@ -211,6 +211,11 @@ public sealed class TaxRepository(StreetBizDbContext db) : ITaxRepository
                 .ToListAsync(cancellationToken))
             .Select(ToRow)];
 
+    public async Task<DateOnly?> GetLastEntryDateAsync(long vendorId, DateOnly through, CancellationToken cancellationToken) =>
+        await db.RevenueEntries.AsNoTracking()
+            .Where(row => row.vendor_id == vendorId && row.voided_at == null && row.entry_date <= through)
+            .MaxAsync(row => (DateOnly?)row.entry_date, cancellationToken);
+
     public async Task<RevenueEntryRow> AddEntryAsync(
         long vendorId,
         DateOnly date,
@@ -1049,6 +1054,19 @@ public sealed class TaxRepository(StreetBizDbContext db) : ITaxRepository
         [.. (await db.BusinessRegistrations.AsNoTracking()
                 .Where(row => row.registration_status == RegistrationStatuses.Approved)
                 .Select(row => new { row.vendor_id, UserId = row.vendor.user_id })
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .Select(row => (row.vendor_id, row.UserId))];
+
+    public async Task<IReadOnlyList<(long VendorId, long UserId)>> ListTradingVendorsWithoutEntryAsync(
+        DateOnly day, CancellationToken cancellationToken) =>
+        [.. (await db.RentalContracts.AsNoTracking()
+                .Where(contract => contract.contract_status == ContractStatuses.Active
+                    && contract.start_date <= day && contract.end_date >= day
+                    && contract.vendor.user.account_status == AccountStatuses.Active
+                    && !db.RevenueEntries.Any(entry => entry.vendor_id == contract.vendor_id
+                        && entry.voided_at == null && entry.entry_date == day))
+                .Select(contract => new { contract.vendor_id, UserId = contract.vendor.user_id })
                 .Distinct()
                 .ToListAsync(cancellationToken))
             .Select(row => (row.vendor_id, row.UserId))];
