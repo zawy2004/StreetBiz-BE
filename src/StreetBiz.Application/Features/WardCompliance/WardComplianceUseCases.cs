@@ -408,9 +408,9 @@ public sealed class ExecuteWardPermitActionCommandValidator : AbstractValidator<
     public ExecuteWardPermitActionCommandValidator()
     {
         RuleFor(x => x.PermitId).GreaterThan(0);
-        RuleFor(x => x.Request.Action).Must(a => a is "SUSPEND" or "REVOKE")
-            .WithMessage("Hành động phải là SUSPEND hoặc REVOKE.");
-        RuleFor(x => x.Request.Reason).NotEmpty().WithMessage("Lý do đình chỉ/thu hồi không được để trống.")
+        RuleFor(x => x.Request.Action).Must(a => a is "SUSPEND" or "REVOKE" or "REINSTATE")
+            .WithMessage("Hành động phải là SUSPEND, REVOKE hoặc REINSTATE.");
+        RuleFor(x => x.Request.Reason).NotEmpty().WithMessage("Lý do xử lý giấy phép không được để trống.")
             .MaximumLength(500).WithMessage("Lý do không quá 500 ký tự.");
     }
 }

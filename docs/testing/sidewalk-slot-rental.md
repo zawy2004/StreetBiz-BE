@@ -11,6 +11,20 @@ mục 1–2 để có database và biết cách chạy API — tài liệu này 
 
 ---
 
+## Vòng đời của ô
+
+| Sự kiện | Trạng thái ô |
+|---|---|
+| Hộ nộp đơn thuê | Hiện `PENDING_APPLICATION` (tính khi đọc, không ghi vào `slot_status`) |
+| Phường từ chối, hoặc hộ rút đơn | `AVAILABLE` |
+| Phường duyệt | `ACTIVE`, kèm hợp đồng, giấy phép và lịch phí |
+| Phường đình chỉ, gỡ đình chỉ giấy phép | Vẫn `ACTIVE` |
+| Hộ trả ô, hoặc phường thu hồi giấy phép | `AVAILABLE` |
+| Hợp đồng hết hạn | `AVAILABLE`, hợp đồng thành `EXPIRED` |
+
+Việc kết thúc hợp đồng hết hạn chạy mỗi giờ trong `FeeReminderHostedService`. Hộ đang chờ phường xét gia hạn
+được giữ ô đến khi có quyết định.
+
 ## 1. Chuẩn bị riêng cho SIDE
 
 Ngoài phần chuẩn bị chung (mục 1 của tài liệu Auth), module SIDE cần **một hồ

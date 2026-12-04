@@ -1206,6 +1206,50 @@ public sealed class WardComplianceServiceTests
     }
 
     [Fact]
+    public async Task A_suspended_permit_can_be_reinstated_and_a_revoked_one_takes_no_further_action()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            seed.RentalContracts.Add(new RentalContract
+            {
+                contract_id = 903, application_id = 1, slot_id = 100, vendor_id = 10,
+                start_date = DateOnly.FromDateTime(DateTime.UtcNow),
+                end_date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30),
+                contract_status = "ACTIVE", created_at = DateTime.UtcNow
+            });
+            seed.SidewalkSlots.First(s => s.slot_id == 100).slot_status = "ACTIVE";
+            seed.DigitalPermits.Add(new DigitalPermit
+            {
+                permit_id = 952, contract_id = 903, qr_payload = "reinstate-payload",
+                permit_status = "ACTIVE", issued_at = DateTime.UtcNow
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        Task Act(string action) => f.NewService().ExecutePermitActionAsync(f.Actor, 952, new WardPermitActionRequest(action, "Đã khắc phục"), default);
+
+        await Assert.ThrowsAsync<ConflictException>(() => Act("REINSTATE")); // nothing to lift
+        await Act("SUSPEND");
+        await Assert.ThrowsAsync<ConflictException>(() => Act("SUSPEND"));
+        await Act("REINSTATE");
+
+        using (var read = f.NewDb())
+        {
+            var permit = await read.DigitalPermits.Include(p => p.contract).ThenInclude(x => x.slot).SingleAsync(p => p.permit_id == 952);
+            Assert.Equal(("ACTIVE", "ACTIVE", "ACTIVE"), (permit.permit_status, permit.contract.contract_status, permit.contract.slot.slot_status));
+            Assert.Null(permit.suspended_at);
+            Assert.Equal(1, await read.Notifications.CountAsync(n => n.notification_type == "PERMIT_REINSTATED"));
+        }
+
+        await Act("REVOKE");
+        foreach (var action in new[] { "SUSPEND", "REINSTATE", "REVOKE" })
+        {
+            await Assert.ThrowsAsync<ConflictException>(() => Act(action));
+        }
+    }
+
+    [Fact]
     public async Task Suspending_a_permit_notifies_the_vendors_account_not_the_user_with_the_vendor_id()
     {
         // Regression: the notice was addressed to user_id = vendor_id. The fixture's vendors
