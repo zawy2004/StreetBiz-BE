@@ -41,8 +41,26 @@ public sealed class SlotTransferRequestRepository(StreetBizDbContext dbContext) 
             throw;
         }
 
+        var about = await AboutAsync(entity.transfer_id, cancellationToken);
+        await WorkNotices.AddForVendorAsync(
+            dbContext, toVendorId,
+            new(WorkNotificationTypes.TransferRequested, "Bạn được mời nhận chuyển nhượng ô",
+                $"{about.FromName} muốn chuyển nhượng ô {about.SlotCode} cho bạn. Mở để đồng ý hoặc từ chối.",
+                "transfers", entity.transfer_id),
+            DateTime.UtcNow, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
         return entity.transfer_id;
     }
+
+    private sealed record TransferSubject(int WardId, string SlotCode, long FromVendorId, string? FromName, string? ToName);
+
+    private Task<TransferSubject> AboutAsync(long transferId, CancellationToken cancellationToken) =>
+        dbContext.SlotTransferRequests.AsNoTracking()
+            .Where(t => t.transfer_id == transferId)
+            .Select(t => new TransferSubject(
+                t.contract.slot.zone.ward_unit_id, t.contract.slot.slot_code, t.from_vendor_id,
+                t.from_vendor.user.full_name, t.to_vendor.user.full_name))
+            .SingleAsync(cancellationToken);
 
     public Task<SlotTransferRequestRow?> GetByIdAsync(long transferId, CancellationToken cancellationToken) =>
         dbContext.SlotTransferRequests.AsNoTracking()
@@ -75,6 +93,28 @@ public sealed class SlotTransferRequestRepository(StreetBizDbContext dbContext) 
         if (acceptedAt is not null)
         {
             entity.accepted_at = acceptedAt;
+        }
+
+        // Only the receiving household answers through here; the ward's decision notifies on its own.
+        var about = await AboutAsync(transferId, cancellationToken);
+        var accepted = status == TransferStatuses.AcceptedByReceiver;
+        await WorkNotices.AddForVendorAsync(
+            dbContext, about.FromVendorId,
+            new(WorkNotificationTypes.TransferAnswered,
+                accepted ? "Bên nhận đã đồng ý nhận ô" : "Bên nhận đã từ chối nhận ô",
+                accepted
+                    ? $"{about.ToName} đồng ý nhận ô {about.SlotCode}. Phường sẽ xét duyệt việc chuyển nhượng."
+                    : $"{about.ToName} từ chối nhận chuyển nhượng ô {about.SlotCode}. Hợp đồng của bạn giữ nguyên.",
+                "transfers", transferId),
+            DateTime.UtcNow, cancellationToken);
+        if (accepted)
+        {
+            await WorkNotices.AddForWardAsync(
+                dbContext, about.WardId,
+                new(WorkNotificationTypes.WardReview, "Có chuyển nhượng ô cần duyệt",
+                    $"{about.FromName} chuyển nhượng ô {about.SlotCode} cho {about.ToName}; bên nhận đã đồng ý.",
+                    "transfers", transferId),
+                DateTime.UtcNow, cancellationToken);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);

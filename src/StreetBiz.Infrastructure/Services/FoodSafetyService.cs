@@ -63,6 +63,8 @@ public sealed class FoodSafetyService(
             db.FoodSafetyApplications.Add(row);
             await db.SaveChangesAsync(ct);
             id = row.application_id;
+            await NotifyWard(row, "Có hồ sơ an toàn thực phẩm mới", "nộp hồ sơ an toàn thực phẩm", ct);
+            await db.SaveChangesAsync(ct);
         }, ct);
         return await VendorGet(id, ct);
     }
@@ -85,6 +87,7 @@ public sealed class FoodSafetyService(
             db.FoodSafetyEvidences.RemoveRange(row.FoodSafetyEvidences);
             row.application_status = FoodSafetyStatuses.Submitted;
             Fill(row, input);
+            await NotifyWard(row, "Hồ sơ an toàn thực phẩm đã được bổ sung", "bổ sung và nộp lại hồ sơ an toàn thực phẩm", ct);
             await db.SaveChangesAsync(ct);
         }, ct);
         return await VendorGet(id, ct);
@@ -289,6 +292,14 @@ public sealed class FoodSafetyService(
             .Select(x => x.menu_item.item_name).Distinct().ToListAsync(ct);
         if (claimed.Count > 0)
             throw new ConflictException($"Món đã có hồ sơ đang xét hoặc giấy còn hạn: {string.Join(", ", claimed)}.");
+    }
+
+    private async Task NotifyWard(FoodSafetyApplication row, string title, string did, CancellationToken ct)
+    {
+        var store = await db.Storefronts.AsNoTracking().Where(x => x.storefront_id == row.storefront_id)
+            .Select(x => new { x.registration.ward_unit_id, x.registration.display_name }).SingleAsync(ct);
+        await WorkNotices.AddForWardAsync(db, store.ward_unit_id,
+            new(WorkNotificationTypes.WardReview, title, $"\"{store.display_name}\" {did}.", "food-safety", row.application_id), Now, ct);
     }
 
     private async Task Notify(FoodSafetyApplication row, string title, string body, CancellationToken ct)

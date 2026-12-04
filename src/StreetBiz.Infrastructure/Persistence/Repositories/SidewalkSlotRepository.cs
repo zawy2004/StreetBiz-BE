@@ -87,6 +87,17 @@ public sealed class SidewalkSlotRepository(StreetBizDbContext dbContext, IDateTi
             throw;
         }
 
+        var about = await dbContext.SidewalkSlots.AsNoTracking()
+            .Where(s => s.slot_id == entity.slot_id)
+            .Select(s => new { s.zone.ward_unit_id, s.zone.zone_name, s.proposed_by_registration!.display_name })
+            .SingleAsync(cancellationToken);
+        await WorkNotices.AddForWardAsync(
+            dbContext, about.ward_unit_id,
+            new(WorkNotificationTypes.WardReview, "Có đề xuất ô mới cần duyệt",
+                $"\"{about.display_name}\" đề xuất mở một ô mới tại {about.zone_name}.",
+                "proposals", entity.slot_id),
+            clock.UtcNow, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
         return entity.slot_id;
     }
 

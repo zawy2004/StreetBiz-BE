@@ -225,26 +225,10 @@ public sealed class BusinessRegistrationRepository(
             });
         }
 
-        var officers = await dbContext.UserAccounts.AsNoTracking()
-            .Where(u => u.role_code == RoleCodes.WardAuthority
-                        && u.ward_unit_id == registration.ward_unit_id
-                        && u.account_status == AccountStatuses.Active)
-            .Select(u => u.user_id)
-            .ToListAsync(cancellationToken);
-        foreach (var officerId in officers)
-        {
-            dbContext.Notifications.Add(new Notification
-            {
-                user_id = officerId,
-                notification_type = "ENROLLMENT_STATUS_UPDATE",
-                title = wardTitle,
-                body = wardBody,
-                related_entity_type = "BusinessRegistration",
-                related_entity_id = registration.registration_id,
-                is_read = false,
-                sent_at = now,
-            });
-        }
+        await WorkNotices.AddForWardAsync(
+            dbContext, registration.ward_unit_id,
+            new(WorkNotificationTypes.WardReview, wardTitle, wardBody, "BusinessRegistration", registration.registration_id),
+            now, cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);
     }

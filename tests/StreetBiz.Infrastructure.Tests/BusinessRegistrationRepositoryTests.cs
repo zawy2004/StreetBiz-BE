@@ -154,6 +154,7 @@ public sealed class BusinessRegistrationRepositoryTests
         var read = db.NewContext();
         var note = Assert.Single(await read.Notifications.ToListAsync());
         Assert.Equal(Officer, note.user_id);
+        Assert.Equal("WARD_REVIEW", note.notification_type);
         Assert.Contains("Quán C", note.body);
         Assert.Single(await read.AuditLogs.Where(a => a.action == "ENROLLMENT_SUBMITTED").ToListAsync());
     }

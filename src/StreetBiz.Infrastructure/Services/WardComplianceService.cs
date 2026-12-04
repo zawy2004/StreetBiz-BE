@@ -2241,6 +2241,7 @@ public sealed class WardComplianceService(
                 details = $"Cán bộ {actor.Name} lập biên bản {violation.bien_ban_so} vi phạm hành vi {request.ViolationType}: {request.Description.Trim()}",
                 created_at = Now
             });
+            await NotifyViolationRecordedAsync(actor, violation, violatorName, ct);
 
             if (source is not null)
             {
@@ -2253,6 +2254,34 @@ public sealed class WardComplianceService(
         }, ct);
 
         return await GetViolationDetailAsync(actor, violationId, ct);
+    }
+
+    /// <summary>The ward learns a decision is due; the household, that a record was made and until when it may explain.</summary>
+    private async Task NotifyViolationRecordedAsync(WardActor actor, Violation violation, string? violatorName, CancellationToken ct)
+    {
+        var typeName = await db.ViolationTypes.AsNoTracking()
+            .Where(t => t.violation_type_code == violation.violation_type)
+            .Select(t => t.description).SingleAsync(ct);
+        var place = violation.prepared_location is { } location ? $" tại {location}" : "";
+        await WorkNotices.AddForWardAsync(
+            db, actor.WardId,
+            new(WorkNotificationTypes.ViolationRecorded, "Có biên bản vi phạm chờ ra quyết định",
+                $"{actor.Name} lập biên bản số {violation.bien_ban_so}: {violatorName ?? "người vi phạm chưa đăng ký"}, {typeName}{place}.",
+                "Violation", violation.violation_id),
+            Now, ct, actingOfficerId: actor.UserId);
+
+        if (violation.vendor_id is { } vendorId)
+        {
+            var explain = violation.explanation_deadline_at is { } deadline
+                ? $" Bạn có quyền giải trình đến hết ngày {TimeZoneInfo.ConvertTimeFromUtc(deadline.AddSeconds(-1), VietnamTimeZone):dd/MM/yyyy}."
+                : "";
+            await WorkNotices.AddForVendorAsync(
+                db, vendorId,
+                new(WorkNotificationTypes.ViolationRecorded, "Phường đã lập biên bản vi phạm",
+                    $"Biên bản số {violation.bien_ban_so}: {typeName}{place}. Chưa có quyết định xử phạt.{explain}",
+                    "Violation", violation.violation_id),
+                Now, ct);
+        }
     }
 
     /// <summary>
