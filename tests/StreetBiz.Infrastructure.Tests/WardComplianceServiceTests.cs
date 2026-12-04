@@ -209,6 +209,15 @@ public sealed class WardComplianceServiceTests
         Assert.True(detail.ExplanationRequired);
         Assert.Equal(method, detail.ExplanationMethod);
         Assert.Equal(expectedDeadline, detail.ExplanationDeadlineAt);
+
+        // The ward's only officer keeps the pending decision in their own list; the household is told its right.
+        using var read = f.NewDb();
+        var notices = await read.Notifications.Where(n => n.notification_type == "VIOLATION_RECORDED").ToListAsync();
+        Assert.All(notices, n => Assert.Equal(("Violation", detail.ViolationId), (n.related_entity_type, n.related_entity_id!.Value)));
+        Assert.Equal(2, notices.Count);
+        Assert.Contains(notices, n => n.user_id == f.Actor.UserId && n.title == "Có biên bản vi phạm chờ ra quyết định");
+        Assert.Contains(notices, n => n.user_id != f.Actor.UserId
+            && n.body.Contains(method == "DIRECT" ? "hết ngày 14/10/2026" : "hết ngày 19/10/2026"));
     }
 
     [Fact]
@@ -1203,6 +1212,51 @@ public sealed class WardComplianceServiceTests
         var slot = await verify.SidewalkSlots.SingleAsync(s => s.slot_id == 100);
         Assert.Equal("REVOKED", contract.contract_status);
         Assert.Equal("AVAILABLE", slot.slot_status);
+    }
+
+    [Fact]
+    public async Task Violation_targets_are_found_by_slot_code_name_or_phone_and_stay_in_the_ward()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            seed.RentalContracts.Add(new RentalContract
+            {
+                contract_id = 905, application_id = 1, slot_id = 100, vendor_id = 10,
+                start_date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-5),
+                end_date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30),
+                contract_status = "SUSPENDED", created_at = DateTime.UtcNow
+            });
+            // More households than one page: the old picker only ever showed the first 20.
+            for (var i = 0; i < 25; i++)
+            {
+                seed.UserAccounts.Add(new UserAccount { user_id = 200 + i, phone_number = $"09111{i:00000}", password_hash = "x", full_name = $"Bà Năm {i}", role_code = "VENDOR", account_status = "ACTIVE" });
+                seed.Vendors.Add(new Vendor { vendor_id = 200 + i, user_id = 200 + i });
+                seed.BusinessRegistrations.Add(new BusinessRegistration { registration_id = 200 + i, vendor_id = 200 + i, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = $"Quán chè số {i}", registration_status = "APPROVED" });
+            }
+            await seed.SaveChangesAsync();
+        }
+
+        var service = f.NewService();
+        var all = await service.SearchViolationTargetsAsync(f.Actor, null, default);
+        Assert.Equal(26, all.Total); // Hộ B is only SUBMITTED
+        Assert.Equal(20, all.Items.Count);
+        Assert.Equal(10, all.Items[0].VendorId); // the one holding a slot comes first
+
+        var hits = (await service.SearchViolationTargetsAsync(f.Actor, " a-01 ", default)).Items;
+        var bySlot = Assert.Single(hits);
+        var slot = Assert.Single(bySlot.Slots);
+        Assert.Equal((905L, 100L, "A-01", "SUSPENDED"), (slot.ContractId, slot.SlotId, slot.SlotCode, slot.ContractStatus));
+        // Typed without the dash, as on a phone keyboard.
+        Assert.Equal(bySlot.VendorId, Assert.Single((await service.SearchViolationTargetsAsync(f.Actor, "A01", default)).Items).VendorId);
+        Assert.Equal(10, Assert.Single((await service.SearchViolationTargetsAsync(f.Actor, "chu ho a", default)).Items).VendorId);
+        Assert.Equal(10, Assert.Single((await service.SearchViolationTargetsAsync(f.Actor, "0900000010", default)).Items).VendorId);
+
+        var late = await service.SearchViolationTargetsAsync(f.Actor, "chè số 24", default);
+        Assert.Equal(224, Assert.Single(late.Items).VendorId); // found although it is past the first 20
+
+        var otherWard = await service.SearchViolationTargetsAsync(new WardActor(2, 2, "Cán bộ 2"), null, default);
+        Assert.Equal(0, otherWard.Total);
     }
 
     [Fact]

@@ -94,6 +94,17 @@ public sealed class RentalContractRepository(StreetBizDbContext dbContext) : IRe
             item.item_status = DebtStatuses.FeeItemCancelled;
         }
 
+        var about = await dbContext.RentalContracts.AsNoTracking()
+            .Where(c => c.contract_id == contractId)
+            .Select(c => new { c.slot.zone.ward_unit_id, c.vendor.user.full_name })
+            .SingleAsync(cancellationToken);
+        await WorkNotices.AddForWardAsync(
+            dbContext, about.ward_unit_id,
+            new(WorkNotificationTypes.SlotReturned, $"Ô {contract.slot.slot_code} đã được trả",
+                $"{about.full_name} đã trả ô {contract.slot.slot_code}; ô được mở lại cho hộ khác. Kiểm tra tiền cọc cần hoàn (nếu có).",
+                "RentalContract", contractId),
+            DateTime.UtcNow, cancellationToken);
+
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
