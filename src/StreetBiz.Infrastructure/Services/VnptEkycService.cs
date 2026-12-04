@@ -274,7 +274,7 @@ public sealed class VnptEkycService(
             warnings.Add("Phông nền có dấu hiệu bất thường (có thể là ảnh chụp lại).");
         }
 
-        var scoreText = score is null ? "" : $" (điểm của VNPT {score.Value.ToString("0.##", CultureInfo.InvariantCulture)}%)";
+        // liveness_prob is recorded but never quoted: it is high on failures too (see ScorePercent).
         return new KycLivenessResult(
             IsLive: isLive,
             ScorePercent: score,
@@ -282,8 +282,8 @@ public sealed class VnptEkycService(
             Warnings: warnings.Distinct().ToList(),
             IsAiGenerated: true,
             Summary: isLive
-                ? $"[AI - {VnptEkycClient.ProviderName}] Ảnh chân dung được chụp từ người thật{scoreText}. Kết quả này không so với ảnh trên CCCD."
-                : $"[AI - {VnptEkycClient.ProviderName}] Chưa xác nhận người thật{scoreText}: {message ?? "ảnh không đạt"}. Chụp lại thẳng mặt, đủ sáng.",
+                ? $"[AI - {VnptEkycClient.ProviderName}] Ảnh chân dung được chụp từ người thật. Kết quả này không so với ảnh trên CCCD."
+                : $"[AI - {VnptEkycClient.ProviderName}] Chưa xác nhận người thật: {message ?? "ảnh không đạt"}. Chụp lại thẳng mặt, đủ sáng.",
             Provider: VnptEkycClient.ProviderName);
     }
 

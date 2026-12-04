@@ -447,7 +447,7 @@ public sealed class VnptEkycServiceTests
         """;
 
     [Fact]
-    public async Task A_live_selfie_is_reported_with_VNPTs_score_and_never_compared_with_the_card()
+    public async Task A_live_selfie_is_reported_by_VNPTs_verdict_and_never_compared_with_the_card()
     {
         var calls = new List<string>();
         JsonNode? livenessBody = null;
@@ -469,7 +469,7 @@ public sealed class VnptEkycServiceTests
         result.Provider.Should().Be("VNPT eKYC");
         result.NeedsManualVerification.Should().BeFalse();
         result.Warnings.Should().BeEmpty();
-        result.Summary.Should().StartWith("[AI - VNPT eKYC]").And.Contain("không so với ảnh trên CCCD");
+        result.Summary.Should().StartWith("[AI - VNPT eKYC]").And.Contain("không so với ảnh trên CCCD").And.NotContain("%");
     }
 
     [Fact]
@@ -480,14 +480,16 @@ public sealed class VnptEkycServiceTests
             .Replace("Ảnh khuôn mặt hợp lệ", "Ảnh khuôn mặt không hợp lệ")
             .Replace("\"blur_face\":\"no\"", "\"blur_face\":\"yes\"")
             .Replace("\"multiple_face_1\":false", "\"multiple_face_1\":true")
-            .Replace("\"liveness_prob\":0.908", "\"liveness_prob\":0.12");
+            // As VNPT really answered for a photo of a CCCD: a high liveness_prob on a failure.
+            .Replace("\"liveness_prob\":0.908", "\"liveness_prob\":0.987");
         var handler = new StubHandler(req => Path(req) == "/file-service/v1/addFile" ? Uploaded(req) : Answer(notLive));
 
         var result = await BuildService(handler, Vnpt()).CheckLivenessAsync(SelfieUrl, default);
 
         result.IsLive.Should().BeFalse();
         result.IsAiGenerated.Should().BeTrue();
-        result.ScorePercent.Should().Be(12);
+        result.ScorePercent.Should().Be(98.7, "the raw value is kept for the record");
+        result.Summary.Should().NotContain("98").And.NotContain("%", "a high number on a failure would mislead the officer");
         result.NeedsManualVerification.Should().BeTrue();
         result.Warnings.Should().Contain("Ảnh khuôn mặt không hợp lệ");
         result.Warnings.Should().Contain(w => w.Contains("bị mờ"));

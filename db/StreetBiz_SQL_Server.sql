@@ -414,7 +414,7 @@ CREATE TABLE KycVerificationResults (
     check_type           NVARCHAR(30)   NOT NULL,   -- 'ID_CARD_OCR' | 'LIVENESS' | 'FACE_MATCH' (legacy rows only)
     provider             NVARCHAR(30)   NOT NULL,   -- who answered: 'VNPT eKYC' | 'Gemini Vision'
     is_match             BIT            NULL,       -- LIVENESS: a live person; FACE_MATCH (legacy): faces match
-    similarity_percent   DECIMAL(5,2)   NULL,       -- LIVENESS: VNPT's liveness score; FACE_MATCH (legacy): similarity
+    similarity_percent   DECIMAL(5,2)   NULL,       -- LIVENESS: VNPT's raw liveness_prob x100, for the record only (high on failures too; never shown as a score); FACE_MATCH (legacy): similarity
     confidence_percent   INT            NULL,       -- ID_CARD_OCR only
     extracted_id_number  NVARCHAR(12)   NULL,
     warnings             NVARCHAR(1000) NULL,

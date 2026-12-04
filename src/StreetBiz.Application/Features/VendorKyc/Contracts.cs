@@ -34,7 +34,11 @@ public sealed record KycIdCardExtraction(
 /// </summary>
 public sealed record KycLivenessResult(
     bool IsLive,
-    /// <summary>VNPT's liveness score as a percentage; null when VNPT gave none.</summary>
+    /// <summary>
+    /// VNPT's raw <c>liveness_prob</c> × 100, kept for the record; null when VNPT gave none. It is
+    /// NOT the chance that the person is live: VNPT does not document it, and in live tests a photo
+    /// of a CCCD scored 98.7 on a "failure" verdict. Never show it as a score; show the verdict.
+    /// </summary>
     double? ScorePercent,
     bool NeedsManualVerification,
     IReadOnlyList<string> Warnings,

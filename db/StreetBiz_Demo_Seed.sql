@@ -1261,7 +1261,7 @@ IF NOT EXISTS (SELECT 1 FROM KycVerificationResults)
             DATEADD(DAY, -3, SYSUTCDATETIME())),
         (8, 4, 'ID_CARD_OCR', N'VNPT eKYC', NULL, NULL, 78, '048090000004', N'Ảnh mặt sau hơi mờ.',
             DATEADD(DAY, -5, SYSUTCDATETIME())),
-        (8, 4, 'LIVENESS',    N'VNPT eKYC', 0, 22.00, NULL, NULL, N'Ảnh khuôn mặt không hợp lệ — nghi chụp lại từ ảnh hoặc màn hình.',
+        (8, 4, 'LIVENESS',    N'VNPT eKYC', 0, 98.70, NULL, NULL, N'Ảnh khuôn mặt không hợp lệ — nghi chụp lại từ ảnh hoặc màn hình.',
             DATEADD(DAY, -5, SYSUTCDATETIME()));
 GO
 
