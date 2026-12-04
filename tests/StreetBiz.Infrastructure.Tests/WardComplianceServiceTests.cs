@@ -1972,6 +1972,37 @@ public sealed class WardComplianceServiceTests
     }
 
     [Fact]
+    public async Task A_typed_permit_number_is_not_lost_to_another_wards_contract_with_that_number()
+    {
+        // Production: permit 39 (BD-04, this ward) answered "not found" because contract 39 of a
+        // permit in another ward matched the same number first.
+        using var f = await Fixture.Create();
+        await SeedPermitsInTwoWards(f);
+        using (var seed = f.NewDb())
+        {
+            var today = BusinessCalendar.Today(TimeProvider.System);
+            seed.SidewalkSlots.Add(new SidewalkSlot { slot_id = 201, zone_id = 2, slot_code = "B-02", source = "WARD_DEFINED", slot_status = "ACTIVE", latitude = 10, longitude = 106 });
+            seed.RentalApplications.Add(new RentalApplication { application_id = 21, registration_id = 1, slot_id = 201, application_method = "MANUAL_SELECTED", application_status = "APPROVED", requested_term_days = 30 });
+            seed.RentalContracts.Add(new RentalContract { contract_id = 960, application_id = 21, slot_id = 201, vendor_id = 10, start_date = today, end_date = today.AddDays(30), contract_status = "ACTIVE", created_at = DateTime.UtcNow });
+            await seed.SaveChangesAsync();
+            // The other ward's row is stored first, so a plain "first match" picks it.
+            var own = await seed.Database.SqlQueryRaw<string>("SELECT qr_payload AS Value FROM vw_PermitValidity WHERE permit_id = 960").SingleAsync();
+            await seed.Database.ExecuteSqlRawAsync("DELETE FROM vw_PermitValidity WHERE permit_id = 960");
+            await seed.Database.ExecuteSqlRawAsync(
+                "INSERT INTO vw_PermitValidity VALUES (962, 960, 'other-960', 201, 10, {0}, {1}, 'ACTIVE', 'ACTIVE', 'VALID'), " +
+                "(960, 910, {2}, 100, 10, {0}, {1}, 'ACTIVE', 'ACTIVE', 'VALID')",
+                today.ToString("yyyy-MM-dd"), today.AddDays(30).ToString("yyyy-MM-dd"), own);
+        }
+
+        var result = await f.NewService().InspectPermitAsync(f.Actor, new InspectWardPermitRequest("960", null, null, null), default);
+
+        Assert.True(result.Found);
+        Assert.True(result.IsOwnWard);
+        Assert.Equal(960, result.PermitId);
+        Assert.Equal(910, result.ContractId);
+    }
+
+    [Fact]
     public async Task Another_wards_permit_cannot_be_looked_up_by_its_sequential_number()
     {
         // Permit and contract numbers are sequential; answering them for every ward would let an

@@ -1652,7 +1652,27 @@ public sealed class WardComplianceService(
         var foundByNumber = false;
         if (validity is null && long.TryParse(raw, out var parsedId))
         {
-            validity = await viewQuery.FirstOrDefaultAsync(x => x.permit_id == parsedId || x.contract_id == parsedId, ct);
+            // One number can be a permit number here and a contract number there (permit 39 of
+            // BD-04 and the permit of contract 39 in another ward). Taking whichever row came first
+            // answered "not found" for a real permit of this ward. Prefer this ward's rows, and a
+            // permit number over a contract number, since that is what the board prints.
+            var matches = await viewQuery
+                .Where(x => x.permit_id == parsedId || x.contract_id == parsedId)
+                .ToListAsync(ct);
+            if (matches.Count > 0)
+            {
+                var contractIds = matches.Select(x => x.contract_id).Distinct().ToList();
+                var ownContracts = (await db.RentalContracts.AsNoTracking()
+                        .Where(c => contractIds.Contains(c.contract_id) && c.slot.zone.ward_unit_id == actor.WardId)
+                        .Select(c => c.contract_id)
+                        .ToListAsync(ct))
+                    .ToHashSet();
+                validity = matches
+                    .OrderByDescending(x => ownContracts.Contains(x.contract_id))
+                    .ThenByDescending(x => x.permit_id == parsedId)
+                    .First();
+            }
+
             foundByNumber = validity is not null;
         }
 
