@@ -119,7 +119,13 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
             // An image question must not be short-circuited by a text-only intent or page context.
             if (images.Count == 0)
             {
-                if (ChatbotIntent.FoodQuery(actor.Role, request.Content) is { } dish)
+                if (ChatbotIntent.ActionRequest(actor.Role, request.Content) is { } act)
+                {
+                    await Delta(act.Notice + "\n\n", ct);
+                    if (act.Tool is { } related) await Execute(related, "{}");
+                    else return await Finish();
+                }
+                else if (ChatbotIntent.FoodQuery(actor.Role, request.Content) is { } dish)
                     await Execute("public.food", ChatbotJson.Serialize(new { query = dish }));
                 else if (ChatbotIntent.SlotPermit(actor.Role, request.Content) is { } slotCode)
                     await Execute("ward.slot_permit", ChatbotJson.Serialize(new { slotCode }));
@@ -147,6 +153,8 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
             }
             else if (evidence.Any(e => e.Source.Kind == "LIVE_DATA"))
                 await Delta(FactualAnswer(evidence, request.ResponseStyle), ct);
+            else if (images.Count == 0 && request.ResponseStyle != "detailed" && knowledge.Confident(actor.Role, request.Content) is { } sure)
+                await Delta(GuideAnswer(sure.Guide, sure.Next, request.ResponseStyle), ct);
             else if (models.Length == 0)
             {
                 if (images.Count > 0) throw new ChatbotException(503, "image_unavailable", "Chưa có dịch vụ xử lý ảnh. Hãy mô tả vấn đề bằng văn bản.");
@@ -300,7 +308,9 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
                 CompletedAt = Now, Version = message.Version + 1, Checklist = ChatbotPresentation.Checklist(evidence),
                 Sources = evidence.Select(e => e.Source).DistinctBy(s => s.Id).ToArray(),
                 Cards = evidence.SelectMany(e => e.Cards).Take(30).ToArray(),
-                Actions = evidence.SelectMany(e => e.Actions).Concat(ChatbotNavigation.ForRole(actor.Role)).DistinctBy(a => a.Id).Take(30).ToArray() };
+                Actions = evidence.SelectMany(e => e.Actions).Concat(ChatbotNavigation.ForRole(actor.Role)).DistinctBy(a => a.Id).Take(30).ToArray(),
+                Suggestions = ChatbotSuggestions.For(actor.Role, request.Content, evidence,
+                    evidence.Any(e => e.Tool == "help.search") ? knowledge.Search(actor.Role, request.Content, 1)[0].Id : null) };
             await store.SaveAsync(actor, message, providerName, modelId, usage, ct);
             var saved = await store.MessageAsync(actor, conversationId, message.Id, ct);
             await Emit(saved.Status == "COMPLETED" ? "completed" : "cancelled", saved, ct);
@@ -427,13 +437,35 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
         if (!inScope) ChatbotTelemetry.OutOfScope.Add(1, new KeyValuePair<string, object?>("role", "GUEST"));
         return new(Guid.NewGuid().ToString("N"), "guest", Guid.NewGuid().ToString(), "ASSISTANT", "COMPLETED",
             inScope ? BasicAnswer(ChatbotActor.Guest, question, [evidence], request.ResponseStyle) : ChatbotScope.Refusal("GUEST"),
-            true, inScope ? [evidence.Source] : [], [], ChatbotNavigation.ForRole("GUEST"), Now, Now, 0, 1, ResponseStyle: request.ResponseStyle);
+            true, inScope ? [evidence.Source] : [], [], ChatbotNavigation.ForRole("GUEST"), Now, Now, 0, 1, ResponseStyle: request.ResponseStyle,
+            Suggestions: ChatbotSuggestions.For("GUEST", question, [], inScope ? knowledge.Search("GUEST", question, 1)[0].Id : null));
     }
 
-    private string BasicAnswer(ChatbotActor actor, string question, IReadOnlyList<ChatbotEvidence> evidence, string? style = null) =>
-        evidence.Any(e => e.Source.Kind == "LIVE_DATA") ? FactualAnswer(evidence) :
-        "Hướng dẫn StreetBiz:\n\n" + string.Join("\n\n", knowledge.Search(actor.Role, question, style == "detailed" ? 3 : 1).Select((g, i) => $"{(style == "steps" ? $"{i + 1}. " : "")}**{g.Title}**\n{g.Text}"))
-        + (actor.UserId == 0 ? "\n\nĐăng nhập để tra cứu dữ liệu riêng theo vai trò của bạn." : "\n\nHiện đang dùng hướng dẫn cơ bản; chưa xác minh trạng thái riêng của bạn trong câu trả lời này.");
+    /// <summary>
+    /// The no-model answer (guests, or no AI provider): the best-matching reviewed guide, with the
+    /// runner-up named so a near miss still points somewhere useful.
+    /// </summary>
+    private string BasicAnswer(ChatbotActor actor, string question, IReadOnlyList<ChatbotEvidence> evidence, string? style = null)
+    {
+        if (evidence.Any(e => e.Source.Kind == "LIVE_DATA")) return FactualAnswer(evidence);
+        var guides = knowledge.Search(actor.Role, question, 3);
+        var shown = guides.Take(style == "detailed" ? 3 : 1).ToArray();
+        var body = string.Join("\n\n", shown.Select((g, i) => $"{(style == "steps" ? $"{i + 1}. " : "")}**{g.Title}**\n{g.Text}"));
+        var more = guides.Skip(shown.Length).Select(g => g.Title).ToArray();
+        return "Hướng dẫn StreetBiz:\n\n" + body
+            + (more.Length > 0 ? $"\n\nCó thể bạn cũng quan tâm: {string.Join("; ", more)}." : "")
+            + (actor.UserId == 0 ? "\n\nĐăng nhập để mình tra cứu hồ sơ, đơn hàng hay khoản phí của chính bạn." : "\n\nĐây là hướng dẫn chung; mình chưa tra cứu dữ liệu riêng của bạn trong câu trả lời này.");
+    }
+
+    /// <summary>A reviewed guide as the whole answer: its own words, optionally one sentence per step.</summary>
+    private static string GuideAnswer(ChatbotGuide guide, ChatbotGuide? next, string? style)
+    {
+        var text = style == "steps"
+            ? string.Join("\n", guide.Text.Split(". ", StringSplitOptions.RemoveEmptyEntries)
+                .Select((sentence, i) => $"{i + 1}. {sentence.TrimEnd('.')}."))
+            : guide.Text;
+        return $"**{guide.Title}**\n\n{text}" + (next is null ? "" : $"\n\nCó thể bạn cũng quan tâm: **{next.Title}**.");
+    }
 
     private static string FactualAnswer(IReadOnlyList<ChatbotEvidence> evidence, string? style = null)
     {
@@ -450,6 +482,9 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
                 : $"Tìm thấy **{stalls} quầy** niêm yết thông tin phù hợp" + (open > 0 ? $", trong đó {open} quầy đang trong giờ mở cửa." : ".")
                     + " Chạm vào thẻ để xem nhanh ảnh, giá và vị trí.\n\nThông tin niêm yết tại lúc tra cứu; chưa xác nhận quầy còn món hôm nay.";
         }
+        if (cards.Length == 0 && live.Any(e => e.Tool == "account.next_steps"))
+            return "Hiện **chưa có việc gấp**: không có khoản quá hạn, hợp đồng sắp hết hạn trong 30 ngày hay hồ sơ cần bổ sung, và hàng đợi không có mục tồn."
+                + "\n\nDữ liệu phản ánh thời điểm tra cứu.";
         if (cards.Length == 0)
             return live.Any(e => e.Tool == "ward.slot_permit")
                 ? "Không tìm thấy ô này trong phường được phân công cho bạn. Hãy kiểm tra lại mã ô hoặc mở Tuần tra để quét QR tại chỗ.\n\nDữ liệu phản ánh thời điểm tra cứu."

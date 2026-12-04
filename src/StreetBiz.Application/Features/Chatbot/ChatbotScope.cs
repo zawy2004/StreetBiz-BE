@@ -75,19 +75,20 @@ public static class ChatbotScope
         "khoan nao", "khoan no", "tien no", "sap het han", "tinh hinh", "kiem duyet", "bi bao cao", "danh muc",
         // money
         "phi", "tien", "thanh toan", "hoa don", "cong no", "qua han", "dat coc", "tien coc", "hoan tien",
-        "hoan coc", "momo", "zalopay", "bien lai", "giam gia", "khuyen mai", "bang gia", "gia thue", "gia",
-        "vnd", "thu phi", "doanh thu", "tai chinh", "giao dich", "lich su giao dich",
+        "hoan coc", "momo", "zalopay", "bien lai", "giam gia", "khuyen mai", "bang gia", "gia thue",
+        // "gia" alone is also "gia đình"; only its price senses count.
+        "gia bao nhieu", "gia ca", "gia tien", "bao nhieu tien", "gia re", "gia mon", "vnd", "thu phi", "doanh thu", "tai chinh", "giao dich", "lich su giao dich",
         // food and ordering on the site
         "mon an", "mon nao", "mon gi", "mon nay", "mon ngon", "mon chay", "mon nuoc", "mon moi", "tim mon",
         "do an", "do uong", "thuc don", "menu", "don hang", "dat hang", "dat mon", "goi mon", "gio hang",
-        "giao hang", "lay hang", "nhan hang", "danh gia", "mo cua", "dang mo", "gan day", "gan toi", "gan nha",
+        "giao hang", "lay hang", "nhan hang", "don nao", "don moi", "don ban", "don cho", "doanh so", "ban duoc", "nhan mon", "ma nhan", "danh gia", "mo cua", "dang mo", "gan day", "gan toi", "gan nha",
         "uong", "muon an", "an gi", "doi bung", "an sang", "an trua", "an toi", "an vat", "di an",
         // rules a vendor or officer has to follow
         "luat", "nghi dinh", "quy dinh", "dieu kien", "thu tuc", "an toan thuc pham", "attp", "giay chung nhan",
         "phap ly", "muc phat",
         // asking the assistant for help or about itself
         "huong dan", "lam sao", "lam the nao", "cach nao", "giup toi", "giup do", "ho tro", "tro giup",
-        "tu van", "xin chao", "chao", "hello", "hi", "hey", "cam on", "thanks", "tam biet", "ban la ai",
+        "tu van", "lam gi tiep", "nen lam gi", "can lam gi", "viec can lam", "buoc tiep theo", "viec tiep theo", "can chu y", "xin chao", "chao", "hello", "hi", "hey", "cam on", "thanks", "tam biet", "ban la ai",
         "ban lam duoc gi", "ban giup duoc gi", "co the lam gi", "o dau", "bat dau",
     ];
 
