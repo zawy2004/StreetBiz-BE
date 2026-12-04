@@ -793,4 +793,109 @@ public sealed class TaxHandlerTests
 
         result.Should().Be(new TaxSweepResult(2, 1, 0, 0));
     }
+
+    // ------------------------------------------------------------------- end-of-day reminder
+
+    private static Mock<ITaxRepository> ReminderRepository(DateOnly day, params (long Vendor, long User)[] vendors)
+    {
+        var repository = new Mock<ITaxRepository>();
+        repository.Setup(x => x.ListTradingVendorsWithoutEntryAsync(day, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<(long VendorId, long UserId)>)vendors.Select(v => (v.Vendor, v.User)).ToList());
+        repository.Setup(x => x.NotifyOnceAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<long>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        return repository;
+    }
+
+    private static DateTimeOffset Vn(int year, int month, int day, int hour, int minute = 0) =>
+        new(year, month, day, hour, minute, 0, TimeSpan.FromHours(7));
+
+    [Fact]
+    public async Task Before_the_evening_hour_nobody_is_reminded_and_nothing_is_read()
+    {
+        var repository = new Mock<ITaxRepository>(MockBehavior.Strict);
+
+        var sent = await new RemindUnrecordedSalesCommandHandler(repository.Object, Clock(Vn(2026, 12, 4, 19, 59)))
+            .Handle(new RemindUnrecordedSalesCommand(20), CancellationToken.None);
+
+        sent.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task In_the_evening_each_household_without_an_entry_today_is_reminded_once_for_that_day()
+    {
+        var day = new DateOnly(2026, 12, 4);
+        var repository = ReminderRepository(day, (1, 101), (2, 102));
+        // 102 was already reminded earlier this evening: the key is taken, nothing new is sent.
+        repository.Setup(x => x.NotifyOnceAsync(102, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<long>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var sent = await new RemindUnrecordedSalesCommandHandler(repository.Object, Clock(Vn(2026, 12, 4, 20, 15)))
+            .Handle(new RemindUnrecordedSalesCommand(20), CancellationToken.None);
+
+        sent.Should().Be(1);
+        repository.Verify(x => x.NotifyOnceAsync(101, "TAX", RemindUnrecordedSalesCommandHandler.Title,
+            It.Is<string>(b => b.Contains("Sổ doanh thu")), "TAX_REVENUE_DAY", 20261204,
+            new DateTime(2026, 12, 4, 13, 15, 0, DateTimeKind.Utc), It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(x => x.NotifyOnceAsync(102, "TAX", It.IsAny<string>(), It.IsAny<string>(), "TAX_REVENUE_DAY", 20261204,
+            It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task The_day_is_the_Vietnamese_calendar_day_not_the_UTC_one()
+    {
+        // 23:50 on 4 December in Đà Nẵng is still 4 December, though UTC says 16:50 the same day;
+        // 00:10 on 5 December is a new day that has not reached the evening yet.
+        var lateEvening = ReminderRepository(new DateOnly(2026, 12, 4), (1, 101));
+        (await new RemindUnrecordedSalesCommandHandler(lateEvening.Object, Clock(Vn(2026, 12, 4, 23, 50)))
+            .Handle(new RemindUnrecordedSalesCommand(20), CancellationToken.None)).Should().Be(1);
+
+        var pastMidnight = new Mock<ITaxRepository>(MockBehavior.Strict);
+        (await new RemindUnrecordedSalesCommandHandler(pastMidnight.Object, Clock(Vn(2026, 12, 5, 0, 10)))
+            .Handle(new RemindUnrecordedSalesCommand(20), CancellationToken.None)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task When_every_household_has_recorded_today_nobody_is_reminded()
+    {
+        var repository = ReminderRepository(new DateOnly(2026, 12, 4));
+
+        var sent = await new RemindUnrecordedSalesCommandHandler(repository.Object, Clock(Vn(2026, 12, 4, 21)))
+            .Handle(new RemindUnrecordedSalesCommand(20), CancellationToken.None);
+
+        sent.Should().Be(0);
+        repository.Verify(x => x.NotifyOnceAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<long>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(2026, 1, 9, 20260109)]
+    [InlineData(2026, 12, 31, 20261231)]
+    public void The_reminder_key_spells_the_day(int year, int month, int day, long key)
+    {
+        RemindUnrecordedSalesCommandHandler.DayKey(new DateOnly(year, month, day)).Should().Be(key);
+    }
+
+    [Fact]
+    public async Task The_overview_carries_the_last_day_the_household_recorded_a_direct_sale()
+    {
+        var repository = Repository(Day("2026-10-15", recorded: 1_200_000m));
+        repository.Setup(x => x.GetLastEntryDateAsync(VendorId, new DateOnly(2026, 10, 18), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DateOnly(2026, 10, 15));
+
+        var overview = await new GetTaxOverviewQueryHandler(VendorContext(), repository.Object, Clock())
+            .Handle(new GetTaxOverviewQuery(null), CancellationToken.None);
+
+        overview.LastRecordedDate.Should().Be(new DateOnly(2026, 10, 15));
+    }
+
+    [Fact]
+    public async Task A_household_that_never_recorded_a_sale_has_no_last_recorded_day()
+    {
+        var overview = await new GetTaxOverviewQueryHandler(VendorContext(), Repository().Object, Clock())
+            .Handle(new GetTaxOverviewQuery(null), CancellationToken.None);
+
+        overview.LastRecordedDate.Should().BeNull();
+    }
 }

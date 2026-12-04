@@ -114,7 +114,10 @@ public sealed record TaxOverviewDto(
     TaxDeadlineDto? NextDeadline,
     TaxProfileDto Profile,
     IReadOnlyList<TaxMonthRevenueDto> Months,
-    string Disclaimer);
+    string Disclaimer,
+    // The latest day (any year, up to today) the household recorded a direct sale; null if never.
+    // The tax home reminds the household when it is not today.
+    DateOnly? LastRecordedDate = null);
 
 public sealed record RevenueEntryDto(
     long EntryId,

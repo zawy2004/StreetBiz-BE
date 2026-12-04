@@ -61,6 +61,12 @@ public interface ITaxRepository
         DateTime now,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The latest day, up to <c>through</c>, on which the household recorded a sale that is not
+    /// voided (any year). Null when it never recorded one.
+    /// </summary>
+    Task<DateOnly?> GetLastEntryDateAsync(long vendorId, DateOnly through, CancellationToken cancellationToken);
+
     /// <summary>Voids an entry of this household; false when it is not theirs or already void.</summary>
     Task<RevenueEntryRow?> VoidEntryAsync(
         long vendorId, long actorUserId, long entryId, string? reason, DateTime now, CancellationToken cancellationToken);
@@ -142,6 +148,13 @@ public interface ITaxRepository
 
     /// <summary>Households with an approved registration, with the user to notify.</summary>
     Task<IReadOnlyList<(long VendorId, long UserId)>> ListTaxableVendorsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Households that may trade on <c>day</c> (an ACTIVE rental contract covering it, an active
+    /// account) and have recorded no sale for that day, with the user to notify.
+    /// </summary>
+    Task<IReadOnlyList<(long VendorId, long UserId)>> ListTradingVendorsWithoutEntryAsync(
+        DateOnly day, CancellationToken cancellationToken);
 
     /// <summary>
     /// Sends a notification unless the user already has one with the same type and related record,
