@@ -76,8 +76,8 @@ public sealed class WardCollectionRepository(StreetBizDbContext db) : IWardColle
                 zone.zone_id,
                 zone.zone_name,
                 zone.SidewalkSlots.Count(),
-                // Rented = a slot under a contract in force today. Nothing moves a contract to
-                // EXPIRED when its end date passes, so the dates are checked here, as ordering does.
+                // Rented = a slot under a contract in force today. The hourly sweep
+                // closes ended contracts, so the dates are checked here too, as ordering does.
                 zone.SidewalkSlots.Count(slot => slot.RentalContracts.Any(
                     contract => contract.contract_status == ContractStatuses.Active
                         && contract.start_date <= today && contract.end_date >= today))))

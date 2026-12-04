@@ -61,7 +61,7 @@ public sealed class RentalApplicationRepository(StreetBizDbContext dbContext) : 
 
     public async Task SetStatusAsync(long applicationId, string status, CancellationToken cancellationToken)
     {
-        var entity = await dbContext.RentalApplications
+        var entity = await dbContext.RentalApplications.Include(a => a.slot)
             .FirstOrDefaultAsync(a => a.application_id == applicationId, cancellationToken);
         if (entity is null)
         {
@@ -69,6 +69,13 @@ public sealed class RentalApplicationRepository(StreetBizDbContext dbContext) : 
         }
 
         entity.application_status = status;
+        // A slot has one open application at most. Applying never stores this flag (it is worked out when
+        // read), but seeded rows carry it, and it must not outlive the application.
+        if (!ApplicationStatuses.Open.Contains(status) && entity.slot.slot_status == SlotStatuses.PendingApplication)
+        {
+            entity.slot.slot_status = SlotStatuses.Available;
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
