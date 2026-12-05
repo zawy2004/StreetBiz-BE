@@ -188,6 +188,7 @@ public sealed class GetTaxOverviewQueryHandler(
         var hasTaxCode = !string.IsNullOrWhiteSpace(standing.Profile?.TaxCode);
         var eInvoice = standing.Profile?.EInvoiceRegistered ?? false;
         var periods = TaxPeriodViews.Build(policy, standing.TaxYear, today, standing.Days, filings);
+        var lastRecorded = await repository.GetLastEntryDateAsync(vendorId, today, cancellationToken);
 
         return new TaxOverviewDto(
             standing.TaxYear,
@@ -211,7 +212,8 @@ public sealed class GetTaxOverviewQueryHandler(
             TaxPeriodViews.NextDeadline(periods, today),
             TaxStandings.ProfileDto(standing.Profile, policy),
             TaxStandings.Months(standing.Days),
-            TaxMessages.Disclaimer);
+            TaxMessages.Disclaimer,
+            lastRecorded);
     }
 
     private static TaxObligationDto Obligation(TaxObligation obligation) =>

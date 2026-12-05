@@ -46,6 +46,22 @@ public sealed class AddressChangeRequestRepository(StreetBizDbContext dbContext,
             throw;
         }
 
+        // The ward's queue lists only the changes that give up or ask for a slot.
+        if (data.ReleasedContractId is not null || data.RequestedNewSlotId is not null)
+        {
+            var registration = await dbContext.BusinessRegistrations.AsNoTracking()
+                .Where(r => r.registration_id == registrationId)
+                .Select(r => new { r.ward_unit_id, r.display_name })
+                .SingleAsync(cancellationToken);
+            await WorkNotices.AddForWardAsync(
+                dbContext, registration.ward_unit_id,
+                new(WorkNotificationTypes.WardReview, "Có yêu cầu đổi địa chỉ cần duyệt",
+                    $"\"{registration.display_name}\" xin đổi địa chỉ kinh doanh và thay đổi ô đang thuê.",
+                    "conflicts", entity.address_change_id),
+                Now, cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
         return entity.address_change_id;
     }
 

@@ -88,7 +88,7 @@ public sealed record ChatbotMessage(string Id, string ConversationId, string Cli
     IReadOnlyList<ChatbotCard> Cards, IReadOnlyList<ChatbotAction> Actions, DateTimeOffset CreatedAt,
     DateTimeOffset? CompletedAt, long Ordinal, long Version, ChatbotError? Error = null,
     bool HasAttachments = false, IReadOnlyList<ChatbotChecklistItem>? Checklist = null, string? ResponseStyle = null,
-    string? Channel = null);
+    string? Channel = null, IReadOnlyList<string>? Suggestions = null);
 public sealed record ChatbotConversation(string Id, string Title, DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt, string? ActiveMessageId);
 public sealed record ChatbotPage<T>(IReadOnlyList<T> Items, string? NextCursor);

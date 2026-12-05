@@ -209,6 +209,15 @@ public sealed class WardComplianceServiceTests
         Assert.True(detail.ExplanationRequired);
         Assert.Equal(method, detail.ExplanationMethod);
         Assert.Equal(expectedDeadline, detail.ExplanationDeadlineAt);
+
+        // The ward's only officer keeps the pending decision in their own list; the household is told its right.
+        using var read = f.NewDb();
+        var notices = await read.Notifications.Where(n => n.notification_type == "VIOLATION_RECORDED").ToListAsync();
+        Assert.All(notices, n => Assert.Equal(("Violation", detail.ViolationId), (n.related_entity_type, n.related_entity_id!.Value)));
+        Assert.Equal(2, notices.Count);
+        Assert.Contains(notices, n => n.user_id == f.Actor.UserId && n.title == "Có biên bản vi phạm chờ ra quyết định");
+        Assert.Contains(notices, n => n.user_id != f.Actor.UserId
+            && n.body.Contains(method == "DIRECT" ? "hết ngày 14/10/2026" : "hết ngày 19/10/2026"));
     }
 
     [Fact]
@@ -1206,6 +1215,95 @@ public sealed class WardComplianceServiceTests
     }
 
     [Fact]
+    public async Task Violation_targets_are_found_by_slot_code_name_or_phone_and_stay_in_the_ward()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            seed.RentalContracts.Add(new RentalContract
+            {
+                contract_id = 905, application_id = 1, slot_id = 100, vendor_id = 10,
+                start_date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-5),
+                end_date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30),
+                contract_status = "SUSPENDED", created_at = DateTime.UtcNow
+            });
+            // More households than one page: the old picker only ever showed the first 20.
+            for (var i = 0; i < 25; i++)
+            {
+                seed.UserAccounts.Add(new UserAccount { user_id = 200 + i, phone_number = $"09111{i:00000}", password_hash = "x", full_name = $"Bà Năm {i}", role_code = "VENDOR", account_status = "ACTIVE" });
+                seed.Vendors.Add(new Vendor { vendor_id = 200 + i, user_id = 200 + i });
+                seed.BusinessRegistrations.Add(new BusinessRegistration { registration_id = 200 + i, vendor_id = 200 + i, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = $"Quán chè số {i}", registration_status = "APPROVED" });
+            }
+            await seed.SaveChangesAsync();
+        }
+
+        var service = f.NewService();
+        var all = await service.SearchViolationTargetsAsync(f.Actor, null, default);
+        Assert.Equal(26, all.Total); // Hộ B is only SUBMITTED
+        Assert.Equal(20, all.Items.Count);
+        Assert.Equal(10, all.Items[0].VendorId); // the one holding a slot comes first
+
+        var hits = (await service.SearchViolationTargetsAsync(f.Actor, " a-01 ", default)).Items;
+        var bySlot = Assert.Single(hits);
+        var slot = Assert.Single(bySlot.Slots);
+        Assert.Equal((905L, 100L, "A-01", "SUSPENDED"), (slot.ContractId, slot.SlotId, slot.SlotCode, slot.ContractStatus));
+        // Typed without the dash, as on a phone keyboard.
+        Assert.Equal(bySlot.VendorId, Assert.Single((await service.SearchViolationTargetsAsync(f.Actor, "A01", default)).Items).VendorId);
+        Assert.Equal(10, Assert.Single((await service.SearchViolationTargetsAsync(f.Actor, "chu ho a", default)).Items).VendorId);
+        Assert.Equal(10, Assert.Single((await service.SearchViolationTargetsAsync(f.Actor, "0900000010", default)).Items).VendorId);
+
+        var late = await service.SearchViolationTargetsAsync(f.Actor, "chè số 24", default);
+        Assert.Equal(224, Assert.Single(late.Items).VendorId); // found although it is past the first 20
+
+        var otherWard = await service.SearchViolationTargetsAsync(new WardActor(2, 2, "Cán bộ 2"), null, default);
+        Assert.Equal(0, otherWard.Total);
+    }
+
+    [Fact]
+    public async Task A_suspended_permit_can_be_reinstated_and_a_revoked_one_takes_no_further_action()
+    {
+        using var f = await Fixture.Create();
+        using (var seed = f.NewDb())
+        {
+            seed.RentalContracts.Add(new RentalContract
+            {
+                contract_id = 903, application_id = 1, slot_id = 100, vendor_id = 10,
+                start_date = DateOnly.FromDateTime(DateTime.UtcNow),
+                end_date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30),
+                contract_status = "ACTIVE", created_at = DateTime.UtcNow
+            });
+            seed.SidewalkSlots.First(s => s.slot_id == 100).slot_status = "ACTIVE";
+            seed.DigitalPermits.Add(new DigitalPermit
+            {
+                permit_id = 952, contract_id = 903, qr_payload = "reinstate-payload",
+                permit_status = "ACTIVE", issued_at = DateTime.UtcNow
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        Task Act(string action) => f.NewService().ExecutePermitActionAsync(f.Actor, 952, new WardPermitActionRequest(action, "Đã khắc phục"), default);
+
+        await Assert.ThrowsAsync<ConflictException>(() => Act("REINSTATE")); // nothing to lift
+        await Act("SUSPEND");
+        await Assert.ThrowsAsync<ConflictException>(() => Act("SUSPEND"));
+        await Act("REINSTATE");
+
+        using (var read = f.NewDb())
+        {
+            var permit = await read.DigitalPermits.Include(p => p.contract).ThenInclude(x => x.slot).SingleAsync(p => p.permit_id == 952);
+            Assert.Equal(("ACTIVE", "ACTIVE", "ACTIVE"), (permit.permit_status, permit.contract.contract_status, permit.contract.slot.slot_status));
+            Assert.Null(permit.suspended_at);
+            Assert.Equal(1, await read.Notifications.CountAsync(n => n.notification_type == "PERMIT_REINSTATED"));
+        }
+
+        await Act("REVOKE");
+        foreach (var action in new[] { "SUSPEND", "REINSTATE", "REVOKE" })
+        {
+            await Assert.ThrowsAsync<ConflictException>(() => Act(action));
+        }
+    }
+
+    [Fact]
     public async Task Suspending_a_permit_notifies_the_vendors_account_not_the_user_with_the_vendor_id()
     {
         // Regression: the notice was addressed to user_id = vendor_id. The fixture's vendors
@@ -1864,6 +1962,37 @@ public sealed class WardComplianceServiceTests
     {
         using var f = await Fixture.Create();
         await SeedPermitsInTwoWards(f);
+
+        var result = await f.NewService().InspectPermitAsync(f.Actor, new InspectWardPermitRequest("960", null, null, null), default);
+
+        Assert.True(result.Found);
+        Assert.True(result.IsOwnWard);
+        Assert.Equal(960, result.PermitId);
+        Assert.Equal(910, result.ContractId);
+    }
+
+    [Fact]
+    public async Task A_typed_permit_number_is_not_lost_to_another_wards_contract_with_that_number()
+    {
+        // Production: permit 39 (BD-04, this ward) answered "not found" because contract 39 of a
+        // permit in another ward matched the same number first.
+        using var f = await Fixture.Create();
+        await SeedPermitsInTwoWards(f);
+        using (var seed = f.NewDb())
+        {
+            var today = BusinessCalendar.Today(TimeProvider.System);
+            seed.SidewalkSlots.Add(new SidewalkSlot { slot_id = 201, zone_id = 2, slot_code = "B-02", source = "WARD_DEFINED", slot_status = "ACTIVE", latitude = 10, longitude = 106 });
+            seed.RentalApplications.Add(new RentalApplication { application_id = 21, registration_id = 1, slot_id = 201, application_method = "MANUAL_SELECTED", application_status = "APPROVED", requested_term_days = 30 });
+            seed.RentalContracts.Add(new RentalContract { contract_id = 960, application_id = 21, slot_id = 201, vendor_id = 10, start_date = today, end_date = today.AddDays(30), contract_status = "ACTIVE", created_at = DateTime.UtcNow });
+            await seed.SaveChangesAsync();
+            // The other ward's row is stored first, so a plain "first match" picks it.
+            var own = await seed.Database.SqlQueryRaw<string>("SELECT qr_payload AS Value FROM vw_PermitValidity WHERE permit_id = 960").SingleAsync();
+            await seed.Database.ExecuteSqlRawAsync("DELETE FROM vw_PermitValidity WHERE permit_id = 960");
+            await seed.Database.ExecuteSqlRawAsync(
+                "INSERT INTO vw_PermitValidity VALUES (962, 960, 'other-960', 201, 10, {0}, {1}, 'ACTIVE', 'ACTIVE', 'VALID'), " +
+                "(960, 910, {2}, 100, 10, {0}, {1}, 'ACTIVE', 'ACTIVE', 'VALID')",
+                today.ToString("yyyy-MM-dd"), today.AddDays(30).ToString("yyyy-MM-dd"), own);
+        }
 
         var result = await f.NewService().InspectPermitAsync(f.Actor, new InspectWardPermitRequest("960", null, null, null), default);
 

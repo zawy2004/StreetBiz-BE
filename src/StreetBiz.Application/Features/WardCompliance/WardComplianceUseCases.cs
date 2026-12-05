@@ -8,6 +8,25 @@ using StreetBiz.Application.Features.WardSlots;
 namespace StreetBiz.Application.Features.WardCompliance;
 
 #region Enrollment / Registration Use Cases
+public sealed record SearchWardViolationTargetsQuery(string? Query) : IRequest<WardViolationTargetsDto>;
+
+public sealed class SearchWardViolationTargetsQueryValidator : AbstractValidator<SearchWardViolationTargetsQuery>
+{
+    public SearchWardViolationTargetsQueryValidator() =>
+        RuleFor(x => x.Query).MaximumLength(WardViolationTargets.MaxQueryLength)
+            .WithMessage($"Từ khoá tìm kiếm tối đa {WardViolationTargets.MaxQueryLength} ký tự.");
+}
+
+public sealed class SearchWardViolationTargetsQueryHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<SearchWardViolationTargetsQuery, WardViolationTargetsDto>
+{
+    public async Task<WardViolationTargetsDto> Handle(SearchWardViolationTargetsQuery request, CancellationToken cancellationToken) =>
+        await complianceService.SearchViolationTargetsAsync(
+            await actorContext.RequireAsync(cancellationToken), request.Query, cancellationToken);
+}
+
 public sealed record ListWardEnrollmentsQuery(string? Status, int Page = 1, string? VendorType = null)
     : IRequest<IReadOnlyList<WardEnrollmentListItemDto>>;
 
@@ -408,9 +427,9 @@ public sealed class ExecuteWardPermitActionCommandValidator : AbstractValidator<
     public ExecuteWardPermitActionCommandValidator()
     {
         RuleFor(x => x.PermitId).GreaterThan(0);
-        RuleFor(x => x.Request.Action).Must(a => a is "SUSPEND" or "REVOKE")
-            .WithMessage("Hành động phải là SUSPEND hoặc REVOKE.");
-        RuleFor(x => x.Request.Reason).NotEmpty().WithMessage("Lý do đình chỉ/thu hồi không được để trống.")
+        RuleFor(x => x.Request.Action).Must(a => a is "SUSPEND" or "REVOKE" or "REINSTATE")
+            .WithMessage("Hành động phải là SUSPEND, REVOKE hoặc REINSTATE.");
+        RuleFor(x => x.Request.Reason).NotEmpty().WithMessage("Lý do xử lý giấy phép không được để trống.")
             .MaximumLength(500).WithMessage("Lý do không quá 500 ký tự.");
     }
 }

@@ -20,4 +20,11 @@ public interface IRentalContractRepository
     /// despite the caller's own pre-check, e.g. under a race with a fee just turning OVERDUE.
     /// </summary>
     Task CancelAsync(long contractId, long cancelledByUserId, string? reason, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Closes every contract whose last day is before <paramref name="today"/>: EXPIRED, slot back to
+    /// AVAILABLE, vendor told. One with a renewal request still waiting for the ward keeps its slot until
+    /// the ward decides. Returns how many were closed; safe to run again.
+    /// </summary>
+    Task<int> ExpireEndedAsync(DateOnly today, CancellationToken cancellationToken);
 }

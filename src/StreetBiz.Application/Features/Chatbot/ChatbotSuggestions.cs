@@ -1,0 +1,177 @@
+namespace StreetBiz.Application.Features.Chatbot;
+
+/// <summary>
+/// The "ask next" chips under an answer. Chosen on the server from what this turn actually found
+/// (an overdue fee, a file needing revision, an order ready to collect), then from the guide the
+/// question matched, then from the role. Every chip is plain question text the assistant can answer
+/// for that role (a tool or a guide covers it); none is an action.
+/// </summary>
+public static class ChatbotSuggestions
+{
+    private const int Max = 3;
+
+    public static IReadOnlyList<string> For(string role, string question, IReadOnlyList<ChatbotEvidence> evidence, string? guideId = null)
+    {
+        var picks = new List<string>();
+        foreach (var live in evidence.Where(e => e.Source.Kind == "LIVE_DATA"))
+            picks.AddRange(FromData(role, live));
+        if (guideId is not null) picks.AddRange(FromGuide(role, guideId));
+        picks.AddRange(Starters(role));
+
+        var asked = ChatbotScope.Pad(question).Trim();
+        // A chip that would run the same lookup again is the same question in other words.
+        var looked = evidence.Where(e => e.Source.Kind == "LIVE_DATA").Select(e => e.Tool).ToHashSet();
+        var askedTool = ChatbotIntent.Tool(role, question);
+        return picks.Where(p => ChatbotScope.Pad(p).Trim() != asked)
+            .Where(p => ChatbotIntent.Tool(role, p) is not { } tool || (!looked.Contains(tool) && tool != askedTool))
+            .Distinct().Take(Max).ToArray();
+    }
+
+    private static IEnumerable<string> FromData(string role, ChatbotEvidence live)
+    {
+        var cards = live.Cards;
+        bool Any(string label, string value) => cards.Any(c => c.Fields.Any(f => f.Label == label && f.Value == value));
+        string? Value(string label) => cards.SelectMany(c => c.Fields).FirstOrDefault(f => f.Label == label)?.Value;
+
+        switch (live.Tool)
+        {
+            case "vendor.finance":
+                if (int.TryParse(Value("Số khoản quá hạn"), out var overdue) && overdue > 0) yield return "Khoản phí nào của tôi đã quá hạn?";
+                yield return "Tôi có những khoản phạt nào?";
+                yield return "Xem lịch sử giao dịch của tôi";
+                break;
+            case "vendor.fees" or "vendor.invoices" or "vendor.payments":
+                yield return "Tổng số tiền tôi còn phải trả là bao nhiêu?";
+                yield return "Xem hóa đơn của tôi";
+                break;
+            case "vendor.penalties" or "vendor.violations":
+                yield return "Vi phạm và giải trình được xử lý thế nào?";
+                yield return "Tổng số tiền tôi còn phải trả là bao nhiêu?";
+                break;
+            case "vendor.contracts" or "vendor.contract":
+                yield return "Giấy phép của tôi còn hiệu lực không?";
+                yield return "Làm sao gia hạn hợp đồng?";
+                yield return "Tôi cần đóng khoản phí nào?";
+                break;
+            case "vendor.registrations" or "vendor.registration":
+                if (Any("Trạng thái ghi nhận", "Cần bổ sung") || Any("Trạng thái", "Cần bổ sung")) yield return "Hồ sơ cần bổ sung thì tôi làm thế nào?";
+                if (Any("Trạng thái ghi nhận", "Đã duyệt") || Any("Trạng thái", "Đã duyệt"))
+                {
+                    yield return "Gợi ý ô trống để thuê";
+                    yield return "Hồ sơ đã duyệt thì thuê ô thế nào?";
+                }
+                break;
+            case "vendor.available_slots":
+                if (cards.Count > 0)
+                {
+                    var ward = Value("Phường");
+                    yield return $"Tìm ô có điện và nước ở {ward}";
+                    yield return "Thủ tục thuê ô vỉa hè như thế nào?";
+                }
+                yield return "Hồ sơ kinh doanh của tôi đang ở bước nào?";
+                break;
+            case "vendor.orders":
+                yield return "Doanh số hôm nay của tôi";
+                yield return "Cách quét mã nhận món khi giao đơn";
+                break;
+            case "vendor.sales":
+                yield return "Đơn nào đang chờ tôi xử lý?";
+                yield return "Doanh thu năm của tôi đã gần ngưỡng thuế chưa?";
+                break;
+            case "customer.orders":
+                if (Any("Trạng thái", "Sẵn sàng để lấy")) yield return "Lấy mã nhận món ở đâu?";
+                if (Any("Trạng thái", "Chờ thanh toán")) yield return "Thanh toán đơn hàng bằng cách nào?";
+                yield return "Khiếu nại đơn hàng như thế nào?";
+                yield return "Tôi muốn ăn bánh mì";
+                break;
+            case "public.food":
+                yield return cards.Count > 0 ? "Đặt món và thanh toán như thế nào?" : "Tìm người bán trên bản đồ";
+                yield return "Làm sao kiểm tra giấy phép của quầy?";
+                yield return "Đơn hàng của tôi đang thế nào?";
+                break;
+            case "public.vendors" or "public.vendor":
+                yield return "Tôi muốn ăn bún chả";
+                yield return "Làm sao kiểm tra giấy phép của quầy?";
+                break;
+            case "ward.dashboard":
+                yield return "Hồ sơ nào đang chờ xử lý?";
+                yield return "Đơn thuê nào đang chờ xử lý?";
+                yield return "Giải thích báo cáo thu của phường";
+                break;
+            case "ward.registrations" or "ward.registration":
+                yield return "Đơn thuê nào đang chờ xử lý?";
+                yield return "Đề nghị gia hạn nào đang chờ xử lý?";
+                yield return "Tóm tắt tình hình phường";
+                break;
+            case "ward.rentals" or "ward.rental" or "ward.renewals":
+                yield return "Hồ sơ nào đang chờ xử lý?";
+                yield return "Tóm tắt tình hình phường";
+                break;
+            case "ward.collection":
+                yield return "Tóm tắt tình hình phường";
+                yield return "Hồ sơ nào đang chờ xử lý?";
+                yield return "Đơn thuê nào đang chờ xử lý?";
+                break;
+            case "ward.slot_permit":
+                yield return "Cách ghi nhận vi phạm khi tuần tra";
+                yield return "Kiểm tra giấy phép bằng QR tại quầy thế nào?";
+                break;
+            case "admin.reports" or "admin.report":
+                yield return "Các danh mục hiện có";
+                yield return "Quản trị viên xử lý nội dung bị báo cáo thế nào?";
+                yield return "Quyền của quản trị nền tảng gồm những gì?";
+                break;
+            case "admin.categories":
+                yield return "Nội dung nào đang chờ kiểm duyệt?";
+                yield return "Quyền của quản trị nền tảng gồm những gì?";
+                break;
+            case "account.next_steps":
+                yield return role == "VENDOR" ? "Tôi cần đóng khoản phí nào?" : "Hồ sơ nào đang chờ xử lý?";
+                yield return role == "VENDOR" ? "Hồ sơ kinh doanh của tôi đang ở bước nào?" : "Giải thích báo cáo thu của phường";
+                yield return role == "VENDOR" ? "Đơn nào đang chờ tôi xử lý?" : "Đơn thuê nào đang chờ xử lý?";
+                break;
+            case "account.notifications":
+                foreach (var s in Starters(role)) yield return s;
+                break;
+        }
+    }
+
+    private static IEnumerable<string> FromGuide(string role, string guideId) => (guideId, role) switch
+    {
+        ("start", "GUEST") => ["Tôi muốn đăng ký bán hàng", "Làm sao tìm món gần tôi?", "Làm sao kiểm tra giấy phép quầy?"],
+        ("registration", "VENDOR") => ["Hồ sơ kinh doanh của tôi đang ở bước nào?", "Hồ sơ đã duyệt thì thuê ô thế nào?"],
+        ("registration", _) => ["Đăng ký kinh doanh cần chuẩn bị gì?", "Cửa hàng cố định khác người bán lưu động thế nào?"],
+        ("rental", "VENDOR") => ["Gợi ý ô trống để thuê", "Hợp đồng của tôi khi nào hết hạn?"],
+        ("rental", "WARD_AUTHORITY") => ["Đơn thuê nào đang chờ xử lý?", "Đề nghị gia hạn nào đang chờ xử lý?"],
+        ("rental", _) => ["Tôi muốn đăng ký bán hàng", "Làm sao kiểm tra giấy phép quầy?"],
+        ("permit", "VENDOR") => ["Giấy phép của tôi còn hiệu lực không?", "Hợp đồng của tôi khi nào hết hạn?"],
+        ("permit", "WARD_AUTHORITY") => ["Ô BD-01 còn hiệu lực giấy phép không?", "Cách ghi nhận vi phạm khi tuần tra"],
+        ("permit", _) => ["Tôi muốn gửi phản ánh về một quầy", "Tìm người bán trên bản đồ"],
+        ("payment", "VENDOR") => ["Tôi cần đóng khoản phí nào?", "Xem hóa đơn của tôi"],
+        ("payment", "WARD_AUTHORITY") => ["Giải thích báo cáo thu của phường", "Tóm tắt tình hình phường"],
+        ("find-food", _) => ["Tôi muốn ăn bánh mì", "Đặt món và thanh toán như thế nào?"],
+        ("order", "CUSTOMER") => ["Đơn hàng của tôi đang thế nào?", "Khiếu nại đơn hàng như thế nào?"],
+        ("order", _) => ["Làm sao tìm món gần tôi?", "Tôi muốn đăng ký tài khoản"],
+        ("review-complaint", _) => ["Đơn hàng của tôi đang thế nào?", "Tôi muốn gửi phản ánh về một quầy"],
+        ("report", _) => ["Làm sao kiểm tra giấy phép quầy?", "Phản ánh của tôi được xử lý thế nào?"],
+        ("storefront", _) => ["Đơn nào đang chờ tôi xử lý?", "Doanh số hôm nay của tôi"],
+        ("violation", "VENDOR") => ["Tôi có những khoản phạt nào?", "Vi phạm của tôi"],
+        ("violation", _) => ["Cách ghi nhận vi phạm khi tuần tra", "Tóm tắt tình hình phường"],
+        ("patrol", _) => ["Ô BD-01 còn hiệu lực giấy phép không?", "Tóm tắt tình hình phường"],
+        ("household-tax", "VENDOR") => ["Doanh số tháng này của tôi", "Tôi cần đóng khoản phí nào?"],
+        ("food-safety", "VENDOR") => ["Món nào cần hồ sơ an toàn thực phẩm?", "Thêm món vào thực đơn thế nào?"],
+        ("account", _) => ["Làm sao đăng xuất thiết bị lạ?", "Quên mật khẩu thì làm sao?"],
+        ("admin", _) => ["Nội dung nào đang chờ kiểm duyệt?", "Các danh mục hiện có"],
+        _ => [],
+    };
+
+    /// <summary>Openers for a role: also what an out-of-scope refusal offers instead.</summary>
+    public static IReadOnlyList<string> Starters(string role) => role switch
+    {
+        "VENDOR" => ["Tôi cần đóng khoản phí nào?", "Hợp đồng của tôi khi nào hết hạn?", "Đơn nào đang chờ tôi xử lý?"],
+        "WARD_AUTHORITY" => ["Tóm tắt tình hình phường", "Hồ sơ nào đang chờ xử lý?", "Giải thích báo cáo thu của phường"],
+        "PLATFORM_ADMIN" => ["Nội dung nào đang chờ kiểm duyệt?", "Các danh mục hiện có", "Quyền của quản trị nền tảng gồm những gì?"],
+        "CUSTOMER" => ["Tôi muốn ăn bánh mì", "Đơn hàng của tôi đang thế nào?", "Làm sao kiểm tra giấy phép quầy?"],
+        _ => ["StreetBiz giúp tôi làm gì?", "Tôi muốn đăng ký bán hàng", "Làm sao kiểm tra giấy phép quầy?"],
+    };
+}

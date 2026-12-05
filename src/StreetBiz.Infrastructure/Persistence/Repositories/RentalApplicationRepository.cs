@@ -42,6 +42,18 @@ public sealed class RentalApplicationRepository(StreetBizDbContext dbContext) : 
 
             dbContext.RentalApplications.Add(entity);
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            var about = await dbContext.RentalApplications.AsNoTracking()
+                .Where(a => a.application_id == entity.application_id)
+                .Select(a => new { a.slot.zone.ward_unit_id, a.slot.slot_code, a.registration.display_name })
+                .SingleAsync(cancellationToken);
+            await WorkNotices.AddForWardAsync(
+                dbContext, about.ward_unit_id,
+                new(WorkNotificationTypes.WardReview, "Có đơn thuê ô mới cần duyệt",
+                    $"\"{about.display_name}\" xin thuê ô {about.slot_code} trong {requestedTermDays} ngày.",
+                    "RentalApplication", entity.application_id),
+                DateTime.UtcNow, cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return entity.application_id;
         }, IsolationLevel.ReadCommitted, cancellationToken, clearTracker: false);
@@ -61,7 +73,7 @@ public sealed class RentalApplicationRepository(StreetBizDbContext dbContext) : 
 
     public async Task SetStatusAsync(long applicationId, string status, CancellationToken cancellationToken)
     {
-        var entity = await dbContext.RentalApplications
+        var entity = await dbContext.RentalApplications.Include(a => a.slot)
             .FirstOrDefaultAsync(a => a.application_id == applicationId, cancellationToken);
         if (entity is null)
         {
@@ -69,6 +81,13 @@ public sealed class RentalApplicationRepository(StreetBizDbContext dbContext) : 
         }
 
         entity.application_status = status;
+        // A slot has one open application at most. Applying never stores this flag (it is worked out when
+        // read), but seeded rows carry it, and it must not outlive the application.
+        if (!ApplicationStatuses.Open.Contains(status) && entity.slot.slot_status == SlotStatuses.PendingApplication)
+        {
+            entity.slot.slot_status = SlotStatuses.Available;
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 

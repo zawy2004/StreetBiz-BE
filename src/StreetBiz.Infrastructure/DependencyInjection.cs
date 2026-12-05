@@ -203,6 +203,8 @@ public static class DependencyInjection
         services.AddSingleton<ITaxDocumentRenderer, Documents.TaxDocumentRenderer>();
         services.Configure<TaxSweepOptions>(configuration.GetSection(TaxSweepOptions.SectionName));
         services.AddHostedService<TaxSweepHostedService>();
+        services.Configure<RevenueReminderOptions>(configuration.GetSection(RevenueReminderOptions.SectionName));
+        services.AddHostedService<RevenueReminderHostedService>();
 
         services.AddScoped<CommerceRepository>();
         services.AddScoped<ICommerceRepository>(provider => provider.GetRequiredService<CommerceRepository>());
