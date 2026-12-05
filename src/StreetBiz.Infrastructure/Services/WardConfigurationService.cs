@@ -276,7 +276,7 @@ public sealed class WardConfigurationService(
     {
         await Write(async () =>
         {
-            var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents)
+            var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents).Include(z => z.ZoneStreetSegments)
                 .SingleOrDefaultAsync(z => z.zone_id == zoneId && z.ward_unit_id == actor.WardId, ct)
                 ?? throw ZoneNotFound();
             EnsureToken(ZoneToken(zone, zone.ZoneFeeComponents), request.VersionToken);
@@ -320,7 +320,7 @@ public sealed class WardConfigurationService(
     {
         await Write(async () =>
         {
-            var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents)
+            var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents).Include(z => z.ZoneStreetSegments)
                 .SingleOrDefaultAsync(z => z.zone_id == zoneId && z.ward_unit_id == actor.WardId, ct)
                 ?? throw ZoneNotFound();
             EnsureToken(ZoneToken(zone, zone.ZoneFeeComponents), versionToken);
@@ -332,6 +332,7 @@ public sealed class WardConfigurationService(
             var before = ZoneSnapshot(zone, zone.ZoneFeeComponents
                 .Select(c => new ZoneFeeComponentInput(c.component_name, c.calc_basis, (long)c.unit_amount)).ToList());
             db.ZoneFeeComponents.RemoveRange(zone.ZoneFeeComponents);
+            db.ZoneStreetSegments.RemoveRange(zone.ZoneStreetSegments);
             db.PricingZones.Remove(zone);
             Audit(actor, "ZONE_DELETED", ZoneEntity, zoneId, new { before, after = (object?)null });
         }, ct);
@@ -339,71 +340,108 @@ public sealed class WardConfigurationService(
 
     private const double MinStreetAxisMeters = 10;
     private const double MaxStreetAxisMeters = 2_000;
+    private const int MaxStreetSegments = 20;
 
-    public async Task<WardZoneDto> SetZoneStreetAxisAsync(WardActor actor, int zoneId, SetZoneStreetAxisRequest request, CancellationToken ct)
+    public async Task<WardZoneDto> AddZoneStreetSegmentAsync(
+        WardActor actor, int zoneId, AddZoneStreetSegmentRequest request, CancellationToken ct)
     {
         await Write(async () =>
         {
-            var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents)
-                .SingleOrDefaultAsync(z => z.zone_id == zoneId && z.ward_unit_id == actor.WardId, ct)
-                ?? throw ZoneNotFound();
-            EnsureToken(ZoneToken(zone, zone.ZoneFeeComponents), request.VersionToken);
+            var zone = await ZoneForSegmentsAsync(actor, zoneId, request.VersionToken, ct);
+            if (zone.ZoneStreetSegments.Count >= MaxStreetSegments)
+                throw new WardException(400, "street_segments_full", $"Mỗi khu có tối đa {MaxStreetSegments} đoạn đường.");
+            EnsureStreetAxis(actor, request.Axis);
 
-            var axis = request.Axis;
-            if (axis is not null)
+            var segment = new ZoneStreetSegment
             {
-                var length = GeoMath.DistanceMeters(
-                    (double)axis.StartLatitude, (double)axis.StartLongitude, (double)axis.EndLatitude, (double)axis.EndLongitude);
-                if (length < MinStreetAxisMeters || length > MaxStreetAxisMeters)
-                    throw new WardException(400, "street_axis_length",
-                        $"Trục tuyến phải dài từ {MinStreetAxisMeters:0} m đến {MaxStreetAxisMeters:0} m (đang là {length:0} m).");
-                foreach (var (lat, lng) in new[] { (axis.StartLatitude, axis.StartLongitude), (axis.EndLatitude, axis.EndLongitude) })
-                {
-                    try
-                    {
-                        if (!geolocation.Verify(actor.WardId, new GeoPoint((double)lat, (double)lng)).Inside)
-                            throw new WardException(400, "street_axis_outside_boundary", "Đầu trục tuyến nằm ngoài ranh giới phường.");
-                    }
-                    catch (WardException ex) when (ex.Code == "boundary_unavailable")
-                    {
-                        // No boundary configured for this ward: nothing to check against.
-                    }
-                }
-            }
-
-            var before = AxisOf(zone);
-            zone.street_start_latitude = axis?.StartLatitude;
-            zone.street_start_longitude = axis?.StartLongitude;
-            zone.street_end_latitude = axis?.EndLatitude;
-            zone.street_end_longitude = axis?.EndLongitude;
-            Audit(actor, "ZONE_STREET_AXIS_SET", ZoneEntity, zone.zone_id, new { before, after = axis });
+                zone_id = zone.zone_id,
+                start_latitude = request.Axis.StartLatitude,
+                start_longitude = request.Axis.StartLongitude,
+                end_latitude = request.Axis.EndLatitude,
+                end_longitude = request.Axis.EndLongitude,
+                sort_order = zone.ZoneStreetSegments.Select(s => s.sort_order).DefaultIfEmpty(0).Max() + 1,
+            };
+            db.ZoneStreetSegments.Add(segment);
+            Audit(actor, "ZONE_STREET_SEGMENT_ADDED", ZoneEntity, zone.zone_id,
+                new { before = (object?)null, after = new { request.Axis } });
         }, ct);
         return await GetZoneAsync(actor, zoneId, ct);
     }
 
-    public async Task<WardZoneDto> SetZonePlannedSlotsAsync(WardActor actor, int zoneId, SetZonePlannedSlotsRequest request, CancellationToken ct)
+    public async Task<WardZoneDto> UpdateZoneStreetSegmentAsync(
+        WardActor actor, int zoneId, int segmentId, UpdateZoneStreetSegmentRequest request, CancellationToken ct)
     {
         await Write(async () =>
         {
-            var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents)
-                .SingleOrDefaultAsync(z => z.zone_id == zoneId && z.ward_unit_id == actor.WardId, ct)
-                ?? throw ZoneNotFound();
-            EnsureToken(ZoneToken(zone, zone.ZoneFeeComponents), request.VersionToken);
+            var zone = await ZoneForSegmentsAsync(actor, zoneId, request.VersionToken, ct);
+            var segment = zone.ZoneStreetSegments.SingleOrDefault(s => s.segment_id == segmentId) ?? throw SegmentNotFound();
+            var before = SegmentOf(segment);
+            if (!SegmentOf(segment).Axis.Equals(request.Axis)) EnsureStreetAxis(actor, request.Axis);
 
-            var before = new { a = zone.planned_slots_a, b = zone.planned_slots_b };
-            zone.planned_slots_a = request.PlannedSlotsA;
-            zone.planned_slots_b = request.PlannedSlotsB;
-            Audit(actor, "ZONE_PLANNED_SLOTS_SET", ZoneEntity, zone.zone_id,
-                new { before, after = new { a = request.PlannedSlotsA, b = request.PlannedSlotsB } });
+            segment.start_latitude = request.Axis.StartLatitude;
+            segment.start_longitude = request.Axis.StartLongitude;
+            segment.end_latitude = request.Axis.EndLatitude;
+            segment.end_longitude = request.Axis.EndLongitude;
+            segment.planned_slots_a = request.PlannedSlotsA;
+            segment.planned_slots_b = request.PlannedSlotsB;
+            Audit(actor, "ZONE_STREET_SEGMENT_UPDATED", ZoneEntity, zone.zone_id, new { before, after = SegmentOf(segment) });
         }, ct);
         return await GetZoneAsync(actor, zoneId, ct);
     }
 
-    private static ZoneStreetAxisDto? AxisOf(PricingZone z) =>
-        z.street_start_latitude is { } sLat && z.street_start_longitude is { } sLng
-        && z.street_end_latitude is { } eLat && z.street_end_longitude is { } eLng
-            ? new ZoneStreetAxisDto(sLat, sLng, eLat, eLng)
-            : null;
+    public async Task<WardZoneDto> DeleteZoneStreetSegmentAsync(
+        WardActor actor, int zoneId, int segmentId, string versionToken, CancellationToken ct)
+    {
+        await Write(async () =>
+        {
+            var zone = await ZoneForSegmentsAsync(actor, zoneId, versionToken, ct);
+            var segment = zone.ZoneStreetSegments.SingleOrDefault(s => s.segment_id == segmentId) ?? throw SegmentNotFound();
+            db.ZoneStreetSegments.Remove(segment);
+            Audit(actor, "ZONE_STREET_SEGMENT_DELETED", ZoneEntity, zone.zone_id,
+                new { before = SegmentOf(segment), after = (object?)null });
+        }, ct);
+        return await GetZoneAsync(actor, zoneId, ct);
+    }
+
+    private async Task<PricingZone> ZoneForSegmentsAsync(WardActor actor, int zoneId, string versionToken, CancellationToken ct)
+    {
+        var zone = await db.PricingZones.Include(z => z.ZoneFeeComponents).Include(z => z.ZoneStreetSegments)
+            .SingleOrDefaultAsync(z => z.zone_id == zoneId && z.ward_unit_id == actor.WardId, ct)
+            ?? throw ZoneNotFound();
+        EnsureToken(ZoneToken(zone, zone.ZoneFeeComponents), versionToken);
+        return zone;
+    }
+
+    /// <summary>A stretch is 10 m to 2 km long and, once the ward's boundary is configured, inside it.</summary>
+    private void EnsureStreetAxis(WardActor actor, ZoneStreetAxisDto axis)
+    {
+        var length = GeoMath.DistanceMeters(
+            (double)axis.StartLatitude, (double)axis.StartLongitude, (double)axis.EndLatitude, (double)axis.EndLongitude);
+        if (length < MinStreetAxisMeters || length > MaxStreetAxisMeters)
+            throw new WardException(400, "street_axis_length",
+                $"Đoạn đường phải dài từ {MinStreetAxisMeters:0} m đến {MaxStreetAxisMeters:0} m (đang là {length:0} m).");
+        foreach (var (lat, lng) in new[] { (axis.StartLatitude, axis.StartLongitude), (axis.EndLatitude, axis.EndLongitude) })
+        {
+            try
+            {
+                if (!geolocation.Verify(actor.WardId, new GeoPoint((double)lat, (double)lng)).Inside)
+                    throw new WardException(400, "street_axis_outside_boundary", "Đầu đoạn đường nằm ngoài ranh giới phường.");
+            }
+            catch (WardException ex) when (ex.Code == "boundary_unavailable")
+            {
+                // No boundary configured for this ward: nothing to check against.
+            }
+        }
+    }
+
+    private static ZoneStreetSegmentDto SegmentOf(ZoneStreetSegment s) =>
+        new(s.segment_id, new ZoneStreetAxisDto(s.start_latitude, s.start_longitude, s.end_latitude, s.end_longitude),
+            s.planned_slots_a, s.planned_slots_b);
+
+    private static List<ZoneStreetSegmentDto> SegmentsOf(PricingZone z) =>
+        z.ZoneStreetSegments.OrderBy(s => s.sort_order).ThenBy(s => s.segment_id).Select(SegmentOf).ToList();
+
+    private static NotFoundException SegmentNotFound() => new("Không tìm thấy đoạn đường này của khu vực.");
 
     public async Task<ZoneImpactPreviewDto> PreviewZoneImpactAsync(WardActor actor, int zoneId, ZoneImpactPreviewRequest request, CancellationToken ct)
     {
@@ -486,7 +524,8 @@ public sealed class WardConfigurationService(
     }
 
     private IQueryable<PricingZone> ZonesQuery(WardActor actor) =>
-        db.PricingZones.AsNoTracking().Include(z => z.ZoneFeeComponents).Where(z => z.ward_unit_id == actor.WardId);
+        db.PricingZones.AsNoTracking().Include(z => z.ZoneFeeComponents).Include(z => z.ZoneStreetSegments)
+            .Where(z => z.ward_unit_id == actor.WardId);
 
     private async Task<List<WardZoneDto>> ToZoneDtosAsync(IReadOnlyList<PricingZone> zones, CancellationToken ct)
     {
@@ -515,7 +554,7 @@ public sealed class WardConfigurationService(
                 components.Select(c => new ZoneFeeComponentView(c.component_id, c.component_name, c.calc_basis, c.unit_amount, c.sort_order, c.legal_basis)).ToList(),
                 ZoneToken(z, components),
                 z.price_display_unit, z.price_per_month, z.rental_mode, z.event_start_date, z.event_end_date,
-                z.quarter_discount_percent, AxisOf(z), z.planned_slots_a, z.planned_slots_b, z.fee_legal_basis);
+                z.quarter_discount_percent, SegmentsOf(z), z.fee_legal_basis);
         }).ToList();
     }
 
@@ -722,8 +761,9 @@ public sealed class WardConfigurationService(
         VersionToken.Compute(
             z.zone_name, z.zone_code, z.price_per_day, z.available_from, z.available_to, z.regulation_ref,
             z.segment_from, z.segment_to, z.application_deadline, z.price_per_month, z.quarter_discount_percent,
-            z.street_start_latitude, z.street_start_longitude, z.street_end_latitude, z.street_end_longitude,
-            z.planned_slots_a, z.planned_slots_b,
+            string.Join(";", z.ZoneStreetSegments.OrderBy(s => s.sort_order).ThenBy(s => s.segment_id)
+                .Select(s => VersionToken.Compute(s.segment_id, s.start_latitude, s.start_longitude,
+                    s.end_latitude, s.end_longitude, s.planned_slots_a, s.planned_slots_b))),
             string.Join(";", components.OrderBy(c => c.sort_order).ThenBy(c => c.component_id)
                 .Select(c => VersionToken.Compute(c.component_name, c.calc_basis, c.unit_amount))));
 

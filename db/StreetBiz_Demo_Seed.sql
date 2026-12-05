@@ -3353,19 +3353,19 @@ BEGIN
 END;
 GO
 
--- The slot plan of every zone: its street axis and how many positions each side shows.
-UPDATE PricingZones SET street_start_latitude = 16.072569, street_start_longitude = 108.224874, street_end_latitude = 16.074596, street_end_longitude = 108.224482, planned_slots_a = 21, planned_slots_b = 12 WHERE zone_id = 1 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 16.059661, street_start_longitude = 108.217061, street_end_latitude = 16.059383, street_end_longitude = 108.217083, planned_slots_a = 3, planned_slots_b = 4 WHERE zone_id = 2 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 16.080576, street_start_longitude = 108.234349, street_end_latitude = 16.080507, street_end_longitude = 108.234909, planned_slots_a = 3, planned_slots_b = 3 WHERE zone_id = 4 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 16.061934, street_start_longitude = 108.224248, street_end_latitude = 16.062258, street_end_longitude = 108.224248, planned_slots_a = 4, planned_slots_b = 3 WHERE zone_id = 5 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 15.977966, street_start_longitude = 108.257869, street_end_latitude = 15.978048, street_end_longitude = 108.262729, planned_slots_a = 12, planned_slots_b = 11 WHERE zone_id = 6 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 15.965591, street_start_longitude = 108.259592, street_end_latitude = 15.964837, street_end_longitude = 108.260062, planned_slots_a = 7, planned_slots_b = 7 WHERE zone_id = 7 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 16.071174, street_start_longitude = 108.224010, street_end_latitude = 16.070506, street_end_longitude = 108.224047, planned_slots_a = 6, planned_slots_b = 6 WHERE zone_id = 8 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 16.061813, street_start_longitude = 108.210797, street_end_latitude = 16.060802, street_end_longitude = 108.210890, planned_slots_a = 4, planned_slots_b = 8 WHERE zone_id = 9 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 16.019530, street_start_longitude = 108.209971, street_end_latitude = 16.019748, street_end_longitude = 108.210759, planned_slots_a = 4, planned_slots_b = 8 WHERE zone_id = 10 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 16.069135, street_start_longitude = 108.228883, street_end_latitude = 16.070184, street_end_longitude = 108.228865, planned_slots_a = 10, planned_slots_b = 10 WHERE zone_id = 11 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 16.071881, street_start_longitude = 108.233730, street_end_latitude = 16.072121, street_end_longitude = 108.233169, planned_slots_a = 7, planned_slots_b = 7 WHERE zone_id = 12 AND street_start_latitude IS NULL;
-UPDATE PricingZones SET street_start_latitude = 16.044960, street_start_longitude = 108.248765, street_end_latitude = 16.045770, street_end_longitude = 108.249377, planned_slots_a = 0, planned_slots_b = 12 WHERE zone_id = 13 AND street_start_latitude IS NULL;
+-- The slot plan of every zone: one stretch of street each, and how many positions each side shows.
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 1) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (1, 16.072569, 108.224874, 16.074596, 108.224482, 21, 12, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 2) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (2, 16.059661, 108.217061, 16.059383, 108.217083, 3, 4, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 4) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (4, 16.080576, 108.234349, 16.080507, 108.234909, 3, 3, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 5) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (5, 16.061934, 108.224248, 16.062258, 108.224248, 4, 3, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 6) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (6, 15.977966, 108.257869, 15.978048, 108.262729, 12, 11, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 7) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (7, 15.965591, 108.259592, 15.964837, 108.260062, 7, 7, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 8) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (8, 16.071174, 108.224010, 16.070506, 108.224047, 6, 6, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 9) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (9, 16.061813, 108.210797, 16.060802, 108.210890, 4, 8, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 10) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (10, 16.019530, 108.209971, 16.019748, 108.210759, 4, 8, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 11) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (11, 16.069135, 108.228883, 16.070184, 108.228865, 10, 10, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 12) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (12, 16.071881, 108.233730, 16.072121, 108.233169, 7, 7, 1);
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 13) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (13, 16.044960, 108.248765, 16.045770, 108.249377, 0, 12, 1);
 GO
 
 /* ============================================================
@@ -3487,9 +3487,9 @@ BEGIN
         (155, N'AT2-12', 16, 16.049003, 108.247291, 2.0, 2.0, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE');
     SET IDENTITY_INSERT SidewalkSlots OFF;
 
-    UPDATE PricingZones SET street_start_latitude = 16.061597, street_start_longitude = 108.230436, street_end_latitude = 16.061668, street_end_longitude = 108.231555, planned_slots_a = 8, planned_slots_b = 14 WHERE zone_id = 14 AND street_start_latitude IS NULL;
-    UPDATE PricingZones SET street_start_latitude = 16.036438, street_start_longitude = 108.223915, street_end_latitude = 16.037634, street_end_longitude = 108.223781, planned_slots_a = 8, planned_slots_b = 16 WHERE zone_id = 15 AND street_start_latitude IS NULL;
-    UPDATE PricingZones SET street_start_latitude = 16.049681, street_start_longitude = 108.247120, street_end_latitude = 16.048964, street_end_longitude = 108.247353, planned_slots_a = 9, planned_slots_b = 9 WHERE zone_id = 16 AND street_start_latitude IS NULL;
+    IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 14) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (14, 16.061597, 108.230436, 16.061668, 108.231555, 8, 14, 1);
+    IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 15) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (15, 16.036438, 108.223915, 16.037634, 108.223781, 8, 16, 1);
+    IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 16) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (16, 16.049681, 108.247120, 16.048964, 108.247353, 9, 9, 1);
 
     COMMIT;
 END;
