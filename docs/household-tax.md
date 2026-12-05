@@ -116,6 +116,31 @@ the last 90 days:
 The refresh is idempotent. An officer then marks each case **reported** (with the letter's reference)
 or **dismissed** (with a reason). Both are audited.
 
+## 2026 rules the policy now carries
+
+Values below are in `TaxPolicies` (new columns, see `database.md`) and still need an administrator to check them
+against the primary texts (Nghị định 68/2026, Nghị định 141/2026, Thông tư 18/2026, Luật Thuế TNCN 109/2025):
+
+- **Two revenue notices in 2026.** `midyear_notice_month/day` (31/7) adds a `HALF` period (number 1) for the first six
+  months; the yearly notice (31/1 of the next year) then covers the last six. A policy without the columns keeps one notice.
+- **Personal income tax by revenue band.** Up to the group-2 ceiling (3 tỷ) a household may pay on revenue (rate × revenue
+  above the threshold); above it, PIT is **only on income** (revenue minus real costs, with books and receipts). The estimate
+  returns `revenueMethodAllowed = false` there and the screens hide the revenue method.
+- **Yearly PIT finalisation.** `pit_finalization_month/day` adds a reminder (`PIT_FINALIZATION`) for the household's own
+  finalisation. The date is **unverified** (31/3 vs 31/1) and left to the administrator.
+- **Bank accounts.** From 2026 a household notifies the tax office of the bank accounts and wallets it sells through
+  (mẫu 01/BK-STK). `VendorTaxProfiles.bank_accounts_notified_at` records that the household did; the home to-do list reminds it.
+- **Under-declared periods.** A filing below what StreetBiz recorded for the period is flagged (`underDeclared`) so the
+  household checks and files a supplementary return.
+
+## The filing guide (`GET /api/vendor/tax/filing-sheet`)
+
+For one period (`year`, `periodType` = `YEAR`/`HALF`/`QUARTER`, `periodNo`) it returns the form to use
+(`01/TKN-CNKD` for a notice, `01/CNKD` for a quarter), the recorded figures (online, recorded by hand, total, running
+total for the year), a reference VAT and PIT for a quarter, the steps on eTax Mobile and the tax portal, and the official channels.
+`…/filing-sheet/export` is the same as a PDF draft. **It is not a tax form and StreetBiz files nothing**: the household
+files itself and then confirms it in "Thông báo & kê khai".
+
 ## Daily sweep (`TaxSweepHostedService`)
 
 Runs every `TaxSweep:IntervalMinutes` (default 360). One run:

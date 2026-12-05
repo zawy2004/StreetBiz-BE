@@ -29,6 +29,10 @@ public static class PenaltyReceiptMessages
     public const string ReceiptNotYours = "Tệp biên lai không hợp lệ hoặc không phải của bạn.";
     public const string PaidOnRange = "Ngày nộp phải từ ngày lập khoản phạt đến hôm nay.";
     public const string NotPaid = "Chỉ ghi nhận huỷ quyết định cho khoản phạt đã được nộp.";
+    public const string ReferenceRequired =
+        "Nhập số chứng từ / mã giao dịch in trên biên lai Kho bạc (hoặc trên xác nhận nộp tiền của ngân hàng).";
+    public const string ReferenceInUse =
+        "Số chứng từ này đã được dùng cho một khoản phạt khác. Mỗi lần nộp tiền có một số chứng từ riêng.";
 }
 
 /// <summary>
@@ -38,14 +42,20 @@ public static class PenaltyReceiptMessages
 /// </summary>
 public static class TreasuryPaymentGuide
 {
-    public static IReadOnlyList<string> Instructions(string? decisionNumber) =>
+    public static IReadOnlyList<string> Instructions(string? decisionNumber, TreasuryAccount? account = null, DateOnly? dueDate = null) =>
     [
-        decisionNumber is { Length: > 0 }
-            ? $"Nộp tiền phạt vào tài khoản Kho bạc Nhà nước ghi trong quyết định xử phạt số {decisionNumber}, hoặc nộp trực tuyến qua Cổng Dịch vụ công quốc gia nếu cơ quan xử phạt đã mở."
-            : "Nộp tiền phạt vào tài khoản Kho bạc Nhà nước ghi trong quyết định xử phạt, hoặc nộp trực tuyến qua Cổng Dịch vụ công quốc gia nếu cơ quan xử phạt đã mở.",
+        (decisionNumber is { Length: > 0 }
+            ? $"Nộp tiền phạt vào tài khoản Kho bạc Nhà nước ghi trong quyết định xử phạt số {decisionNumber}"
+            : "Nộp tiền phạt vào tài khoản Kho bạc Nhà nước ghi trong quyết định xử phạt")
+            + (account is { IsSet: true }
+                ? $" (số tài khoản {account.AccountNumber}{(account.AccountName is null ? "" : $", {account.AccountName}")}{(account.BankName is null ? "" : $", tại {account.BankName}")})"
+                : "")
+            + ", hoặc nộp trực tuyến qua Cổng Dịch vụ công quốc gia nếu cơ quan xử phạt đã mở.",
         "Chỉ nộp vào đúng tài khoản ghi trong quyết định. Không chuyển tiền phạt cho cá nhân hay tài khoản nào khác, kể cả cán bộ phường.",
-        "Nộp đủ một lần trong thời hạn ghi trong quyết định; nộp chậm bị tính thêm tiền chậm nộp theo quy định.",
-        "Nộp xong, chụp hoặc tải biên lai lên đây. Phường kiểm tra rồi ghi nhận là đã nộp. StreetBiz không thu hộ và không chuyển tiền phạt.",
+        dueDate is { } due
+            ? $"Nộp đủ một lần trước hết ngày {due:dd/MM/yyyy}. Mỗi ngày nộp chậm phải nộp thêm 0,05% số tiền phạt chưa nộp (Điều 78 Luật Xử lý vi phạm hành chính)."
+            : "Nộp đủ một lần trong thời hạn ghi trong quyết định; nộp chậm bị tính thêm tiền chậm nộp theo quy định.",
+        "Nộp xong, chụp hoặc tải biên lai lên đây kèm số chứng từ. Phường kiểm tra và đối chiếu với bảng kê của Kho bạc. StreetBiz không thu hộ và không chuyển tiền phạt.",
     ];
 }
 
@@ -59,7 +69,9 @@ public sealed record PenaltyReceiptRow(
     string? Note,
     DateTime SubmittedAt,
     DateTime? ReviewedAt,
-    string? ReviewNote);
+    string? ReviewNote,
+    long? TreasuryLineId = null,
+    DateTime? TreasuryCheckedAt = null);
 
 /// <summary>A penalty as its household pays it: with the ward that decided it and its latest receipt.</summary>
 public sealed record PenaltyTreasuryRow(
@@ -71,7 +83,12 @@ public sealed record PenaltyTreasuryRow(
     string? WardName,
     string PenaltyStatus,
     DateTime IssuedAt,
-    PenaltyReceiptRow? LatestReceipt);
+    PenaltyReceiptRow? LatestReceipt,
+    DateOnly? DueDate = null,
+    TreasuryAccount? Treasury = null,
+    decimal? AmountBeforeRelief = null,
+    string? ReliefDecisionNumber = null,
+    string? PayerName = null);
 
 public sealed record WardPenaltyReceiptRow(
     PenaltyReceiptRow Receipt,
@@ -81,7 +98,8 @@ public sealed record WardPenaltyReceiptRow(
     string ViolationLabel,
     string? SlotCode,
     string PenaltyStatus,
-    string? ReviewedByName);
+    string? ReviewedByName,
+    DateOnly? DueDate = null);
 
 /// <summary>What the ward checks before it decides on a receipt.</summary>
 public sealed record PenaltyReceiptReview(
@@ -139,11 +157,12 @@ public sealed record PenaltyReceiptDto(
     string? Note,
     DateTime SubmittedAt,
     DateTime? ReviewedAt,
-    string? ReviewNote)
+    string? ReviewNote,
+    DateTime? TreasuryCheckedAt)
 {
     public static PenaltyReceiptDto From(PenaltyReceiptRow row) => new(
         row.ReceiptId, row.PenaltyId, row.Status, row.ReceiptUrl, row.Reference, row.PaidOn, row.Note,
-        row.SubmittedAt, row.ReviewedAt, row.ReviewNote);
+        row.SubmittedAt, row.ReviewedAt, row.ReviewNote, row.TreasuryCheckedAt);
 }
 
 public sealed record PenaltyTreasuryDto(
@@ -157,7 +176,14 @@ public sealed record PenaltyTreasuryDto(
     DateTime IssuedAt,
     bool CanSubmit,
     IReadOnlyList<string> Instructions,
-    PenaltyReceiptDto? LatestReceipt);
+    PenaltyReceiptDto? LatestReceipt,
+    DateOnly? DueDate,
+    int DaysLate,
+    decimal LateAmount,
+    TreasuryAccount? TreasuryAccount,
+    string TransferContent,
+    decimal? AmountBeforeRelief,
+    string? ReliefDecisionNumber);
 
 public sealed record WardPenaltyReceiptDto(
     PenaltyReceiptDto Receipt,
@@ -167,7 +193,10 @@ public sealed record WardPenaltyReceiptDto(
     string ViolationLabel,
     string? SlotCode,
     string PenaltyStatus,
-    string? ReviewedByName);
+    string? ReviewedByName,
+    DateOnly? DueDate,
+    int DaysLate,
+    decimal LateAmount);
 
 public sealed record AcceptPenaltyReceiptRequest(string? Note);
 
@@ -186,20 +215,36 @@ public sealed class GetPenaltyTreasuryQueryValidator : AbstractValidator<GetPena
 
 public sealed class GetPenaltyTreasuryQueryHandler(
     IVendorContext vendorContext,
-    IPenaltyReceiptRepository receipts) : IRequestHandler<GetPenaltyTreasuryQuery, PenaltyTreasuryDto>
+    IPenaltyReceiptRepository receipts,
+    TimeProvider? clock = null) : IRequestHandler<GetPenaltyTreasuryQuery, PenaltyTreasuryDto>
 {
     public async Task<PenaltyTreasuryDto> Handle(GetPenaltyTreasuryQuery request, CancellationToken cancellationToken)
     {
         var vendorId = await vendorContext.RequireVendorIdAsync(cancellationToken);
         var row = await receipts.GetTreasuryAsync(vendorId, request.PenaltyId, cancellationToken)
             ?? throw new NotFoundException(PenaltyReceiptMessages.PenaltyNotFound);
+
+        // Late days run to the day it was paid (the receipt's), or to today while it is unpaid.
+        var asOf = PenaltyStatuses.IsPayable(row.PenaltyStatus)
+            ? BusinessCalendar.Today(clock ?? TimeProvider.System)
+            : row.LatestReceipt?.PaidOn ?? BusinessCalendar.Today(clock ?? TimeProvider.System);
+        var late = row.PenaltyStatus is PenaltyStatuses.Unpaid or PenaltyStatuses.Paid
+            ? PenaltyPaymentTerms.Late(row.Amount, row.DueDate, asOf)
+            : new LatePayment(0, 0m);
         return new PenaltyTreasuryDto(
             row.PenaltyId, row.Amount, row.DecisionNumber, row.ViolationLabel, row.SlotCode, row.WardName,
             row.PenaltyStatus, row.IssuedAt,
             // Only an unpaid fine without a receipt already waiting can take a receipt.
             PenaltyStatuses.IsPayable(row.PenaltyStatus) && row.LatestReceipt?.Status != PenaltyReceiptStatuses.Submitted,
-            TreasuryPaymentGuide.Instructions(row.DecisionNumber),
-            row.LatestReceipt is null ? null : PenaltyReceiptDto.From(row.LatestReceipt));
+            TreasuryPaymentGuide.Instructions(row.DecisionNumber, row.Treasury, row.DueDate),
+            row.LatestReceipt is null ? null : PenaltyReceiptDto.From(row.LatestReceipt),
+            row.DueDate,
+            late.DaysLate,
+            late.Amount,
+            row.Treasury is { IsSet: true } ? row.Treasury : null,
+            PenaltyPaymentTerms.TransferContent(row.DecisionNumber, row.PayerName),
+            row.AmountBeforeRelief,
+            row.ReliefDecisionNumber);
     }
 }
 
@@ -212,7 +257,10 @@ public sealed class SubmitPenaltyReceiptCommandValidator : AbstractValidator<Sub
     {
         RuleFor(x => x.PenaltyId).GreaterThan(0);
         RuleFor(x => x.Request.ReceiptUrl).NotEmpty().WithMessage("Tải biên lai nộp phạt lên.").MaximumLength(500);
-        RuleFor(x => x.Request.Reference).MaximumLength(100);
+        RuleFor(x => x.Request.Reference)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage(PenaltyReceiptMessages.ReferenceRequired)
+            .MaximumLength(100);
         RuleFor(x => x.Request.Note).MaximumLength(500);
     }
 }
@@ -284,9 +332,14 @@ public sealed class ListPenaltyReceiptsQueryHandler(
         var actor = await actorContext.RequireAsync(cancellationToken);
         var rows = await receipts.ListForWardAsync(
             actor.WardId, string.IsNullOrWhiteSpace(request.Status) ? null : request.Status.Trim().ToUpperInvariant(), cancellationToken);
-        return [.. rows.Select(row => new WardPenaltyReceiptDto(
-            PenaltyReceiptDto.From(row.Receipt), row.VendorName, row.Amount, row.DecisionNumber, row.ViolationLabel,
-            row.SlotCode, row.PenaltyStatus, row.ReviewedByName))];
+        return [.. rows.Select(row =>
+        {
+            // How late the payment on this receipt was, by the day the household says it paid.
+            var late = PenaltyPaymentTerms.Late(row.Amount, row.DueDate, row.Receipt.PaidOn);
+            return new WardPenaltyReceiptDto(
+                PenaltyReceiptDto.From(row.Receipt), row.VendorName, row.Amount, row.DecisionNumber, row.ViolationLabel,
+                row.SlotCode, row.PenaltyStatus, row.ReviewedByName, row.DueDate, late.DaysLate, late.Amount);
+        })];
     }
 }
 

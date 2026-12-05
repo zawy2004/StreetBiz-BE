@@ -71,6 +71,25 @@ public sealed class SlotWorkspaceHandlerTests
     }
 
     [Fact]
+    public void Each_quote_line_names_the_document_that_allows_charging_it()
+    {
+        var components = new List<FeeComponentRow>
+        {
+            new(1, "Giá dịch vụ thu gom rác", FeeBases.PerDay, 3000, 1, "Quyết định giá dịch vụ của UBND thành phố"),
+            new(2, "Tiền đặt cọc", FeeBases.Deposit, 500000, 2),
+        };
+
+        var quote = FeeQuoteCalculator.Calculate(
+            SlotId, ZonePricing.Daily(25000), 30, components, feeLegalBasis: "Nghị quyết 12/NQ-HĐND");
+
+        quote.Lines[0].LegalBasis.Should().Be("Nghị quyết 12/NQ-HĐND");
+        quote.Lines[1].LegalBasis.Should().Be("Quyết định giá dịch vụ của UBND thành phố");
+        // A line the ward has not given a basis for stays null, so the screens can flag it.
+        quote.Lines[2].LegalBasis.Should().BeNull();
+        quote.Total.Should().Be(750_000 + 90_000 + 500_000);
+    }
+
+    [Fact]
     public void A_zone_without_fee_components_quotes_the_rent_alone()
     {
         var quote = FeeQuoteCalculator.Calculate(SlotId, 25000, 10, []);

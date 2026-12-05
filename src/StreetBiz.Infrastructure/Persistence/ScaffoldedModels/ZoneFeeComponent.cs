@@ -17,5 +17,7 @@ public partial class ZoneFeeComponent
 
     public int sort_order { get; set; }
 
+    public string? legal_basis { get; set; }
+
     public virtual PricingZone zone { get; set; } = null!;
 }

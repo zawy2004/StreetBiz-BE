@@ -512,10 +512,10 @@ public sealed class WardConfigurationService(
                 ZoneHours.IsOvernight(z.available_from, z.available_to), z.regulation_ref, z.segment_from, z.segment_to,
                 z.application_deadline, slots?.Total ?? 0, slots?.Active ?? 0,
                 featureCounts.FirstOrDefault(f => f.ZoneId == z.zone_id)?.Total ?? 0,
-                components.Select(c => new ZoneFeeComponentView(c.component_id, c.component_name, c.calc_basis, c.unit_amount, c.sort_order)).ToList(),
+                components.Select(c => new ZoneFeeComponentView(c.component_id, c.component_name, c.calc_basis, c.unit_amount, c.sort_order, c.legal_basis)).ToList(),
                 ZoneToken(z, components),
                 z.price_display_unit, z.price_per_month, z.rental_mode, z.event_start_date, z.event_end_date,
-                z.quarter_discount_percent, AxisOf(z), z.planned_slots_a, z.planned_slots_b);
+                z.quarter_discount_percent, AxisOf(z), z.planned_slots_a, z.planned_slots_b, z.fee_legal_basis);
         }).ToList();
     }
 
@@ -538,6 +538,11 @@ public sealed class WardConfigurationService(
         zone.segment_from = NullIfBlank(r.SegmentFrom);
         zone.segment_to = NullIfBlank(r.SegmentTo);
         zone.application_deadline = r.ApplicationDeadline;
+        // Null means "unchanged" so a client that does not know the field keeps what is stored.
+        if (r.FeeLegalBasis is not null)
+        {
+            zone.fee_legal_basis = NullIfBlank(r.FeeLegalBasis);
+        }
 
         // price_per_day stays the only value FeeQuoteCalculator/FeeInstalmentPlanner read.
         // Entering a monthly price derives it instead of taking the submitted PricePerDay
@@ -575,6 +580,7 @@ public sealed class WardConfigurationService(
                 component_name = components[i].ComponentName.Trim(),
                 calc_basis = components[i].CalcBasis,
                 unit_amount = components[i].UnitAmount,
+                legal_basis = string.IsNullOrWhiteSpace(components[i].LegalBasis) ? null : components[i].LegalBasis!.Trim(),
                 sort_order = i,
             });
         }

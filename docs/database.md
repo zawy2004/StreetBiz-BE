@@ -190,6 +190,23 @@ Console.WriteLine(BCrypt.Net.BCrypt.HashPassword("NewPassword!1", 12));
 Never invent a hash and never put a plaintext password in `password_hash`:
 `PasswordHasher.Verify` returns false and sign-in fails without a clear error.
 
+## Payment, fine and tax additions (December 2026)
+
+All in the two SQL files (no migrations):
+
+| Where | What |
+| --- | --- |
+| `RefundTransactions` | `refunded_by`, `proof_url`, `customer_confirmed_at`, `disputed_at`, `dispute_note` (the bank reference goes in `provider_refund_reference`): the household-made refund. |
+| `Penalties` | `payment_due_date`; `treasury_account_number/name/bank` copied from the ward when the decision is issued; `amount_before_relief`, `relief_decision_number` (a waiver also sets `waived_by` / `waiver_reason`). |
+| `AdministrativeUnits` | `treasury_account_number/name/bank`: the State Treasury account the ward's decisions name. |
+| `TreasuryStatementImports`, `TreasuryStatementLines` | An imported Treasury statement and how each line matched. |
+| `PenaltyPaymentReceipts` | `treasury_line_id`, `treasury_checked_at`; index on the Treasury reference. |
+| `PayeeAccountChangeRequests` | A ward's proposed receiving account; a filtered unique index allows one `PENDING` per ward. |
+| `TaxPolicies` | `midyear_notice_month/day`, `pit_finalization_month/day` (CHECKs allow day 31 for 31-day months). |
+| `VendorTaxProfiles` | `bank_accounts_notified_at`. |
+| `TaxDeclarations` | `period_type` also accepts `HALF`. |
+| `PricingZones`, `ZoneFeeComponents` | `fee_legal_basis`, `legal_basis`: the document each fee rests on, shown on the quote and the invoice. |
+
 ## EF Core model
 
 StreetBizDB predates the EF Core code, so:

@@ -213,13 +213,52 @@ public sealed class WardFinanceServiceTests
         using var f = await Fixture.Create();
         var service = f.Service();
 
-        await service.WaivePenaltyAsync(Officer, 1, "Khiếu nại đúng, biên bản lập nhầm", default);
+        await service.WaivePenaltyAsync(Officer, 1, "Khiếu nại đúng, biên bản lập nhầm", "07/QĐ-MP", default);
 
         var penalty = await f.Db.Penalties.AsNoTracking().SingleAsync(p => p.penalty_id == 1);
         Assert.Equal(PenaltyStatuses.Waived, penalty.penalty_status);
         Assert.Equal(1, penalty.waived_by);
         Assert.Equal("Khiếu nại đúng, biên bản lập nhầm", penalty.waiver_reason);
-        await Assert.ThrowsAsync<DomainRuleException>(() => service.WaivePenaltyAsync(Officer, 1, "Lần hai", default));
+        Assert.Equal("07/QĐ-MP", penalty.relief_decision_number);
+        await Assert.ThrowsAsync<DomainRuleException>(() => service.WaivePenaltyAsync(Officer, 1, "Lần hai", "08/QĐ-MP", default));
+    }
+
+    [Fact]
+    public async Task Only_an_officer_who_may_impose_a_fine_may_waive_or_reduce_it()
+    {
+        using var f = await Fixture.Create();
+        var service = f.Service();
+        var patrol = Officer with { SanctionAuthorityTitle = null };
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => service.WaivePenaltyAsync(patrol, 1, "Lý do", "07/QĐ-MP", default));
+        await Assert.ThrowsAsync<ForbiddenException>(() => service.ReducePenaltyAsync(patrol, 1, 250_000m, "07/QĐ-GP", "Lý do", default));
+        Assert.Equal(PenaltyStatuses.Unpaid, (await f.Db.Penalties.AsNoTracking().SingleAsync(p => p.penalty_id == 1)).penalty_status);
+    }
+
+    [Fact]
+    public async Task A_reduced_fine_keeps_its_original_amount_and_the_relief_decision()
+    {
+        using var f = await Fixture.Create();
+        var service = f.Service();
+
+        await Assert.ThrowsAsync<WardException>(() => service.ReducePenaltyAsync(Officer, 1, 500_000m, "07/QĐ-GP", "Hoàn cảnh khó khăn", default));
+        await service.ReducePenaltyAsync(Officer, 1, 250_000m, "07/QĐ-GP", "Hoàn cảnh khó khăn", default);
+        await service.ReducePenaltyAsync(Officer, 1, 200_000m, "08/QĐ-GP", "Bổ sung xác nhận", default);
+
+        var penalty = await f.Db.Penalties.AsNoTracking().SingleAsync(p => p.penalty_id == 1);
+        Assert.Equal(200_000m, penalty.amount);
+        Assert.Equal(500_000m, penalty.amount_before_relief);
+        Assert.Equal("08/QĐ-GP", penalty.relief_decision_number);
+        Assert.Equal(PenaltyStatuses.Unpaid, penalty.penalty_status);
+    }
+
+    [Fact]
+    public async Task The_ward_never_records_a_fine_as_money_it_took()
+    {
+        using var f = await Fixture.Create();
+
+        await Assert.ThrowsAsync<DomainRuleException>(() => f.Service().RecordOfflinePaymentAsync(
+            Officer, new RecordOfflinePaymentRequest("PENALTY", 1, "CASH", "BL-1", null), default));
     }
 
     [Fact]

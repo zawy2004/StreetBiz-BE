@@ -270,7 +270,9 @@ public sealed class TaxRulesTests
     {
         var codes = TaxObligations.For("G1", Policy(), hasTaxCode: false, eInvoiceRegistered: false);
 
-        codes.Select(o => o.Code).Should().Equal("NO_VAT_PIT", "REGISTER_TAX_CODE", "KEEP_REVENUE_BOOK", "ANNUAL_REVENUE_NOTICE");
+        codes.Select(o => o.Code).Should().Equal(
+            "NO_VAT_PIT", "REGISTER_TAX_CODE", "KEEP_REVENUE_BOOK", "ANNUAL_REVENUE_NOTICE", "BANK_ACCOUNTS_NOTICE");
+        codes.Single(o => o.Code == "BANK_ACCOUNTS_NOTICE").Done.Should().BeFalse();
         codes.Single(o => o.Code == "REGISTER_TAX_CODE").Done.Should().BeFalse();
         codes.Should().NotContain(o => o.Code == "EINVOICE");
     }
@@ -291,6 +293,8 @@ public sealed class TaxRulesTests
     public void Groups_3_and_4_have_their_own_extra_duties()
     {
         TaxObligations.For("G3", Policy(), true, true).Should().Contain(o => o.Code == "PROFIT_METHOD");
+        // Above 3 tỷ the income method is compulsory: group 4 too, not only group 3.
+        TaxObligations.For("G4", Policy(), true, true).Should().Contain(o => o.Code == "PROFIT_METHOD");
         TaxObligations.For("G4", Policy(), true, true).Single(o => o.Code == "DECLARE_PERIODIC").Title
             .Should().Contain("theo tháng");
     }
@@ -341,4 +345,55 @@ public sealed class TaxRulesTests
     [InlineData(850_000, "850.000 đồng")]
     public void Money_is_written_the_way_it_is_said(long value, string expected) =>
         TaxFormat.Money(value).Should().Be(expected);
+
+    // ------------------------------------------------------- 2026: two notices, finalisation
+
+    private static TaxPolicyRow TwoNotices() =>
+        Policy() with { MidyearNoticeMonth = 7, MidyearNoticeDay = 31, PitFinalizationMonth = 3, PitFinalizationDay = 31 };
+
+    [Fact]
+    public void A_year_with_a_midyear_notice_has_two_notices_and_four_quarters()
+    {
+        var periods = TaxCalendar.Periods(2026, TwoNotices());
+
+        periods.Select(p => (p.Type, p.No)).Should().Equal(
+            ("HALF", 1), ("YEAR", 0), ("QUARTER", 1), ("QUARTER", 2), ("QUARTER", 3), ("QUARTER", 4));
+        var half = periods[0];
+        half.Start.Should().Be(new DateOnly(2026, 1, 1));
+        half.End.Should().Be(new DateOnly(2026, 6, 30));
+        half.Due.Should().Be(new DateOnly(2026, 7, 31));
+        var rest = periods[1];
+        rest.Label.Should().Contain("6 tháng cuối năm 2026");
+        rest.Start.Should().Be(new DateOnly(2026, 7, 1));
+        rest.Due.Should().Be(new DateOnly(2027, 1, 31));
+        TaxCalendar.Find(2026, "HALF", 1, TwoNotices()).Should().Be(half);
+        // A year with one notice has no half-year period.
+        TaxCalendar.Find(2026, "HALF", 1, Policy()).Should().BeNull();
+        TaxCalendar.Periods(2026, Policy()).Should().HaveCount(5);
+    }
+
+    [Fact]
+    public void The_notice_obligation_names_both_dates_and_finalisation_is_due_the_next_year()
+    {
+        var group1 = TaxObligations.For("G1", TwoNotices(), true, false, bankAccountsNotified: true);
+        group1.Single(o => o.Code == "ANNUAL_REVENUE_NOTICE").Detail.Should().Contain("31/07").And.Contain("31/01");
+        group1.Single(o => o.Code == "BANK_ACCOUNTS_NOTICE").Done.Should().BeTrue();
+        group1.Should().NotContain(o => o.Code == "PIT_FINALIZATION");
+
+        var group2 = TaxObligations.For("G2", TwoNotices(), true, false);
+        group2.Single(o => o.Code == "PIT_FINALIZATION").Detail.Should().Contain("31/03/2027");
+        TaxCalendar.PitFinalizationDue(2026, Policy()).Should().BeNull();
+    }
+
+    [Fact]
+    public void Above_the_group_2_ceiling_the_revenue_method_is_not_allowed()
+    {
+        var small = TaxEstimator.Estimate(2_000_000_000m, Policy(), Food, costRatio: 0.9m);
+        var large = TaxEstimator.Estimate(5_000_000_000m, Policy(), Food, costRatio: 0.99m);
+
+        small.RevenueMethodAllowed.Should().BeTrue();
+        large.RevenueMethodAllowed.Should().BeFalse();
+        // Even if the revenue method were cheaper, it is not an option above 3 tỷ.
+        large.Cheaper.Should().Be("PROFIT");
+    }
 }

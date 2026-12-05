@@ -22,9 +22,10 @@ public static class FeeQuoteCalculator
         ZonePricing pricing,
         int termDays,
         IReadOnlyList<FeeComponentRow> components,
-        bool isRenewal = false)
+        bool isRenewal = false,
+        string? feeLegalBasis = null)
     {
-        var lines = new List<FeeQuoteLineDto> { RentLine(pricing, termDays) };
+        var lines = new List<FeeQuoteLineDto> { RentLine(pricing, termDays, feeLegalBasis) };
 
         // A whole number of quarters earns the zone's discount, on the rent only.
         if (pricing.BillsByMonth
@@ -34,7 +35,7 @@ public static class FeeQuoteCalculator
             var discount = decimal.Round(lines[0].Amount * percent / 100m, 0, MidpointRounding.AwayFromZero);
             lines.Add(new FeeQuoteLineDto(
                 "DISCOUNT", $"Khuyến mãi thuê theo quý (-{percent:0.##}%)", lines[0].CalcBasis,
-                -discount, 1, -discount));
+                -discount, 1, -discount, feeLegalBasis));
         }
 
         foreach (var component in components)
@@ -48,7 +49,7 @@ public static class FeeQuoteCalculator
             lines.Add(new FeeQuoteLineDto(
                 component.CalcBasis == FeeBases.Deposit ? "DEPOSIT" : "FEE",
                 component.ComponentName, component.CalcBasis, component.UnitAmount, quantity,
-                component.UnitAmount * quantity));
+                component.UnitAmount * quantity, component.LegalBasis));
         }
 
         var baseFee = lines.Where(l => l.Kind is "RENT" or "DISCOUNT").Sum(l => l.Amount);
@@ -60,16 +61,16 @@ public static class FeeQuoteCalculator
     }
 
     /// <summary>A STANDARD zone's whole-month term is billed by the month; anything else by the day.</summary>
-    private static FeeQuoteLineDto RentLine(ZonePricing pricing, int termDays)
+    private static FeeQuoteLineDto RentLine(ZonePricing pricing, int termDays, string? feeLegalBasis)
     {
         if (pricing.BillsByMonth && termDays % RentalTerms.MonthDays == 0)
         {
             var months = termDays / RentalTerms.MonthDays;
             return new FeeQuoteLineDto(
-                "RENT", null, FeeBases.PerMonth, pricing.MonthlyPrice, months, pricing.MonthlyPrice * months);
+                "RENT", null, FeeBases.PerMonth, pricing.MonthlyPrice, months, pricing.MonthlyPrice * months, feeLegalBasis);
         }
 
         return new FeeQuoteLineDto(
-            "RENT", null, FeeBases.PerDay, pricing.PricePerDay, termDays, pricing.PricePerDay * termDays);
+            "RENT", null, FeeBases.PerDay, pricing.PricePerDay, termDays, pricing.PricePerDay * termDays, feeLegalBasis);
     }
 }
