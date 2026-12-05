@@ -31,8 +31,8 @@ public sealed class SearchSlotsQueryValidator : AbstractValidator<SearchSlotsQue
     public SearchSlotsQueryValidator()
     {
         RuleFor(x => x)
-            .Must(HaveCenterOrBoundingBoxOrZone)
-            .WithMessage("Provide either lat/lng/radiusMeters, minLat/maxLat/minLng/maxLng, or zoneId.");
+            .Must(HaveCenterOrBoundingBoxOrZoneOrWard)
+            .WithMessage("Provide either lat/lng/radiusMeters, minLat/maxLat/minLng/maxLng, zoneId or wardUnitId.");
 
         // A point off the globe (lat 200) would otherwise search a box no slot can be in and
         // answer an empty 200, hiding the client's bug behind "no slots here".
@@ -57,11 +57,12 @@ public sealed class SearchSlotsQueryValidator : AbstractValidator<SearchSlotsQue
     private const string LatitudeRange = "Latitude must be between -90 and 90.";
     private const string LongitudeRange = "Longitude must be between -180 and 180.";
 
-    private static bool HaveCenterOrBoundingBoxOrZone(SearchSlotsQuery query)
+    // A ward on its own is a bounded search too: a vendor lists every street of the ward they trade in.
+    private static bool HaveCenterOrBoundingBoxOrZoneOrWard(SearchSlotsQuery query)
     {
         var hasCenter = query.Lat.HasValue && query.Lng.HasValue && query.RadiusMeters.HasValue;
         var hasBox = query.MinLat.HasValue && query.MaxLat.HasValue && query.MinLng.HasValue && query.MaxLng.HasValue;
-        return hasCenter || hasBox || query.ZoneId.HasValue;
+        return hasCenter || hasBox || query.ZoneId.HasValue || query.WardUnitId.HasValue;
     }
 }
 

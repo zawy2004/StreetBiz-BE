@@ -243,8 +243,15 @@ public static class AiInsightRules
             return new PriceBaselineResult(PriceDirections.InsufficientData, currentPricePerDay, currentPricePerDay, currentPricePerDay);
         }
 
-        var min = CeilTo1000(currentPricePerDay * 0.8m);
-        var max = FloorTo1000(currentPricePerDay * 1.2m);
+        // Within +-20% and within what a zone may be priced at. A day price derived from a monthly
+        // one need not be a round thousand (45.000/month is 1.500/day), and then +-20% holds no
+        // round thousand at all: the range closes onto the nearest one the zone may take.
+        var min = Math.Max(ZoneLimits.MinPricePerDay, CeilTo1000(currentPricePerDay * 0.8m));
+        var max = Math.Min(ZoneLimits.MaxPricePerDay, FloorTo1000(currentPricePerDay * 1.2m));
+        if (min > max)
+        {
+            min = max = Math.Clamp(Round1000(currentPricePerDay), ZoneLimits.MinPricePerDay, ZoneLimits.MaxPricePerDay);
+        }
 
         string direction;
         decimal baseline;
