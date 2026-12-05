@@ -27,6 +27,7 @@ public sealed class TaxDocumentRenderer : ITaxDocumentRenderer
     {
         using var workbook = new XLWorkbook();
         WriteBookSummary(workbook.Worksheets.Add("Tổng hợp"), book);
+        WriteDetailBook(workbook.Worksheets.Add("Sổ chi tiết doanh thu"), book);
         WriteBookDays(workbook.Worksheets.Add("Sổ doanh thu"), book);
         WriteBookEntries(workbook.Worksheets.Add("Khoản đã ghi"), book.Entries);
         WriteBookFilings(workbook.Worksheets.Add("Kê khai"), book.Filings);
@@ -34,6 +35,232 @@ public sealed class TaxDocumentRenderer : ITaxDocumentRenderer
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();
+    }
+
+    /// <summary>
+    /// The revenue book laid out like the household accounting book for revenue (sổ chi tiết doanh
+    /// thu bán hàng hoá, dịch vụ, mẫu S1a-HKD): date recorded, voucher number and date, description,
+    /// revenue, remarks; with a total per month. StreetBiz orders are one line per day (the orders are
+    /// the vouchers); direct sales are one line per entry the household recorded.
+    /// </summary>
+    private static void WriteDetailBook(IXLWorksheet sheet, TaxBookExport book)
+    {
+        sheet.Cell(1, 1).Value = $"HỘ, CÁ NHÂN KINH DOANH: {book.BusinessName ?? book.VendorName}";
+        sheet.Cell(2, 1).Value = $"Chủ hộ: {book.VendorName}    Mã số thuế: {(string.IsNullOrWhiteSpace(book.TaxCode) ? "................" : book.TaxCode)}";
+        sheet.Cell(3, 1).Value = "SỔ CHI TIẾT DOANH THU BÁN HÀNG HÓA, DỊCH VỤ";
+        sheet.Cell(3, 1).Style.Font.SetBold().Font.SetFontSize(13);
+        sheet.Cell(4, 1).Value = $"Năm {book.TaxYear} · Ngành nghề: {book.IndustryName}";
+        foreach (var row in new[] { 1, 2, 3, 4 })
+        {
+            sheet.Range(row, 1, row, 6).Merge();
+        }
+
+        Header(sheet.Row(6), "Ngày, tháng ghi sổ", "Số hiệu chứng từ", "Ngày, tháng chứng từ", "Diễn giải", "Doanh thu (đ)", "Ghi chú");
+        var line = 7;
+        var monthTotals = new List<int>();
+        var directByDay = book.Entries.Where(entry => !entry.Voided)
+            .GroupBy(entry => entry.Date)
+            .ToDictionary(group => group.Key, group => group.OrderBy(entry => entry.CreatedAt).ToList());
+        var sequence = 0;
+        for (var month = 1; month <= 12; month++)
+        {
+            var monthStart = line;
+            foreach (var day in book.Days.Where(day => day.Date.Month == month).OrderBy(day => day.Date))
+            {
+                if (day.Online > 0)
+                {
+                    WriteDetailLine(sheet, line++, day.Date, $"SB-{day.Date:yyyyMMdd}",
+                        $"Doanh thu đơn hàng StreetBiz ({day.OnlineOrders} đơn)", day.Online, "Theo đơn đã hoàn tất");
+                }
+
+                foreach (var entry in directByDay.GetValueOrDefault(day.Date) ?? [])
+                {
+                    sequence++;
+                    WriteDetailLine(sheet, line++, entry.Date, $"BTT-{sequence:0000}",
+                        $"Bán trực tiếp ({ChannelLabel(entry.Channel)})", entry.Amount, entry.Note ?? "");
+                }
+            }
+
+            if (line == monthStart)
+            {
+                continue;
+            }
+
+            sheet.Cell(line, 4).Value = $"Cộng tháng {month}";
+            sheet.Cell(line, 5).FormulaA1 = $"SUM(E{monthStart}:E{line - 1})";
+            sheet.Cell(line, 5).Style.NumberFormat.Format = MoneyFormat;
+            sheet.Range(line, 1, line, 6).Style.Font.SetBold();
+            monthTotals.Add(line);
+            line++;
+        }
+
+        sheet.Cell(line, 4).Value = "Tổng cộng cả năm";
+        sheet.Cell(line, 5).FormulaA1 = monthTotals.Count == 0 ? "0" : string.Join("+", monthTotals.Select(row => $"E{row}"));
+        sheet.Cell(line, 5).Style.NumberFormat.Format = MoneyFormat;
+        sheet.Range(line, 1, line, 6).Style.Font.SetBold().Border.SetTopBorder(XLBorderStyleValues.Thin);
+        line += 2;
+        sheet.Cell(line, 1).Value =
+            "Bố cục theo mẫu sổ chi tiết doanh thu của hộ kinh doanh (S1a-HKD). Đối chiếu mẫu đang có hiệu lực (Thông tư 18/2026/TT-BTC " +
+            "và văn bản sửa đổi) trước khi dùng làm sổ kế toán. " + TaxMessages.Disclaimer;
+        sheet.Range(line, 1, line, 6).Merge().Style.Font.SetItalic().Alignment.SetWrapText();
+        sheet.Row(line).Height = 46;
+
+        sheet.SheetView.FreezeRows(6);
+        double[] widths = [14, 16, 14, 44, 16, 30];
+        for (var column = 0; column < widths.Length; column++)
+        {
+            sheet.Column(column + 1).Width = widths[column];
+        }
+    }
+
+    private static void WriteDetailLine(
+        IXLWorksheet sheet, int row, DateOnly date, string voucher, string description, decimal amount, string remarks)
+    {
+        foreach (var column in new[] { 1, 3 })
+        {
+            sheet.Cell(row, column).Value = date.ToDateTime(TimeOnly.MinValue);
+            sheet.Cell(row, column).Style.DateFormat.Format = "dd/MM/yyyy";
+        }
+
+        sheet.Cell(row, 2).Value = voucher;
+        sheet.Cell(row, 4).Value = description;
+        Money(sheet.Cell(row, 5), amount);
+        sheet.Cell(row, 6).Value = remarks;
+    }
+
+    private static string ChannelLabel(string channel) => channel switch
+    {
+        "CASH" => "tiền mặt",
+        "BANK_TRANSFER" => "chuyển khoản",
+        "EWALLET" => "ví điện tử",
+        _ => "khác",
+    };
+
+    // --------------------------------------------------------------------- filing sheet
+
+    public byte[] RenderFilingSheetPdf(TaxFilingSheetDto sheet, DateTime printedAtUtc)
+    {
+        FinanceDocumentRenderer.EnsureFonts();
+        return Document.Create(document => document.Page(page =>
+        {
+            page.Size(PageSizes.A4);
+            page.Margin(36);
+            page.DefaultTextStyle(style => style.FontFamily(Font).FontSize(9.5f).FontColor(Colors.Grey.Darken4));
+
+            page.Header().Column(column =>
+            {
+                column.Item().Text("Nền tảng quản lý vỉa hè StreetBiz").FontSize(8).FontColor(Colors.Grey.Darken1);
+                column.Item().PaddingTop(6).Text("BẢN NHÁP SỐ LIỆU ĐỂ TỰ KHAI THUẾ").FontSize(16).Bold();
+                column.Item().Text($"{sheet.Label} · Mẫu {sheet.FormCode}: {sheet.FormName}").FontColor(Colors.Grey.Darken1);
+                column.Item().PaddingTop(4).Background(Colors.Amber.Lighten4).Padding(6)
+                    .Text("Không phải tờ khai thuế. StreetBiz không khai, không nộp thuế thay hộ. Hộ tự khai trên eTax Mobile, " +
+                          "Cổng thuế điện tử hoặc tại Thuế cơ sở, và tự chịu trách nhiệm về số liệu đã khai.")
+                    .FontSize(8.5f).Bold();
+            });
+
+            page.Content().PaddingVertical(14).Column(column =>
+            {
+                column.Spacing(10);
+                column.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(columns =>
+                    {
+                        columns.ConstantColumn(120);
+                        columns.RelativeColumn();
+                    });
+                    Row(table, "Chủ hộ", sheet.VendorName);
+                    Row(table, "Hộ kinh doanh", sheet.BusinessName);
+                    Row(table, "Mã số thuế", string.IsNullOrWhiteSpace(sheet.TaxCode) ? "Chưa khai trên StreetBiz" : sheet.TaxCode);
+                    Row(table, "Ngành nghề", $"{sheet.IndustryName} (GTGT {sheet.VatRate:P1}, TNCN {sheet.PitRate:P1} trên doanh thu)");
+                    Row(table, "Kỳ", $"{sheet.Start:dd/MM/yyyy} – {sheet.End:dd/MM/yyyy}, hạn nộp {sheet.DueDate:dd/MM/yyyy}");
+                });
+
+                column.Item().Background(Colors.Grey.Lighten4).Padding(10).Column(box =>
+                {
+                    box.Item().Row(row =>
+                    {
+                        row.RelativeItem().Text("Doanh thu của kỳ (StreetBiz ghi nhận)").Bold();
+                        row.AutoItem().Text($"{sheet.Total.ToString("N0", Vietnamese)} đ").FontSize(15).Bold();
+                    });
+                    box.Item().PaddingTop(4).Text(
+                        $"Đơn hàng StreetBiz {sheet.Online.ToString("N0", Vietnamese)} đ + bán trực tiếp {sheet.Recorded.ToString("N0", Vietnamese)} đ")
+                        .FontColor(Colors.Grey.Darken1);
+                    box.Item().PaddingTop(4).Text(
+                        $"Luỹ kế từ đầu năm đến hết kỳ: {sheet.CumulativeThroughEnd.ToString("N0", Vietnamese)} đ · ngưỡng {TaxFormat.Money(sheet.Threshold)}")
+                        .FontColor(Colors.Grey.Darken1);
+                    if (sheet.VatEstimate is { } vat && sheet.PitEstimate is { } pit)
+                    {
+                        box.Item().PaddingTop(6).Text(
+                            $"Thuế tham khảo của kỳ: GTGT {vat.ToString("N0", Vietnamese)} đ · TNCN {pit.ToString("N0", Vietnamese)} đ").Bold();
+                        if (sheet.PitNote is { } note)
+                        {
+                            box.Item().Text(note).FontSize(8).FontColor(Colors.Grey.Darken1);
+                        }
+                    }
+                });
+
+                if (sheet.Months.Count > 0)
+                {
+                    column.Item().Text("Doanh thu theo tháng trong kỳ").FontSize(11).Bold();
+                    column.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(columns =>
+                        {
+                            columns.RelativeColumn(1.2f);
+                            columns.RelativeColumn(2);
+                            columns.RelativeColumn(2);
+                            columns.RelativeColumn(2);
+                        });
+                        table.Header(header =>
+                        {
+                            foreach (var title in new[] { "Tháng", "Đơn hàng StreetBiz", "Bán trực tiếp", "Tổng" })
+                            {
+                                header.Cell().Background(Colors.Grey.Lighten3).Padding(4).Text(title).Bold();
+                            }
+                        });
+                        foreach (var month in sheet.Months)
+                        {
+                            table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text($"Tháng {month.Month}");
+                            MoneyCell(table, month.Online);
+                            MoneyCell(table, month.Recorded);
+                            MoneyCell(table, month.Total);
+                        }
+                    });
+                }
+
+                column.Item().Text("Các bước tự khai").FontSize(11).Bold();
+                column.Item().Column(steps =>
+                {
+                    for (var index = 0; index < sheet.Steps.Count; index++)
+                    {
+                        var number = index + 1;
+                        steps.Item().PaddingBottom(3).Row(row =>
+                        {
+                            row.ConstantItem(18).Text($"{number}.").Bold();
+                            row.RelativeItem().Text(sheet.Steps[index]);
+                        });
+                    }
+                });
+
+                column.Item().Text("Kênh khai, nộp chính thức").FontSize(11).Bold();
+                foreach (var channel in sheet.Channels)
+                {
+                    column.Item().Text(text =>
+                    {
+                        text.Span($"{channel.Name}: ").Bold();
+                        text.Span(channel.Description);
+                    });
+                }
+
+                column.Item().Text(sheet.FormsNote).FontSize(8).FontColor(Colors.Grey.Darken1);
+            });
+
+            page.Footer().Column(column =>
+            {
+                column.Item().Text(sheet.Disclaimer).FontSize(7).FontColor(Colors.Grey.Darken1);
+                column.Item().PaddingTop(2).Text($"In lúc {Local(printedAtUtc):HH:mm dd/MM/yyyy}").FontSize(7).FontColor(Colors.Grey.Medium);
+            });
+        })).GeneratePdf();
     }
 
     private static void WriteBookSummary(IXLWorksheet sheet, TaxBookExport book)

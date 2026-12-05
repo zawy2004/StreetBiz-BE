@@ -43,7 +43,9 @@ public sealed record WardReceiptRow(
     decimal Amount,
     string? PaymentProvider,
     string? ProviderReference,
-    string? PaymentStatus);
+    string? PaymentStatus,
+    /// <summary>The refundable deposit inside Amount (a fee's first instalment): not State revenue.</summary>
+    decimal DepositAmount = 0m);
 
 /// <summary>One receipt issued inside a ward during a report period (the "bảng kê thu").</summary>
 public sealed record WardInvoiceRow(

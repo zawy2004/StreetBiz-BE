@@ -76,7 +76,8 @@ internal static class TaxStandings
         var industry = IndustryOf(policy, profile?.IndustryCode);
         return new TaxProfileDto(
             profile is not null, profile?.TaxCode, industry.Code, industry.Name,
-            profile?.EInvoiceRegistered ?? false, profile?.ShareRevenueWithWard ?? false, profile?.ConsentUpdatedAt);
+            profile?.EInvoiceRegistered ?? false, profile?.ShareRevenueWithWard ?? false, profile?.ConsentUpdatedAt,
+            profile?.BankAccountsNotifiedAt);
     }
 
     public static IReadOnlyList<TaxMonthRevenueDto> Months(IReadOnlyList<RevenueDayRow> days) =>
@@ -115,7 +116,9 @@ internal static class TaxPeriodViews
             result.Add(new TaxPeriodDto(
                 period.Type, period.No, period.Label, period.Start, period.End, period.Due, status, required,
                 required && TaxCalendar.CanFile(period, today), systemRevenue,
-                filing is null ? null : FilingDto(filing)));
+                filing is null ? null : FilingDto(filing),
+                // Declared less than StreetBiz now records for the period: worth a second look.
+                filing is not null && filing.RevenueDeclared < systemRevenue));
         }
 
         return result;
@@ -127,7 +130,7 @@ internal static class TaxPeriodViews
     /// </summary>
     public static bool IsRequired(TaxPeriod period, DateOnly today, IReadOnlyList<RevenueDayRow> days, TaxPolicyRow policy)
     {
-        if (period.Type == TaxPeriodTypes.Year)
+        if (period.Type is TaxPeriodTypes.Year or TaxPeriodTypes.Half)
         {
             return true;
         }
@@ -205,7 +208,7 @@ public sealed class GetTaxOverviewQueryHandler(
                 projection.Enough, projection.DaysOfData, projection.DailyRate, projection.ProjectedRevenue,
                 TaxGroups.Of(projectedRevenue, policy), ThresholdLevels.Of(projectedRevenue, policy),
                 projection.WillCross, projection.CrossingDate),
-            [.. TaxObligations.For(standing.Group, policy, hasTaxCode, eInvoice).Select(Obligation)],
+            [.. TaxObligations.For(standing.Group, policy, hasTaxCode, eInvoice, standing.Profile?.BankAccountsNotifiedAt is not null).Select(Obligation)],
             standing.Group == TaxGroups.One
                 ? [.. TaxObligations.OnceOver(TaxGroups.Two, policy, eInvoice).Select(Obligation)]
                 : [],
@@ -403,6 +406,13 @@ public sealed class UpdateTaxProfileCommandHandler(
             request.Request.ShareRevenueWithWard,
             now,
             cancellationToken);
+        if (request.Request.BankAccountsNotified is { } notified
+            && notified != (profile.BankAccountsNotifiedAt is not null))
+        {
+            profile = await repository.SetBankAccountsNotifiedAsync(
+                vendorId, TaxStandings.UserId(currentUser), notified, now, cancellationToken);
+        }
+
         return TaxStandings.ProfileDto(profile, policy);
     }
 }
@@ -463,7 +473,7 @@ public sealed class GetTaxEstimateQueryHandler(
             estimate.Vat, estimate.PitBase, estimate.PitOnRevenue, estimate.TotalOnRevenue, estimate.EffectiveRate,
             estimate.CostRatio, estimate.Profit, estimate.PitProfitRate, estimate.PitOnProfit, estimate.TotalOnProfit,
             estimate.Cheaper, standing.Policy.PitDeductsThreshold, standing.Policy.RevenueThreshold,
-            standing.Policy.LegalBasis, TaxMessages.Disclaimer);
+            standing.Policy.LegalBasis, TaxMessages.Disclaimer, estimate.RevenueMethodAllowed);
     }
 }
 
@@ -505,8 +515,8 @@ public sealed class ConfirmTaxFilingCommandValidator : AbstractValidator<Confirm
     public ConfirmTaxFilingCommandValidator()
     {
         RuleFor(x => x.Year).InclusiveBetween(2026, 2100);
-        RuleFor(x => x.PeriodType).Must(type => type is TaxPeriodTypes.Year or TaxPeriodTypes.Quarter)
-            .WithMessage("Loại kỳ phải là YEAR hoặc QUARTER.");
+        RuleFor(x => x.PeriodType).Must(type => type is TaxPeriodTypes.Year or TaxPeriodTypes.Quarter or TaxPeriodTypes.Half)
+            .WithMessage("Loại kỳ phải là YEAR, HALF hoặc QUARTER.");
         RuleFor(x => x.PeriodNo).InclusiveBetween(0, 4);
         RuleFor(x => x.Request.RevenueDeclared)
             .GreaterThanOrEqualTo(0).WithMessage("Doanh thu đã khai không được âm.")
@@ -585,7 +595,7 @@ public sealed class DeleteTaxFilingCommandValidator : AbstractValidator<DeleteTa
     public DeleteTaxFilingCommandValidator()
     {
         RuleFor(x => x.Year).InclusiveBetween(2026, 2100);
-        RuleFor(x => x.PeriodType).Must(type => type is TaxPeriodTypes.Year or TaxPeriodTypes.Quarter);
+        RuleFor(x => x.PeriodType).Must(type => type is TaxPeriodTypes.Year or TaxPeriodTypes.Quarter or TaxPeriodTypes.Half);
         RuleFor(x => x.PeriodNo).InclusiveBetween(0, 4);
     }
 }

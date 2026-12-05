@@ -124,8 +124,8 @@ centre lines, with every slot AVAILABLE: Trần Hưng Đạo on the east bank of
 (`AH-THD`, `THD-01..12`) and Phạm Văn Đồng towards the beach (`AH-PVD`, `PVD-01..08`), both
 in ward 12 An Hải (officer `0983000003`), and the Võ Nguyên Giáp beach promenade (`NHS-VNG`,
 `VNG-01..08`, sea side only) in ward 14 Ngũ Hành Sơn (officer `0983000014`). It then gives
-every zone its street axis and planned positions per side, so the ward's slot plan
-(`/ward/slots/editor` → Sơ đồ) opens ready.
+every zone one stretch of street (`ZoneStreetSegments`) with its planned positions per side,
+so the ward's slot plan (`/ward/slots/editor` → Sơ đồ) opens ready.
 
 Section 17 adds Đà Nẵng's night markets as EVENT zones (rented by the day, 17:00-23:00,
 open from the day the seed runs for 45 days), every slot AVAILABLE: Chợ đêm Sơn Trà on Mai Hắc
@@ -190,6 +190,24 @@ Console.WriteLine(BCrypt.Net.BCrypt.HashPassword("NewPassword!1", 12));
 
 Never invent a hash and never put a plaintext password in `password_hash`:
 `PasswordHasher.Verify` returns false and sign-in fails without a clear error.
+
+## Payment, fine and tax additions (December 2026)
+
+All in the two SQL files (no migrations):
+
+| Where | What |
+| --- | --- |
+| `RefundTransactions` | `refunded_by`, `proof_url`, `customer_confirmed_at`, `disputed_at`, `dispute_note` (the bank reference goes in `provider_refund_reference`): the household-made refund. |
+| `Penalties` | `payment_due_date`; `treasury_account_number/name/bank` copied from the ward when the decision is issued; `amount_before_relief`, `relief_decision_number` (a waiver also sets `waived_by` / `waiver_reason`). |
+| `AdministrativeUnits` | `treasury_account_number/name/bank`: the State Treasury account the ward's decisions name. |
+| `TreasuryStatementImports`, `TreasuryStatementLines` | An imported Treasury statement and how each line matched. |
+| `PenaltyPaymentReceipts` | `treasury_line_id`, `treasury_checked_at`; index on the Treasury reference. |
+| `PayeeAccountChangeRequests` | A ward's proposed receiving account; a filtered unique index allows one `PENDING` per ward. |
+| `TaxPolicies` | `midyear_notice_month/day`, `pit_finalization_month/day` (CHECKs allow day 31 for 31-day months). |
+| `VendorTaxProfiles` | `bank_accounts_notified_at`. |
+| `TaxDeclarations` | `period_type` also accepts `HALF`. |
+| `PricingZones`, `ZoneFeeComponents` | `fee_legal_basis`, `legal_basis`: the document each fee rests on, shown on the quote and the invoice. |
+| `ZoneStreetSegments` | The stretches of street a zone's slot plan is drawn along, one plan each (a zone on a bending street, or in two places, has several), with the planned positions per side. Replaces the single axis once kept on `PricingZones` (`street_start/end_*`, `planned_slots_a/b`). |
 
 ## EF Core model
 

@@ -5,6 +5,7 @@ using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.AiMarketplace;
 using StreetBiz.Application.Features.FoodSafety;
+using StreetBiz.Application.Features.OrderRefunds;
 using StreetBiz.Application.Features.PenaltyReceipts;
 using StreetBiz.Application.Features.WardSlots;
 
@@ -25,7 +26,8 @@ public sealed class UploadsController(
     IBusinessRegistrationRepository registrations,
     IFoodSafetyService foodSafety,
     IAiMarketplaceRepository vendorReports,
-    IPenaltyReceiptRepository penaltyReceipts) : ControllerBase
+    IPenaltyReceiptRepository penaltyReceipts,
+    IOrderRefundRepository orderRefunds) : ControllerBase
 {
     /// <summary>
     /// Longest edge a stored evidence photo keeps. Larger than a public photo's because an officer
@@ -124,7 +126,8 @@ public sealed class UploadsController(
         }
 
         if (currentUser.UserId != ownerUserId
-            && !await IsReviewingWardOfficerAsync(ownerUserId, fileName, cancellationToken))
+            && !await IsReviewingWardOfficerAsync(ownerUserId, fileName, cancellationToken)
+            && !await IsRefundedCustomerAsync(ownerUserId, fileName, cancellationToken))
         {
             throw new ForbiddenException(AppMessages.Forbidden);
         }
@@ -163,6 +166,13 @@ public sealed class UploadsController(
             || await vendorReports.ReportEvidenceBelongsToWardAsync(url, actor.WardId, cancellationToken)
             || await penaltyReceipts.ReceiptBelongsToWardAsync(url, actor.WardId, cancellationToken);
     }
+
+    /// <summary>A customer may open the proof a household attached to the refund of the customer's own order.</summary>
+    private async Task<bool> IsRefundedCustomerAsync(long ownerUserId, string fileName, CancellationToken cancellationToken) =>
+        currentUser.UserId is { } userId
+        && currentUser.RoleCode == RoleCodes.Customer
+        && await orderRefunds.ProofBelongsToCustomerAsync(
+            EvidenceFiles.BuildUrl(ownerUserId, fileName), userId, cancellationToken);
 
     private static ValidationAppException FileError(string message) =>
         new(new Dictionary<string, string[]> { ["File"] = [message] });

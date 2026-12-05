@@ -32,5 +32,9 @@ public partial class PenaltyPaymentReceipt
 
     public string? review_note { get; set; }
 
+    public long? treasury_line_id { get; set; }
+
+    public DateTime? treasury_checked_at { get; set; }
+
     public virtual Penalty penalty { get; set; } = null!;
 }

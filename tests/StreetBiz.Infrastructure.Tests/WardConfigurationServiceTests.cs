@@ -247,95 +247,106 @@ public sealed class WardConfigurationServiceTests
     #endregion
 
     #region WARD-02
-    // About 222 m running north along the zone's slots.
+    // About 222 m running north along the zone's slots, and a second stretch further north.
     private static readonly ZoneStreetAxisDto StreetAxis = new(16.057000m, 108.219950m, 16.059000m, 108.219950m);
+    private static readonly ZoneStreetAxisDto NorthAxis = new(16.060000m, 108.219950m, 16.061000m, 108.219950m);
 
     [Fact]
-    public async Task A_street_axis_is_stored_returned_and_audited()
+    public async Task A_street_stretch_is_added_returned_and_audited()
     {
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
 
-        var updated = await f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(StreetAxis, zone.VersionToken), default);
+        var updated = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
 
-        Assert.Equal(StreetAxis, updated.StreetAxis);
-        Assert.Equal(StreetAxis, (await f.Service().GetZoneAsync(f.Actor, 1, default)).StreetAxis);
+        var segment = Assert.Single(updated.StreetSegments!);
+        Assert.Equal(StreetAxis, segment.Axis);
+        Assert.Null(segment.PlannedSlotsA);
+        Assert.Equal(StreetAxis, Assert.Single((await f.Service().GetZoneAsync(f.Actor, 1, default)).StreetSegments!).Axis);
         Assert.NotEqual(zone.VersionToken, updated.VersionToken);
-        Assert.Equal(1, await f.AuditCount("ZONE_STREET_AXIS_SET"));
+        Assert.Equal(1, await f.AuditCount("ZONE_STREET_SEGMENT_ADDED"));
     }
 
     [Fact]
-    public async Task A_street_axis_can_be_removed()
+    public async Task A_zone_keeps_several_stretches_in_order_and_one_can_be_removed()
     {
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
-        var withAxis = await f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(StreetAxis, zone.VersionToken), default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(NorthAxis, one.VersionToken), default);
 
-        var cleared = await f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(null, withAxis.VersionToken), default);
+        Assert.Equal([StreetAxis, NorthAxis], two.StreetSegments!.Select(s => s.Axis));
 
-        Assert.Null(cleared.StreetAxis);
+        var removed = await f.Service().DeleteZoneStreetSegmentAsync(f.Actor, 1, two.StreetSegments![0].SegmentId, two.VersionToken, default);
+
+        Assert.Equal(NorthAxis, Assert.Single(removed.StreetSegments!).Axis);
+        Assert.Equal(1, await f.AuditCount("ZONE_STREET_SEGMENT_DELETED"));
     }
 
     [Fact]
-    public async Task A_street_axis_shorter_than_ten_metres_is_rejected()
+    public async Task A_stretch_is_redrawn_and_its_positions_per_side_set()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var added = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        var id = added.StreetSegments![0].SegmentId;
+
+        var updated = await f.Service().UpdateZoneStreetSegmentAsync(
+            f.Actor, 1, id, new UpdateZoneStreetSegmentRequest(NorthAxis, 10, 8, added.VersionToken), default);
+
+        var segment = Assert.Single(updated.StreetSegments!);
+        Assert.Equal((NorthAxis, 10, 8), (segment.Axis, segment.PlannedSlotsA, segment.PlannedSlotsB));
+        Assert.Equal(1, await f.AuditCount("ZONE_STREET_SEGMENT_UPDATED"));
+        await Assert.ThrowsAsync<ConflictException>(() => f.Service().UpdateZoneStreetSegmentAsync(
+            f.Actor, 1, id, new UpdateZoneStreetSegmentRequest(NorthAxis, 3, 3, added.VersionToken), default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service().UpdateZoneStreetSegmentAsync(
+            f.OtherActor, 1, id, new UpdateZoneStreetSegmentRequest(NorthAxis, 3, 3, updated.VersionToken), default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service().UpdateZoneStreetSegmentAsync(
+            f.Actor, 1, id + 999, new UpdateZoneStreetSegmentRequest(NorthAxis, 3, 3, updated.VersionToken), default));
+    }
+
+    [Fact]
+    public async Task A_stretch_shorter_than_ten_metres_is_rejected()
     {
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
         var tooShort = new ZoneStreetAxisDto(16.057000m, 108.219950m, 16.057050m, 108.219950m);
 
         var ex = await Assert.ThrowsAsync<WardException>(() =>
-            f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(tooShort, zone.VersionToken), default));
+            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(tooShort, zone.VersionToken), default));
         Assert.Equal("street_axis_length", ex.Code);
     }
 
     [Fact]
-    public async Task A_street_axis_outside_the_ward_boundary_is_rejected()
+    public async Task A_stretch_outside_the_ward_boundary_is_rejected()
     {
         using var f = await Fixture.Create(geolocation: new FakeGeolocation(inside: false));
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
 
         var ex = await Assert.ThrowsAsync<WardException>(() =>
-            f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(StreetAxis, zone.VersionToken), default));
+            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default));
         Assert.Equal("street_axis_outside_boundary", ex.Code);
     }
 
     [Fact]
-    public async Task Another_wards_zone_street_axis_cannot_be_set()
+    public async Task Another_wards_zone_gets_no_stretch()
     {
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            f.Service().SetZoneStreetAxisAsync(f.OtherActor, 1, new SetZoneStreetAxisRequest(StreetAxis, zone.VersionToken), default));
+            f.Service().AddZoneStreetSegmentAsync(f.OtherActor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default));
     }
 
     [Fact]
-    public async Task Planned_slots_per_side_are_stored_returned_and_audited()
-    {
-        using var f = await Fixture.Create();
-        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
-
-        var updated = await f.Service().SetZonePlannedSlotsAsync(f.Actor, 1, new SetZonePlannedSlotsRequest(10, 8, zone.VersionToken), default);
-
-        Assert.Equal(10, updated.PlannedSlotsA);
-        Assert.Equal(8, updated.PlannedSlotsB);
-        Assert.NotEqual(zone.VersionToken, updated.VersionToken);
-        Assert.Equal(1, await f.AuditCount("ZONE_PLANNED_SLOTS_SET"));
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            f.Service().SetZonePlannedSlotsAsync(f.Actor, 1, new SetZonePlannedSlotsRequest(3, 3, zone.VersionToken), default));
-        await Assert.ThrowsAsync<NotFoundException>(() =>
-            f.Service().SetZonePlannedSlotsAsync(f.OtherActor, 1, new SetZonePlannedSlotsRequest(3, 3, updated.VersionToken), default));
-    }
-
-    [Fact]
-    public async Task Setting_a_street_axis_with_a_stale_version_token_is_a_conflict()
+    public async Task Adding_a_stretch_with_a_stale_version_token_is_a_conflict()
     {
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
         await f.Service().UpdateZoneAsync(f.Actor, 1, Edit(zone, price: 35_000), default);
 
         await Assert.ThrowsAsync<ConflictException>(() =>
-            f.Service().SetZoneStreetAxisAsync(f.Actor, 1, new SetZoneStreetAxisRequest(StreetAxis, zone.VersionToken), default));
+            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default));
     }
 
     [Fact]

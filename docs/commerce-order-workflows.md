@@ -194,6 +194,11 @@ The schema comes from `db/StreetBiz_SQL_Server.sql` (see [database.md](database.
 already contains the snapshot column and stamps both EF migrations, so do not run
 EF migrations against it.
 
+## Refunds of payOS orders
+
+The household sends the money back by bank transfer and records it; the customer confirms or disputes it; an overdue
+refund pauses the stall's online orders. See [payos-payments.md](payos-payments.md#refunds-of-orders-paid-by-payos).
+
 ## Remaining production payment work
 
 The provider-neutral boundary, checkout URL configuration, signed callback

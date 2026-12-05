@@ -175,6 +175,89 @@ public sealed class PlatformOrderComplaintRepositoryTests
         Assert.True(await db.AuditLogs.AnyAsync(a => a.action == "ADM_CATEGORY_DELETE" && a.entity_id == 2));
     }
 
+    [Fact]
+    public async Task The_refund_queue_filters_by_status_and_names_the_order_shop_and_customer()
+    {
+        using var f = await Fixture.Create();
+
+        var pending = await f.Repository.ListRefundsAsync(PlatformRefundStatuses.Pending, 1, 10, default);
+        var all = await f.Repository.ListRefundsAsync(null, 1, 10, default);
+
+        var row = Assert.Single(pending.Items);
+        Assert.Equal(1, row.RefundId);
+        Assert.Equal("ORD-2", row.OrderCode);
+        Assert.Equal("Quán Một", row.StorefrontName);
+        Assert.Equal("Khách", row.CustomerName);
+        Assert.Equal(10_000m, row.Amount);
+        Assert.Equal(2, row.ComplaintId);
+        Assert.Equal(2, all.TotalCount);
+    }
+
+    [Fact]
+    public async Task Recording_a_refund_completes_it_tells_both_sides_and_leaves_a_trail()
+    {
+        using var f = await Fixture.Create();
+
+        var result = await f.Repository.MarkRefundCompletedAsync(
+            1, PlatformRefundStatuses.Pending, "FT2612050001", 1, default);
+
+        Assert.Equal(RefundMarkOutcome.Updated, result.Outcome);
+        Assert.Equal(PlatformRefundStatuses.Success, result.Refund!.Status);
+        Assert.Equal("FT2612050001", result.Refund.Reference);
+        Assert.NotNull(result.Refund.CompletedAt);
+        await using var db = f.NewDb();
+        Assert.Equal(1, db.RefundTransactions.Single(r => r.refund_id == 1).refunded_by);
+        var notices = db.Notifications.Where(n => n.related_entity_type == "ORDER" && n.related_entity_id == 2).ToList();
+        Assert.Equal(new long[] { 2, 3 }, notices.Select(n => n.user_id).Order());
+        Assert.Contains(notices, n => n.user_id == 3 && n.body.Contains("FT2612050001"));
+        Assert.Single(db.AuditLogs, a => a.action == PlatformRefundAuditActions.Marked && a.entity_id == 1);
+    }
+
+    [Theory]
+    [InlineData(1L, "SUCCESS")]
+    [InlineData(2L, "PENDING")]
+    public async Task Only_a_refund_still_pending_can_be_recorded(long refundId, string expected)
+    {
+        using var f = await Fixture.Create();
+
+        var result = await f.Repository.MarkRefundCompletedAsync(refundId, expected, "FT1", 1, default);
+
+        Assert.Equal(RefundMarkOutcome.Conflict, result.Outcome);
+        await using var db = f.NewDb();
+        Assert.Empty(db.AuditLogs);
+        Assert.Equal("FAILED", db.RefundTransactions.Single(r => r.refund_id == 2).refund_status);
+    }
+
+    [Fact]
+    public async Task A_payOS_refund_is_left_to_the_household()
+    {
+        using var f = await Fixture.Create();
+        await using (var db = f.NewDb())
+        {
+            db.RefundTransactions.Single(r => r.refund_id == 1).provider = "PAYOS";
+            await db.SaveChangesAsync();
+        }
+
+        var result = await f.Repository.MarkRefundCompletedAsync(1, PlatformRefundStatuses.Pending, "FT1", 1, default);
+
+        Assert.Equal(RefundMarkOutcome.HouseholdRefunds, result.Outcome);
+        await using var check = f.NewDb();
+        Assert.Equal("PENDING", check.RefundTransactions.Single(r => r.refund_id == 1).refund_status);
+        Assert.Empty(check.AuditLogs);
+    }
+
+    [Fact]
+    public async Task Recording_a_refund_twice_is_a_conflict_and_an_unknown_one_is_not_found()
+    {
+        using var f = await Fixture.Create();
+        await f.Repository.MarkRefundCompletedAsync(1, PlatformRefundStatuses.Pending, "FT1", 1, default);
+
+        Assert.Equal(RefundMarkOutcome.Conflict, (await f.Repository.MarkRefundCompletedAsync(
+            1, PlatformRefundStatuses.Pending, "FT2", 1, default)).Outcome);
+        Assert.Equal(RefundMarkOutcome.NotFound, (await f.Repository.MarkRefundCompletedAsync(
+            999, PlatformRefundStatuses.Pending, "FT2", 1, default)).Outcome);
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly SqliteConnection connection = new("Data Source=:memory:");

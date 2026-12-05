@@ -139,6 +139,8 @@ public partial class StreetBizDbContext : DbContext
 
     public virtual DbSet<ZoneFeeComponent> ZoneFeeComponents { get; set; }
 
+    public virtual DbSet<ZoneStreetSegment> ZoneStreetSegments { get; set; }
+
     public virtual DbSet<vw_PermitValidity> vw_PermitValidities { get; set; }
 
     public virtual DbSet<vw_VendorRating> vw_VendorRatings { get; set; }
@@ -912,10 +914,6 @@ public partial class StreetBizDbContext : DbContext
             entity.Property(e => e.regulation_ref).HasMaxLength(120);
             entity.Property(e => e.segment_from).HasMaxLength(150);
             entity.Property(e => e.segment_to).HasMaxLength(150);
-            entity.Property(e => e.street_start_latitude).HasColumnType("decimal(9, 6)");
-            entity.Property(e => e.street_start_longitude).HasColumnType("decimal(9, 6)");
-            entity.Property(e => e.street_end_latitude).HasColumnType("decimal(9, 6)");
-            entity.Property(e => e.street_end_longitude).HasColumnType("decimal(9, 6)");
             entity.Property(e => e.ward_unit_type)
                 .HasMaxLength(20)
                 .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);
@@ -1686,6 +1684,24 @@ public partial class StreetBizDbContext : DbContext
                 .HasForeignKey(d => d.zone_id)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_ZoneFeeComponents_Zone");
+        });
+
+        modelBuilder.Entity<ZoneStreetSegment>(entity =>
+        {
+            entity.HasKey(e => e.segment_id);
+
+            entity.HasIndex(e => e.zone_id, "IX_ZoneStreetSegments_Zone");
+
+            entity.Property(e => e.start_latitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.start_longitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.end_latitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.end_longitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.sort_order).HasDefaultValue(0);
+
+            entity.HasOne(d => d.zone).WithMany(p => p.ZoneStreetSegments)
+                .HasForeignKey(d => d.zone_id)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_ZoneStreetSegments_Zone");
         });
 
         modelBuilder.Entity<vw_PermitValidity>(entity =>

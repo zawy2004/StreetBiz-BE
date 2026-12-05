@@ -24,7 +24,14 @@ public sealed record TaxPolicyRow(
     decimal WarnRatio,
     string? Note,
     DateTime CreatedAt,
-    IReadOnlyList<TaxIndustryRateRow> Rates);
+    IReadOnlyList<TaxIndustryRateRow> Rates,
+    int? MidyearNoticeMonth = null,
+    int? MidyearNoticeDay = null,
+    int? PitFinalizationMonth = null,
+    int? PitFinalizationDay = null)
+{
+    public bool HasMidyearNotice => MidyearNoticeMonth is not null && MidyearNoticeDay is not null;
+}
 
 /// <summary>What a platform administrator publishes; the repository numbers the version.</summary>
 public sealed record NewTaxPolicy(
@@ -42,7 +49,11 @@ public sealed record NewTaxPolicy(
     int AnnualNoticeDay,
     decimal WarnRatio,
     string? Note,
-    IReadOnlyList<TaxIndustryRateRow> Rates);
+    IReadOnlyList<TaxIndustryRateRow> Rates,
+    int? MidyearNoticeMonth = null,
+    int? MidyearNoticeDay = null,
+    int? PitFinalizationMonth = null,
+    int? PitFinalizationDay = null);
 
 public sealed record VendorTaxProfileRow(
     long VendorId,
@@ -50,7 +61,8 @@ public sealed record VendorTaxProfileRow(
     string IndustryCode,
     bool EInvoiceRegistered,
     bool ShareRevenueWithWard,
-    DateTime? ConsentUpdatedAt);
+    DateTime? ConsentUpdatedAt,
+    DateTime? BankAccountsNotifiedAt = null);
 
 /// <summary>
 /// One Vietnamese calendar day of a household's sales: <c>Online</c> from completed StreetBiz orders

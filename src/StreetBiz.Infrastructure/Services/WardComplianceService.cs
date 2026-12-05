@@ -14,6 +14,7 @@ using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.AiAssistance;
 using StreetBiz.Application.Features.Finance;
+using StreetBiz.Application.Features.PenaltyReceipts;
 using StreetBiz.Application.Features.SidewalkSlots.GetSlotQuote;
 using StreetBiz.Application.Features.VendorKyc;
 using StreetBiz.Application.Features.WardCompliance;
@@ -1094,7 +1095,7 @@ public sealed class WardComplianceService(
             .Select(c => new
             {
                 c.zone_id,
-                Row = new FeeComponentRow(c.component_id, c.component_name, c.calc_basis, c.unit_amount, c.sort_order),
+                Row = new FeeComponentRow(c.component_id, c.component_name, c.calc_basis, c.unit_amount, c.sort_order, c.legal_basis),
             })
             .ToListAsync(ct);
         return zoneIds.Distinct().ToDictionary(
@@ -2513,29 +2514,36 @@ public sealed class WardComplianceService(
         var signerName = actor.Name;
         var signerTitle = actor.SanctionAuthorityTitle;
 
-        if (violation.Penalty is null)
+        // Điều 73: the decision is carried out within 10 days (or the longer time it gives), into
+        // the Treasury account it names (Điều 78) — the ward's, copied so a later change of the
+        // ward's account does not rewrite a decision already issued.
+        var dueDate = PenaltyPaymentTerms.DueDate(TodayVn, request.PaymentDueDays);
+        var treasury = await db.AdministrativeUnits.AsNoTracking()
+            .Where(u => u.unit_id == actor.WardId)
+            .Select(u => new { u.treasury_account_number, u.treasury_account_name, u.treasury_bank_name })
+            .SingleOrDefaultAsync(ct);
+
+        var penalty = violation.Penalty;
+        if (penalty is null)
         {
-            db.Penalties.Add(new Penalty
+            penalty = new Penalty
             {
                 violation_id = violation.violation_id,
-                penalty_schedule_id = schedule.penalty_schedule_id,
-                amount = fineAmount,
-                penalty_status = "UNPAID",
-                decision_number = request.DecisionNumber.Trim(),
-                signer_name = signerName,
-                signer_title = signerTitle,
                 created_at = Now
-            });
+            };
+            db.Penalties.Add(penalty);
         }
-        else
-        {
-            violation.Penalty.penalty_schedule_id = schedule.penalty_schedule_id;
-            violation.Penalty.amount = fineAmount;
-            violation.Penalty.decision_number = request.DecisionNumber.Trim();
-            violation.Penalty.signer_name = signerName;
-            violation.Penalty.signer_title = signerTitle;
-            violation.Penalty.penalty_status = "UNPAID";
-        }
+
+        penalty.penalty_schedule_id = schedule.penalty_schedule_id;
+        penalty.amount = fineAmount;
+        penalty.decision_number = request.DecisionNumber.Trim();
+        penalty.signer_name = signerName;
+        penalty.signer_title = signerTitle;
+        penalty.penalty_status = "UNPAID";
+        penalty.payment_due_date = dueDate;
+        penalty.treasury_account_number = treasury?.treasury_account_number;
+        penalty.treasury_account_name = treasury?.treasury_account_name;
+        penalty.treasury_bank_name = treasury?.treasury_bank_name;
 
         // Phase A: tell the vendor where this sanction puts them against the ward's own
         // configured threshold, if any -- due-process transparency, not a warning of an
@@ -2586,7 +2594,9 @@ public sealed class WardComplianceService(
                     notification_type = "PENALTY_SANCTION_ISSUED",
                     title = "Thông báo Quyết định xử phạt vi phạm hành chính",
                     body = $"UBND Phường đã ban hành Quyết định xử phạt số {request.DecisionNumber.Trim()}. " +
-                           $"Số tiền phạt: {fineAmount:N0} VND. Vui lòng nộp phạt theo quy định." +
+                           $"Số tiền phạt: {fineAmount:N0} VND, nộp vào Kho bạc Nhà nước" +
+                           (treasury?.treasury_account_number is { Length: > 0 } account ? $" (tài khoản {account})" : "") +
+                           $" trước ngày {dueDate:dd/MM/yyyy}. StreetBiz không thu tiền phạt." +
                            complianceCountNote,
                     // The id is the violation's (a new penalty has no id before save).
                     related_entity_type = "Violation",

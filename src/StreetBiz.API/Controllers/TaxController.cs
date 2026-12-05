@@ -105,4 +105,22 @@ public sealed class TaxController(ISender sender, TimeProvider clock) : Controll
         var file = await sender.Send(new ExportRevenueSummaryQuery(year), cancellationToken);
         return File(file.Content, file.ContentType, file.FileName);
     }
+
+    /// <summary>
+    /// The figures and steps for filing one period with the tax office (form, revenue, reference
+    /// tax, official channels). StreetBiz does not file: this is what the household files with.
+    /// </summary>
+    [HttpGet("filing-sheet")]
+    public async Task<ActionResult<TaxFilingSheetDto>> FilingSheet(
+        [FromQuery] int year, [FromQuery] string periodType, [FromQuery] int periodNo, CancellationToken cancellationToken) =>
+        Ok(await sender.Send(new GetTaxFilingSheetQuery(year, periodType, periodNo), cancellationToken));
+
+    /// <summary>The same figures as a PDF draft to keep beside eTax (not a tax form).</summary>
+    [HttpGet("filing-sheet/export")]
+    public async Task<IActionResult> ExportFilingSheet(
+        [FromQuery] int year, [FromQuery] string periodType, [FromQuery] int periodNo, CancellationToken cancellationToken)
+    {
+        var file = await sender.Send(new ExportTaxFilingSheetQuery(year, periodType, periodNo), cancellationToken);
+        return File(file.Content, file.ContentType, file.FileName);
+    }
 }

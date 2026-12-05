@@ -107,6 +107,11 @@ CREATE TABLE AdministrativeUnits (
     created_at      DATETIME2          NOT NULL DEFAULT SYSUTCDATETIME(),
     contact_name    NVARCHAR(150)      NULL,  -- ward contact shown on the slot detail panel
     contact_phone   NVARCHAR(20)       NULL,
+    -- WARD only: the State Treasury account fines of this ward are paid into (Điều 78 Luật XLVPHC).
+    -- Copied onto each sanction decision so the household sees where to pay.
+    treasury_account_number NVARCHAR(50)   NULL,
+    treasury_account_name   NVARCHAR(150)  NULL,  -- e.g. "Kho bạc Nhà nước khu vực ..."
+    treasury_bank_name      NVARCHAR(150)  NULL,  -- the bank holding it, if paid by bank transfer
     CONSTRAINT CK_AdministrativeUnits_Type
         CHECK (unit_type IN ('PROVINCE','DISTRICT','WARD')),
     -- redundant as a key, but required as the target of the composite
@@ -447,6 +452,9 @@ CREATE TABLE PricingZones (
     created_at       DATETIME2          NOT NULL DEFAULT SYSUTCDATETIME(),
     zone_code            NVARCHAR(30)   NULL,
     regulation_ref       NVARCHAR(120)  NULL,  -- decision the zone is opened under
+    -- The HĐND resolution that sets the sidewalk fee rate this zone charges (Luật Phí và lệ phí:
+    -- the province decides fee rates; the ward only applies them). NULL = not given yet.
+    fee_legal_basis      NVARCHAR(500)  NULL,
     segment_from         NVARCHAR(150)  NULL,  -- street segment ends
     segment_to           NVARCHAR(150)  NULL,
     application_deadline DATE           NULL,
@@ -465,16 +473,6 @@ CREATE TABLE PricingZones (
     rental_mode          NVARCHAR(10)   NOT NULL DEFAULT 'STANDARD',
     event_start_date     DATE           NULL,
     event_end_date       DATE           NULL,
-    -- The street's centre line, start to end, that the ward's slot-plan editor lays slots out
-    -- along (side A = left of start->end). All four NULL = not drawn yet.
-    street_start_latitude  DECIMAL(9,6) NULL,
-    street_start_longitude DECIMAL(9,6) NULL,
-    street_end_latitude    DECIMAL(9,6) NULL,
-    street_end_longitude   DECIMAL(9,6) NULL,
-    -- How many slot positions the slot plan lays out on each side of the street (A = left of
-    -- start->end), spread evenly along the axis. NULL = not planned yet.
-    planned_slots_a        INT          NULL,
-    planned_slots_b        INT          NULL,
     CONSTRAINT UQ_PricingZones_NamePerWard
         UNIQUE (ward_unit_id, zone_name),
     CONSTRAINT CK_PricingZones_PriceDisplayUnit
@@ -487,14 +485,6 @@ CREATE TABLE PricingZones (
     -- An event's day-by-day pricing has no monthly equivalent worth entering.
     CONSTRAINT CK_PricingZones_EventIsDailyPriced
         CHECK (rental_mode = 'STANDARD' OR price_display_unit = 'DAY'),
-    CONSTRAINT CK_PricingZones_StreetAxis
-        CHECK ((street_start_latitude IS NULL AND street_start_longitude IS NULL
-                AND street_end_latitude IS NULL AND street_end_longitude IS NULL)
-            OR (street_start_latitude IS NOT NULL AND street_start_longitude IS NOT NULL
-                AND street_end_latitude IS NOT NULL AND street_end_longitude IS NOT NULL)),
-    CONSTRAINT CK_PricingZones_PlannedSlots
-        CHECK ((planned_slots_a IS NULL OR planned_slots_a BETWEEN 0 AND 200)
-           AND (planned_slots_b IS NULL OR planned_slots_b BETWEEN 0 AND 200)),
     CONSTRAINT CK_PricingZones_QuarterDiscount
         CHECK (quarter_discount_percent IS NULL
             OR (rental_mode = 'STANDARD' AND quarter_discount_percent > 0 AND quarter_discount_percent < 100)),
@@ -602,6 +592,9 @@ CREATE TABLE ZoneFeeComponents (
     calc_basis      NVARCHAR(10)       NOT NULL,
     unit_amount     DECIMAL(18,0)      NOT NULL,
     sort_order      INT                NOT NULL DEFAULT 0,
+    -- The document that allows charging this line (a fee needs its HĐND resolution; a deposit
+    -- the ward's own decision). NULL = not given yet: the screens say so to ward and vendor.
+    legal_basis     NVARCHAR(300)      NULL,
     CONSTRAINT CK_ZoneFeeComponents_Basis
         -- PER_DAY x term days; PER_TERM once per term (again on renewal); ONE_TIME and
         -- DEPOSIT once on the first contract only, DEPOSIT being refundable and not a fee.
@@ -612,6 +605,29 @@ CREATE TABLE ZoneFeeComponents (
         FOREIGN KEY (zone_id) REFERENCES PricingZones(zone_id)
 );
 CREATE INDEX IX_ZoneFeeComponents_Zone ON ZoneFeeComponents(zone_id);
+
+-- The stretches of street a zone's slot plan is drawn along, one plan each: a zone on a street
+-- that bends, or in two places, has one per stretch. Start -> end is the street's centre line
+-- (side A = left of start->end). Slots and features stay plain coordinates; each is drawn on the
+-- stretch nearest to it. planned_slots_a/b: how many positions each side of the stretch shows,
+-- spread evenly along it; NULL = not planned yet.
+CREATE TABLE ZoneStreetSegments (
+    segment_id       INT IDENTITY(1,1) PRIMARY KEY,
+    zone_id          INT               NOT NULL,
+    start_latitude   DECIMAL(9,6)      NOT NULL,
+    start_longitude  DECIMAL(9,6)      NOT NULL,
+    end_latitude     DECIMAL(9,6)      NOT NULL,
+    end_longitude    DECIMAL(9,6)      NOT NULL,
+    planned_slots_a  INT               NULL,
+    planned_slots_b  INT               NULL,
+    sort_order       INT               NOT NULL DEFAULT 0,
+    CONSTRAINT CK_ZoneStreetSegments_PlannedSlots
+        CHECK ((planned_slots_a IS NULL OR planned_slots_a BETWEEN 0 AND 200)
+           AND (planned_slots_b IS NULL OR planned_slots_b BETWEEN 0 AND 200)),
+    CONSTRAINT FK_ZoneStreetSegments_Zone
+        FOREIGN KEY (zone_id) REFERENCES PricingZones(zone_id)
+);
+CREATE INDEX IX_ZoneStreetSegments_Zone ON ZoneStreetSegments(zone_id);
 
 -- Technical corridors and street furniture along a zone. blocks_business = 1
 -- marks a corridor where no slot can operate (e.g. a transformer station).
@@ -1308,6 +1324,20 @@ CREATE TABLE Penalties (
     decision_number       NVARCHAR(50)          NULL,
     signer_name           NVARCHAR(150)         NULL,
     signer_title          NVARCHAR(100)         NULL,
+    -- Điều 73 Luật XLVPHC: the decision is carried out within 10 days (or the longer time it
+    -- states). Past it, 0,05% of the unpaid fine is owed per day late (Điều 78 khoản 3).
+    payment_due_date      DATE                  NULL,
+    -- The Treasury account named in the decision, copied from the ward when it was signed.
+    treasury_account_number NVARCHAR(50)        NULL,
+    treasury_account_name   NVARCHAR(150)       NULL,
+    treasury_bank_name      NVARCHAR(150)       NULL,
+    -- Điều 77: a fine reduced or waived by a decision of the person who imposed it. The original
+    -- amount is kept when it was reduced; a waiver also sets WAIVED below.
+    relief_decision_number  NVARCHAR(50)        NULL,
+    amount_before_relief    DECIMAL(18,0)       NULL,
+    CONSTRAINT CK_Penalties_Relief
+        CHECK (amount_before_relief IS NULL
+            OR (relief_decision_number IS NOT NULL AND amount_before_relief > amount)),
     CONSTRAINT CK_Penalties_Status
         CHECK (penalty_status IN ('UNPAID','PAID','WAIVED','CANCELLED')),
     -- a penalty recorded in error, or forgiven on appeal, has to leave a reason
@@ -1506,6 +1536,45 @@ CREATE TABLE PayeeAccounts (
 CREATE UNIQUE INDEX UX_PayeeAccounts_Vendor ON PayeeAccounts(vendor_id) WHERE vendor_id IS NOT NULL;
 CREATE UNIQUE INDEX UX_PayeeAccounts_Ward ON PayeeAccounts(ward_unit_id) WHERE ward_unit_id IS NOT NULL;
 
+-- Households pay rental fees into the ward's account, so changing it is a four-eyes step: an
+-- officer without sanction authority only proposes new keys (verified with payOS, encrypted like
+-- PayeeAccounts); the Chairman/Vice-Chairman (sanction authority) approves or rejects them. One
+-- proposal waits per ward; a newer one cancels the older.
+CREATE TABLE PayeeAccountChangeRequests (
+    request_id              BIGINT IDENTITY(1,1)  PRIMARY KEY,
+    ward_unit_id            INT                   NOT NULL,
+    ward_unit_type          AS CAST(N'WARD' AS NVARCHAR(20)) PERSISTED,
+    client_id               NVARCHAR(100)         NOT NULL,
+    api_key_protected       NVARCHAR(1000)        NOT NULL,
+    checksum_key_protected  NVARCHAR(1000)        NOT NULL,
+    bank_name               NVARCHAR(100)         NULL,
+    account_number          NVARCHAR(50)          NULL,
+    account_name            NVARCHAR(150)         NULL,
+    status                  NVARCHAR(20)          NOT NULL DEFAULT 'PENDING',
+    requested_by            BIGINT                NOT NULL,
+    requested_at            DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
+    decided_by              BIGINT                NULL,
+    decided_at              DATETIME2             NULL,
+    decision_note           NVARCHAR(500)         NULL,
+    CONSTRAINT CK_PayeeAccountChangeRequests_Status
+        CHECK (status IN ('PENDING','APPROVED','REJECTED','CANCELLED')),
+    CONSTRAINT CK_PayeeAccountChangeRequests_Decision
+        CHECK ((status = 'PENDING' AND decided_by IS NULL AND decided_at IS NULL)
+            OR (status = 'CANCELLED' AND decided_at IS NOT NULL)
+            OR (status IN ('APPROVED','REJECTED') AND decided_by IS NOT NULL AND decided_at IS NOT NULL
+                AND decided_by <> requested_by
+                AND (status = 'APPROVED' OR decision_note IS NOT NULL))),
+    CONSTRAINT FK_PayeeAccountChangeRequests_Ward
+        FOREIGN KEY (ward_unit_id, ward_unit_type)
+        REFERENCES AdministrativeUnits(unit_id, unit_type),
+    CONSTRAINT FK_PayeeAccountChangeRequests_RequestedBy
+        FOREIGN KEY (requested_by) REFERENCES UserAccounts(user_id),
+    CONSTRAINT FK_PayeeAccountChangeRequests_DecidedBy
+        FOREIGN KEY (decided_by) REFERENCES UserAccounts(user_id)
+);
+CREATE UNIQUE INDEX UX_PayeeAccountChangeRequests_OnePending
+    ON PayeeAccountChangeRequests(ward_unit_id) WHERE status = 'PENDING';
+
 -- SYS-04: idempotent callback processing (BR-37). order_id FK added later
 -- (ALTER TABLE) once the Phase 2 Orders table exists.
 CREATE TABLE PaymentTransactions (
@@ -1581,10 +1650,59 @@ CREATE TABLE PaymentCallbackEvents (
 CREATE INDEX IX_PaymentCallbackEvents_Reference
     ON PaymentCallbackEvents(provider, provider_reference);
 
+-- The State Treasury's own list of the fines it collected for a ward (the statement the ward
+-- receives from its Treasury, imported as an Excel file). The households' receipts are checked
+-- against it: a receipt only proves a payment once the Treasury's list has the same money.
+CREATE TABLE TreasuryStatementImports (
+    import_id       BIGINT IDENTITY(1,1)  PRIMARY KEY,
+    ward_unit_id    INT                   NOT NULL,
+    ward_unit_type  AS CAST(N'WARD' AS NVARCHAR(20)) PERSISTED,
+    file_name       NVARCHAR(200)         NOT NULL,
+    period_from     DATE                  NULL,
+    period_to       DATE                  NULL,
+    line_count      INT                   NOT NULL,
+    matched_count   INT                   NOT NULL,
+    imported_by     BIGINT                NOT NULL,
+    importer_role   AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
+    imported_at     DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT CK_TreasuryStatementImports_Counts
+        CHECK (line_count >= 0 AND matched_count BETWEEN 0 AND line_count),
+    CONSTRAINT CK_TreasuryStatementImports_Period
+        CHECK (period_from IS NULL OR period_to IS NULL OR period_from <= period_to),
+    CONSTRAINT FK_TreasuryStatementImports_Ward
+        FOREIGN KEY (ward_unit_id, ward_unit_type)
+        REFERENCES AdministrativeUnits(unit_id, unit_type),
+    CONSTRAINT FK_TreasuryStatementImports_ImportedBy
+        FOREIGN KEY (imported_by, importer_role)
+        REFERENCES UserAccounts(user_id, role_code)
+);
+CREATE INDEX IX_TreasuryStatementImports_Ward ON TreasuryStatementImports(ward_unit_id, imported_at);
+
+-- One collected payment on a Treasury statement, and the fine it was matched to (if any).
+CREATE TABLE TreasuryStatementLines (
+    line_id             BIGINT IDENTITY(1,1)  PRIMARY KEY,
+    import_id           BIGINT                NOT NULL,
+    line_no             INT                   NOT NULL,
+    paid_on             DATE                  NULL,
+    reference           NVARCHAR(100)         NULL,   -- the Treasury's document / transaction number
+    decision_number     NVARCHAR(50)          NULL,
+    amount              DECIMAL(18,0)         NOT NULL,
+    payer_name          NVARCHAR(150)         NULL,
+    matched_penalty_id  BIGINT                NULL,
+    CONSTRAINT CK_TreasuryStatementLines_Amount CHECK (amount > 0),
+    CONSTRAINT UQ_TreasuryStatementLines_Line UNIQUE (import_id, line_no),
+    CONSTRAINT FK_TreasuryStatementLines_Import
+        FOREIGN KEY (import_id) REFERENCES TreasuryStatementImports(import_id),
+    CONSTRAINT FK_TreasuryStatementLines_Penalty
+        FOREIGN KEY (matched_penalty_id) REFERENCES Penalties(penalty_id)
+);
+CREATE INDEX IX_TreasuryStatementLines_Reference ON TreasuryStatementLines(reference);
+
 -- A fine is paid to the State Treasury, never through StreetBiz (Luật XLVPHC Điều 78: into the
 -- Treasury account named in the decision). The household uploads the receipt; a ward officer
 -- checks it and, on ACCEPTED, the penalty is recorded as paid (a TREASURY PaymentTransactions
--- row). One receipt may wait for review per penalty at a time.
+-- row). One receipt may wait for review per penalty at a time. treasury_line_id is set once the
+-- receipt is found on a Treasury statement: from then on the payment is confirmed by the Treasury.
 CREATE TABLE PenaltyPaymentReceipts (
     receipt_id            BIGINT IDENTITY(1,1)  PRIMARY KEY,
     penalty_id            BIGINT                NOT NULL,
@@ -1599,6 +1717,13 @@ CREATE TABLE PenaltyPaymentReceipts (
     reviewer_role         AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
     reviewed_at           DATETIME2             NULL,
     review_note           NVARCHAR(500)         NULL,
+    treasury_line_id      BIGINT                NULL,
+    treasury_checked_at   DATETIME2             NULL,
+    CONSTRAINT CK_PenaltyPaymentReceipts_TreasuryCheck
+        CHECK ((treasury_line_id IS NULL AND treasury_checked_at IS NULL)
+            OR (treasury_line_id IS NOT NULL AND treasury_checked_at IS NOT NULL)),
+    CONSTRAINT FK_PenaltyPaymentReceipts_TreasuryLine
+        FOREIGN KEY (treasury_line_id) REFERENCES TreasuryStatementLines(line_id),
     CONSTRAINT CK_PenaltyPaymentReceipts_Status
         CHECK (status IN ('SUBMITTED','ACCEPTED','REJECTED')),
     -- a decision on a receipt names who made it and when; a rejection also says why
@@ -1616,6 +1741,8 @@ CREATE TABLE PenaltyPaymentReceipts (
 );
 CREATE UNIQUE INDEX UX_PenaltyPaymentReceipts_OnePending
     ON PenaltyPaymentReceipts(penalty_id) WHERE status = 'SUBMITTED';
+CREATE INDEX IX_PenaltyPaymentReceipts_Reference
+    ON PenaltyPaymentReceipts(reference) WHERE reference IS NOT NULL;
 
 
 /* ============================================================
@@ -2136,6 +2263,18 @@ CREATE TABLE RefundTransactions (
     refund_status               NVARCHAR(20)          NOT NULL DEFAULT 'PENDING',
     requested_at                DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
     completed_at                DATETIME2             NULL,
+    -- A payOS order was paid straight into the household's account, so the household refunds it
+    -- by hand: who recorded the refund, and the proof of the transfer (an evidence file URL).
+    refunded_by                 BIGINT                NULL,
+    proof_url                   NVARCHAR(500)         NULL,
+    -- The customer's answer: money received, or "not received" (the refund reopens as PENDING).
+    customer_confirmed_at       DATETIME2             NULL,
+    disputed_at                 DATETIME2             NULL,
+    dispute_note                NVARCHAR(500)         NULL,
+    CONSTRAINT CK_RefundTransactions_DisputeNote
+        CHECK (disputed_at IS NULL OR dispute_note IS NOT NULL),
+    CONSTRAINT FK_RefundTransactions_RefundedBy
+        FOREIGN KEY (refunded_by) REFERENCES UserAccounts(user_id),
     CONSTRAINT CK_RefundTransactions_Reason
         CHECK (refund_reason IN ('ORDER_REJECTED','ORDER_CANCELLED','COMPLAINT_RESOLVED')),
     CONSTRAINT CK_RefundTransactions_Provider
@@ -2636,6 +2775,13 @@ CREATE TABLE TaxPolicies (
     -- The yearly revenue notice is due on this day of the FOLLOWING year.
     annual_notice_month    TINYINT            NOT NULL DEFAULT 1,
     annual_notice_day      TINYINT            NOT NULL DEFAULT 31,
+    -- Optional second notice in the SAME year for the first six months (2026: 31/7, then 31/1/2027
+    -- for the last six months). NULL when the year has a single yearly notice.
+    midyear_notice_month   TINYINT            NULL,
+    midyear_notice_day     TINYINT            NULL,
+    -- Yearly PIT finalisation of a household above the threshold, due on this day of the next year.
+    pit_finalization_month TINYINT            NULL,
+    pit_finalization_day   TINYINT            NULL,
     -- Share of the threshold at which a household is warned that it is getting close.
     warn_ratio             DECIMAL(5,4)       NOT NULL DEFAULT 0.8000,
     note                   NVARCHAR(1000)     NULL,
@@ -2657,6 +2803,15 @@ CREATE TABLE TaxPolicies (
         CHECK ((annual_notice_month IN (1,3,5,7,8,10,12) AND annual_notice_day BETWEEN 1 AND 31)
             OR (annual_notice_month IN (4,6,9,11)        AND annual_notice_day BETWEEN 1 AND 30)
             OR (annual_notice_month = 2                  AND annual_notice_day BETWEEN 1 AND 28)),
+    CONSTRAINT CK_TaxPolicies_MidyearNotice
+        CHECK ((midyear_notice_month IS NULL AND midyear_notice_day IS NULL)
+            OR (midyear_notice_month IN (7,8,10,12) AND midyear_notice_day BETWEEN 1 AND 31)
+            OR (midyear_notice_month IN (9,11)      AND midyear_notice_day BETWEEN 1 AND 30)),
+    CONSTRAINT CK_TaxPolicies_PitFinalization
+        CHECK ((pit_finalization_month IS NULL AND pit_finalization_day IS NULL)
+            OR (pit_finalization_month IN (1,3,5,7,8,10,12) AND pit_finalization_day BETWEEN 1 AND 31)
+            OR (pit_finalization_month IN (4,6,9,11)        AND pit_finalization_day BETWEEN 1 AND 30)
+            OR (pit_finalization_month = 2                  AND pit_finalization_day BETWEEN 1 AND 28)),
     CONSTRAINT FK_TaxPolicies_CreatedBy
         FOREIGN KEY (created_by, creator_role)
         REFERENCES UserAccounts(user_id, role_code)
@@ -2689,6 +2844,9 @@ CREATE TABLE VendorTaxProfiles (
     -- Off by default: the ward always sees whether the notice was filed, never the amounts.
     share_revenue_with_ward BIT            NOT NULL DEFAULT 0,
     consent_updated_at      DATETIME2      NULL,
+    -- When the household says it told the tax office which bank accounts / e-wallets it uses for
+    -- business (TT 18/2026, mẫu 01/BK-STK) — StreetBiz cannot check it, it only reminds.
+    bank_accounts_notified_at DATETIME2    NULL,
     created_at              DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME(),
     updated_at              DATETIME2      NULL,
     CONSTRAINT CK_VendorTaxProfiles_TaxCode
@@ -2747,7 +2905,9 @@ CREATE TABLE TaxDeclarations (
     CONSTRAINT UQ_TaxDeclarations_Period UNIQUE (vendor_id, tax_year, period_type, period_no),
     CONSTRAINT CK_TaxDeclarations_Period
         CHECK ((period_type = 'YEAR' AND period_no = 0)
-            OR (period_type = 'QUARTER' AND period_no BETWEEN 1 AND 4)),
+            OR (period_type = 'QUARTER' AND period_no BETWEEN 1 AND 4)
+            -- the first-half revenue notice of a year that has two (TaxPolicies.midyear_notice_*)
+            OR (period_type = 'HALF' AND period_no = 1)),
     CONSTRAINT CK_TaxDeclarations_Year CHECK (tax_year BETWEEN 2026 AND 2100),
     CONSTRAINT CK_TaxDeclarations_Amounts CHECK (revenue_declared >= 0 AND revenue_system >= 0),
     CONSTRAINT FK_TaxDeclarations_Vendor
@@ -2856,8 +3016,9 @@ GO
                                       RegistrationEvidence,
                                       BusinessRegistrationHouseholdMembers,
                                       KycVerificationResults)
-   3  Sidewalk Slot & Rental ..... 13 (PricingZones, SidewalkSlots,
-                                      SlotImages, ZoneFeeComponents, StreetFeatures,
+   3  Sidewalk Slot & Rental ..... 14 (PricingZones, SidewalkSlots,
+                                      SlotImages, ZoneFeeComponents, ZoneStreetSegments,
+                                      StreetFeatures,
                                       SlotHolds, RentalApplications,
                                       RentalContracts, DigitalPermits,
                                       SlotTransferRequests, PermitScanLogs,

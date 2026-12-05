@@ -1,5 +1,6 @@
 using FluentValidation;
 using MediatR;
+using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.WardSlots;
 
@@ -108,9 +109,33 @@ public sealed record CreateWardZoneCommand(UpsertZoneRequest Request) : IRequest
 
 public sealed record UpdateWardZoneCommand(int ZoneId, UpsertZoneRequest Request) : IRequest<WardZoneDto>;
 
+/// <summary>
+/// The bounds a zone's prices, fees, dates and hours must stay within, so a slip of the keyboard
+/// (30 for 30.000, an extra zero) cannot reach the fee engine. The web form checks the same bounds.
+/// </summary>
+public static class ZoneLimits
+{
+    public const long PriceStep = 1_000;
+    public const long MinPricePerDay = 1_000;
+    public const long MaxPricePerDay = 200_000;
+    public const long MinPricePerMonth = MinPricePerDay * 30;
+    public const long MaxPricePerMonth = MaxPricePerDay * 30;
+    /// <summary>Any single fee line but the deposit: no more than a day at the highest price.</summary>
+    public const long MaxFeeComponent = MaxPricePerDay;
+    /// <summary>A deposit: no more than a month at the highest price.</summary>
+    public const long MaxDeposit = MaxPricePerMonth;
+    public const decimal MaxQuarterDiscountPercent = 50m;
+    /// <summary>An event zone's first to last day, both counted.</summary>
+    public const int MaxEventDays = 90;
+    public const int MinOpenMinutes = 60;
+
+    /// <summary>How long the selling window is open, overnight windows included.</summary>
+    public static int OpenMinutes(TimeOnly from, TimeOnly to) => (int)(to - from).TotalMinutes;
+}
+
 internal static class ZoneRules
 {
-    public static void Apply<T>(AbstractValidator<T> v, Func<T, UpsertZoneRequest> get)
+    public static void Apply<T>(AbstractValidator<T> v, Func<T, UpsertZoneRequest> get, TimeProvider clock)
     {
         v.RuleFor(x => get(x).ZoneName).NotEmpty().WithMessage("Nhập tên khu vực.").MaximumLength(150);
         v.RuleFor(x => get(x).ZoneCode).NotEmpty().WithMessage("Nhập mã khu vực.").MaximumLength(20)
@@ -122,16 +147,23 @@ internal static class ZoneRules
         // price_per_day stays the only value the fee engine reads -- required when the officer
         // is entering it directly; when entering a monthly price, that one is required instead
         // and price_per_day is derived server-side (WardConfigurationService.ApplyZoneFields).
-        v.RuleFor(x => get(x).PricePerDay).GreaterThan(0).WithMessage("Giá thuê/ngày phải lớn hơn 0.")
+        v.RuleFor(x => get(x).PricePerDay)
+            .InclusiveBetween(ZoneLimits.MinPricePerDay, ZoneLimits.MaxPricePerDay)
+            .WithMessage("Giá thuê/ngày phải từ 1.000 đ đến 200.000 đ.")
+            .Must(p => p % ZoneLimits.PriceStep == 0).WithMessage("Giá thuê/ngày phải là số tròn nghìn.")
             .When(x => get(x).PriceDisplayUnit == PriceDisplayUnits.Day);
-        v.RuleFor(x => get(x).PricePerMonth).NotNull().GreaterThan(0).WithMessage("Giá thuê/tháng phải lớn hơn 0.")
+        v.RuleFor(x => get(x).PricePerMonth).NotNull().WithMessage("Giá thuê/tháng phải lớn hơn 0.")
+            .InclusiveBetween(ZoneLimits.MinPricePerMonth, ZoneLimits.MaxPricePerMonth)
+            .WithMessage("Giá thuê/tháng phải từ 30.000 đ đến 6.000.000 đ.")
+            .Must(p => p is null || p % ZoneLimits.PriceStep == 0).WithMessage("Giá thuê/tháng phải là số tròn nghìn.")
             .When(x => get(x).PriceDisplayUnit == PriceDisplayUnits.Month);
         // An event's day-by-day pricing has no monthly equivalent worth entering.
         v.RuleFor(x => get(x).PriceDisplayUnit).Equal(PriceDisplayUnits.Day)
             .WithMessage("Khu vực sự kiện chỉ tính giá theo ngày.")
             .When(x => get(x).RentalMode == RentalModes.Event);
         v.RuleFor(x => get(x).QuarterDiscountPercent)
-            .ExclusiveBetween(0m, 100m).WithMessage("Mức giảm khi thuê theo quý phải lớn hơn 0% và nhỏ hơn 100%.")
+            .GreaterThan(0m).LessThanOrEqualTo(ZoneLimits.MaxQuarterDiscountPercent)
+            .WithMessage("Mức giảm khi thuê theo quý phải lớn hơn 0% và không quá 50%.")
             .When(x => get(x).QuarterDiscountPercent is not null);
         // An event rents day by day, so it has no quarter to discount.
         v.RuleFor(x => get(x).QuarterDiscountPercent).Null()
@@ -143,14 +175,27 @@ internal static class ZoneRules
             .WithMessage("Khu vực sự kiện cần nhập đủ ngày bắt đầu và ngày kết thúc, kết thúc phải sau bắt đầu.")
             .When(x => get(x).RentalMode == RentalModes.Event);
         v.RuleFor(x => get(x))
+            .Must(r => r.EventEndDate!.Value.DayNumber - r.EventStartDate!.Value.DayNumber + 1 <= ZoneLimits.MaxEventDays)
+            .WithName("EventEndDate")
+            .WithMessage("Khu vực sự kiện kéo dài tối đa 90 ngày.")
+            .When(x => get(x).RentalMode == RentalModes.Event
+                       && get(x).EventStartDate is not null && get(x).EventEndDate is not null);
+        v.RuleFor(x => get(x))
             .Must(r => (r.AvailableFrom is null) == (r.AvailableTo is null))
             .WithName("AvailableFrom")
             .WithMessage("Giờ bắt đầu và giờ kết thúc phải cùng được nhập hoặc cùng để trống.")
             .Must(r => r.AvailableFrom is null || r.AvailableFrom != r.AvailableTo)
             .WithName("AvailableTo")
-            .WithMessage("Giờ bắt đầu và giờ kết thúc không được trùng nhau.");
+            .WithMessage("Giờ bắt đầu và giờ kết thúc không được trùng nhau.")
+            .Must(r => r.AvailableFrom is null || r.AvailableTo is null || r.AvailableFrom == r.AvailableTo
+                       || ZoneLimits.OpenMinutes(r.AvailableFrom.Value, r.AvailableTo.Value) >= ZoneLimits.MinOpenMinutes)
+            .WithName("AvailableTo")
+            .WithMessage("Khung giờ bán phải dài ít nhất 1 tiếng.");
         v.RuleFor(x => get(x).RegulationNumber).MaximumLength(50);
         v.RuleFor(x => get(x).RegulationIssuer).MaximumLength(80);
+        v.RuleFor(x => get(x).RegulationIssuedOn)
+            .Must(d => d is null || d.Value <= BusinessCalendar.Today(clock))
+            .WithMessage("Ngày ban hành văn bản không được ở tương lai.");
         v.RuleFor(x => get(x))
             .Must(r => (r.RegulationNumber is null && r.RegulationIssuedOn is null && r.RegulationIssuer is null)
                        || (!string.IsNullOrWhiteSpace(r.RegulationNumber) && r.RegulationIssuedOn is not null
@@ -165,6 +210,7 @@ internal static class ZoneRules
         v.RuleFor(x => get(x).SegmentFrom).MaximumLength(150);
         v.RuleFor(x => get(x).SegmentTo).MaximumLength(150);
         v.RuleFor(x => get(x).ChangeReason).MaximumLength(500);
+        v.RuleFor(x => get(x).FeeLegalBasis).MaximumLength(500);
         v.RuleFor(x => get(x).FeeComponents).NotNull().Must(c => c.Count <= 20).WithMessage("Tối đa 20 khoản phụ phí.");
         v.RuleForEach(x => get(x).FeeComponents).ChildRules(c =>
         {
@@ -172,15 +218,27 @@ internal static class ZoneRules
             c.RuleFor(x => x.CalcBasis).Must(b => FeeBases.ComponentBases.Contains(b))
                 .WithMessage("Cách tính phụ phí phải là PER_DAY, PER_TERM, ONE_TIME hoặc DEPOSIT.");
             c.RuleFor(x => x.UnitAmount).GreaterThanOrEqualTo(0);
+            c.RuleFor(x => x.LegalBasis).MaximumLength(300);
+            c.RuleFor(x => x.UnitAmount).LessThanOrEqualTo(ZoneLimits.MaxFeeComponent)
+                .WithMessage("Mỗi khoản phụ phí không quá 200.000 đ.")
+                .When(x => x.CalcBasis != FeeBases.Deposit);
+            c.RuleFor(x => x.UnitAmount).LessThanOrEqualTo(ZoneLimits.MaxDeposit)
+                .WithMessage("Tiền đặt cọc không quá 6.000.000 đ.")
+                .When(x => x.CalcBasis == FeeBases.Deposit);
         });
     }
 }
 
 public sealed class CreateWardZoneCommandValidator : AbstractValidator<CreateWardZoneCommand>
 {
-    public CreateWardZoneCommandValidator()
+    public CreateWardZoneCommandValidator(TimeProvider? clock = null)
     {
-        ZoneRules.Apply(this, x => x.Request);
+        clock ??= TimeProvider.System;
+        ZoneRules.Apply(this, x => x.Request, clock);
+        // Only a new zone: an existing one may keep a deadline that has since passed.
+        RuleFor(x => x.Request.ApplicationDeadline)
+            .Must(d => d is null || d.Value >= BusinessCalendar.Today(clock))
+            .WithMessage("Hạn nhận đơn không được ở quá khứ.");
         RuleFor(x => x.Request.RegulationNumber).NotEmpty()
             .WithMessage("Khu vực chỉ được mở khi có văn bản cho phép: nhập số hiệu văn bản.");
     }
@@ -188,10 +246,10 @@ public sealed class CreateWardZoneCommandValidator : AbstractValidator<CreateWar
 
 public sealed class UpdateWardZoneCommandValidator : AbstractValidator<UpdateWardZoneCommand>
 {
-    public UpdateWardZoneCommandValidator()
+    public UpdateWardZoneCommandValidator(TimeProvider? clock = null)
     {
         RuleFor(x => x.ZoneId).GreaterThan(0);
-        ZoneRules.Apply(this, x => x.Request);
+        ZoneRules.Apply(this, x => x.Request, clock ?? TimeProvider.System);
         RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
         RuleFor(x => x.Request.ChangeReason).NotEmpty().WithMessage("Nhập lý do thay đổi.");
     }
@@ -211,39 +269,48 @@ public sealed class UpdateWardZoneCommandHandler(IWardActorContext actorContext,
         await service.UpdateZoneAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
 }
 
-public sealed record SetWardZoneStreetAxisCommand(int ZoneId, SetZoneStreetAxisRequest Request) : IRequest<WardZoneDto>;
-
-public sealed class SetWardZoneStreetAxisCommandValidator : AbstractValidator<SetWardZoneStreetAxisCommand>
+internal static class StreetAxisRules
 {
-    public SetWardZoneStreetAxisCommandValidator()
+    public static void Apply<T>(AbstractValidator<T> v, Func<T, ZoneStreetAxisDto> get)
     {
-        RuleFor(x => x.ZoneId).GreaterThan(0);
-        RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
-        When(x => x.Request.Axis is not null, () =>
-        {
-            RuleFor(x => x.Request.Axis!.StartLatitude).InclusiveBetween(-90, 90);
-            RuleFor(x => x.Request.Axis!.EndLatitude).InclusiveBetween(-90, 90);
-            RuleFor(x => x.Request.Axis!.StartLongitude).InclusiveBetween(-180, 180);
-            RuleFor(x => x.Request.Axis!.EndLongitude).InclusiveBetween(-180, 180);
-        });
+        v.RuleFor(x => get(x)).NotNull().WithMessage("Thiếu hai đầu của đoạn đường.");
+        v.RuleFor(x => get(x).StartLatitude).InclusiveBetween(-90, 90).When(x => get(x) is not null);
+        v.RuleFor(x => get(x).EndLatitude).InclusiveBetween(-90, 90).When(x => get(x) is not null);
+        v.RuleFor(x => get(x).StartLongitude).InclusiveBetween(-180, 180).When(x => get(x) is not null);
+        v.RuleFor(x => get(x).EndLongitude).InclusiveBetween(-180, 180).When(x => get(x) is not null);
     }
 }
 
-public sealed class SetWardZoneStreetAxisCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
-    : IRequestHandler<SetWardZoneStreetAxisCommand, WardZoneDto>
-{
-    public async Task<WardZoneDto> Handle(SetWardZoneStreetAxisCommand request, CancellationToken ct) =>
-        await service.SetZoneStreetAxisAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
-}
+public sealed record AddWardZoneStreetSegmentCommand(int ZoneId, AddZoneStreetSegmentRequest Request) : IRequest<WardZoneDto>;
 
-public sealed record SetWardZonePlannedSlotsCommand(int ZoneId, SetZonePlannedSlotsRequest Request) : IRequest<WardZoneDto>;
-
-public sealed class SetWardZonePlannedSlotsCommandValidator : AbstractValidator<SetWardZonePlannedSlotsCommand>
+public sealed class AddWardZoneStreetSegmentCommandValidator : AbstractValidator<AddWardZoneStreetSegmentCommand>
 {
-    public SetWardZonePlannedSlotsCommandValidator()
+    public AddWardZoneStreetSegmentCommandValidator()
     {
         RuleFor(x => x.ZoneId).GreaterThan(0);
         RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
+        StreetAxisRules.Apply(this, x => x.Request.Axis);
+    }
+}
+
+public sealed class AddWardZoneStreetSegmentCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<AddWardZoneStreetSegmentCommand, WardZoneDto>
+{
+    public async Task<WardZoneDto> Handle(AddWardZoneStreetSegmentCommand request, CancellationToken ct) =>
+        await service.AddZoneStreetSegmentAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
+}
+
+public sealed record UpdateWardZoneStreetSegmentCommand(int ZoneId, int SegmentId, UpdateZoneStreetSegmentRequest Request)
+    : IRequest<WardZoneDto>;
+
+public sealed class UpdateWardZoneStreetSegmentCommandValidator : AbstractValidator<UpdateWardZoneStreetSegmentCommand>
+{
+    public UpdateWardZoneStreetSegmentCommandValidator()
+    {
+        RuleFor(x => x.ZoneId).GreaterThan(0);
+        RuleFor(x => x.SegmentId).GreaterThan(0);
+        RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
+        StreetAxisRules.Apply(this, x => x.Request.Axis);
         RuleFor(x => x.Request.PlannedSlotsA).InclusiveBetween(0, 200).When(x => x.Request.PlannedSlotsA.HasValue)
             .WithMessage("Số ô mỗi dãy từ 0 đến 200.");
         RuleFor(x => x.Request.PlannedSlotsB).InclusiveBetween(0, 200).When(x => x.Request.PlannedSlotsB.HasValue)
@@ -251,11 +318,32 @@ public sealed class SetWardZonePlannedSlotsCommandValidator : AbstractValidator<
     }
 }
 
-public sealed class SetWardZonePlannedSlotsCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
-    : IRequestHandler<SetWardZonePlannedSlotsCommand, WardZoneDto>
+public sealed class UpdateWardZoneStreetSegmentCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<UpdateWardZoneStreetSegmentCommand, WardZoneDto>
 {
-    public async Task<WardZoneDto> Handle(SetWardZonePlannedSlotsCommand request, CancellationToken ct) =>
-        await service.SetZonePlannedSlotsAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
+    public async Task<WardZoneDto> Handle(UpdateWardZoneStreetSegmentCommand request, CancellationToken ct) =>
+        await service.UpdateZoneStreetSegmentAsync(
+            await actorContext.RequireAsync(ct), request.ZoneId, request.SegmentId, request.Request, ct);
+}
+
+public sealed record DeleteWardZoneStreetSegmentCommand(int ZoneId, int SegmentId, string VersionToken) : IRequest<WardZoneDto>;
+
+public sealed class DeleteWardZoneStreetSegmentCommandValidator : AbstractValidator<DeleteWardZoneStreetSegmentCommand>
+{
+    public DeleteWardZoneStreetSegmentCommandValidator()
+    {
+        RuleFor(x => x.ZoneId).GreaterThan(0);
+        RuleFor(x => x.SegmentId).GreaterThan(0);
+        RuleFor(x => x.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
+    }
+}
+
+public sealed class DeleteWardZoneStreetSegmentCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<DeleteWardZoneStreetSegmentCommand, WardZoneDto>
+{
+    public async Task<WardZoneDto> Handle(DeleteWardZoneStreetSegmentCommand request, CancellationToken ct) =>
+        await service.DeleteZoneStreetSegmentAsync(
+            await actorContext.RequireAsync(ct), request.ZoneId, request.SegmentId, request.VersionToken, ct);
 }
 
 public sealed record DeleteWardZoneCommand(int ZoneId, string VersionToken) : IRequest<Unit>;

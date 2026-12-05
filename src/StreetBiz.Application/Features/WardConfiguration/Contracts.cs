@@ -40,9 +40,9 @@ public sealed record SetPenaltyRateRequest(
 #endregion
 
 #region WARD-02 Pricing zones
-public sealed record ZoneFeeComponentInput(string ComponentName, string CalcBasis, long UnitAmount);
+public sealed record ZoneFeeComponentInput(string ComponentName, string CalcBasis, long UnitAmount, string? LegalBasis = null);
 
-public sealed record ZoneFeeComponentView(int ComponentId, string ComponentName, string CalcBasis, decimal UnitAmount, int SortOrder);
+public sealed record ZoneFeeComponentView(int ComponentId, string ComponentName, string CalcBasis, decimal UnitAmount, int SortOrder, string? LegalBasis = null);
 
 public sealed record WardZoneDto(
     int ZoneId,
@@ -67,24 +67,28 @@ public sealed record WardZoneDto(
     DateOnly? EventStartDate,
     DateOnly? EventEndDate,
     decimal? QuarterDiscountPercent = null,
-    ZoneStreetAxisDto? StreetAxis = null,
-    int? PlannedSlotsA = null,
-    int? PlannedSlotsB = null);
+    IReadOnlyList<ZoneStreetSegmentDto>? StreetSegments = null,
+    string? FeeLegalBasis = null);
 
-/// <summary>The zone street's centre line, start to end. Side A of the slot plan is on the left
-/// of start -> end. Slots and features stay stored as plain coordinates; this is only the frame
-/// the ward's slot-plan editor lays them out along.</summary>
+/// <summary>A street's centre line, start to end. Side A of the slot plan is on the left of
+/// start -> end. Slots and features stay stored as plain coordinates; this is only the frame the
+/// ward's slot-plan editor lays them out along.</summary>
 public sealed record ZoneStreetAxisDto(
     decimal StartLatitude,
     decimal StartLongitude,
     decimal EndLatitude,
     decimal EndLongitude);
 
-/// <summary>Axis null removes the zone's street axis.</summary>
-public sealed record SetZoneStreetAxisRequest(ZoneStreetAxisDto? Axis, string VersionToken);
+/// <summary>One stretch of a zone's street, drawn as its own slot plan (a zone on a street that
+/// bends, or in two places, has several). Each slot and feature is drawn on the stretch nearest to
+/// it. PlannedSlotsA/B: how many positions each side shows, spread evenly; null = not planned.</summary>
+public sealed record ZoneStreetSegmentDto(int SegmentId, ZoneStreetAxisDto Axis, int? PlannedSlotsA, int? PlannedSlotsB);
 
-/// <summary>How many slot positions the slot plan shows on each side; null = not planned.</summary>
-public sealed record SetZonePlannedSlotsRequest(int? PlannedSlotsA, int? PlannedSlotsB, string VersionToken);
+public sealed record AddZoneStreetSegmentRequest(ZoneStreetAxisDto Axis, string VersionToken);
+
+/// <summary>Redraws a stretch and sets its positions per side (send the current ones to keep them).</summary>
+public sealed record UpdateZoneStreetSegmentRequest(
+    ZoneStreetAxisDto Axis, int? PlannedSlotsA, int? PlannedSlotsB, string VersionToken);
 
 /// <summary>
 /// Regulation parts are composed server-side into regulation_ref. On update, leaving all three
@@ -117,7 +121,9 @@ public sealed record UpsertZoneRequest(
     DateOnly? EventStartDate = null,
     DateOnly? EventEndDate = null,
     /// <summary>STANDARD only: % taken off the rent of a 3/6/12-month term; null = no discount.</summary>
-    decimal? QuarterDiscountPercent = null);
+    decimal? QuarterDiscountPercent = null,
+    /// <summary>The HĐND resolution behind the zone's fee rate. Null keeps what is stored.</summary>
+    string? FeeLegalBasis = null);
 
 /// <summary>The pricing fields default to "unchanged" so older clients that only send a day
 /// price keep previewing exactly what they did before.</summary>
@@ -386,8 +392,9 @@ public interface IWardConfigurationService
     Task DeleteZoneAsync(WardActor actor, int zoneId, string versionToken, CancellationToken ct);
     Task<ZoneImpactPreviewDto> PreviewZoneImpactAsync(WardActor actor, int zoneId, ZoneImpactPreviewRequest request, CancellationToken ct);
     Task<IReadOnlyList<ConfigHistoryEntryDto>> ListZoneHistoryAsync(WardActor actor, int zoneId, CancellationToken ct);
-    Task<WardZoneDto> SetZoneStreetAxisAsync(WardActor actor, int zoneId, SetZoneStreetAxisRequest request, CancellationToken ct);
-    Task<WardZoneDto> SetZonePlannedSlotsAsync(WardActor actor, int zoneId, SetZonePlannedSlotsRequest request, CancellationToken ct);
+    Task<WardZoneDto> AddZoneStreetSegmentAsync(WardActor actor, int zoneId, AddZoneStreetSegmentRequest request, CancellationToken ct);
+    Task<WardZoneDto> UpdateZoneStreetSegmentAsync(WardActor actor, int zoneId, int segmentId, UpdateZoneStreetSegmentRequest request, CancellationToken ct);
+    Task<WardZoneDto> DeleteZoneStreetSegmentAsync(WardActor actor, int zoneId, int segmentId, string versionToken, CancellationToken ct);
 
     // WARD-01
     Task<WardSlotGridDto> GetSlotGridAsync(WardActor actor, int? zoneId, CancellationToken ct);

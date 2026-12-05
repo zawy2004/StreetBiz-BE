@@ -45,7 +45,11 @@ public sealed record WardPenaltyItemDto(
     string? DecisionNumber,
     DateTime CreatedAt,
     DateTime? PaidAt,
-    string? WaiverReason);
+    string? WaiverReason,
+    DateOnly? PaymentDueDate = null,
+    string? ReliefDecisionNumber = null,
+    decimal? AmountBeforeRelief = null,
+    string? TreasuryAccountNumber = null);
 
 public sealed record WardDepositRefundDto(
     decimal DepositPaid,
@@ -87,6 +91,23 @@ public sealed record AdjustFeeItemRequest(decimal? NewAmount, DateOnly? NewDueDa
 
 public sealed record ReasonRequest(string Reason);
 
+/// <summary>Điều 77 Luật XLVPHC: a fine is waived by a decision of the person who imposed it.</summary>
+public sealed record WaivePenaltyRequest(string Reason, string DecisionNumber);
+
+/// <summary>Điều 77 Luật XLVPHC: a fine reduced by a decision of the person who imposed it.</summary>
+public sealed record ReducePenaltyRequest(decimal NewAmount, string DecisionNumber, string Reason);
+
+public static class PenaltyReliefMessages
+{
+    public const string NeedsAuthority =
+        "Chỉ người có thẩm quyền xử phạt (Chủ tịch, Phó Chủ tịch UBND phường hoặc người được giao) mới được miễn, giảm tiền phạt.";
+    public const string DecisionNumber = "Nhập số quyết định miễn, giảm tiền phạt.";
+    public const string Reason = "Nhập lý do miễn, giảm (căn cứ đơn đề nghị của người bị phạt).";
+    public const string NewAmountRange = "Số tiền sau khi giảm phải lớn hơn 0 và nhỏ hơn số tiền phạt hiện tại.";
+    public const string TreasuryOnly =
+        "Tiền phạt nộp vào Kho bạc Nhà nước, phường không thu. Hộ tải biên lai Kho bạc lên để phường kiểm tra.";
+}
+
 /// <summary><c>Target</c> is "FEE" (a fee instalment) or "PENALTY".</summary>
 public sealed record RecordOfflinePaymentRequest(
     string Target,
@@ -125,7 +146,10 @@ public interface IWardFinanceService
     Task<WardFinanceContractDetailDto> GetContractAsync(WardActor actor, long contractId, CancellationToken ct);
     Task<WardFinanceActionResultDto> AdjustFeeItemAsync(WardActor actor, long feeItemId, AdjustFeeItemRequest request, CancellationToken ct);
     Task<WardFinanceActionResultDto> WaiveFeeItemAsync(WardActor actor, long feeItemId, string reason, CancellationToken ct);
-    Task<WardFinanceActionResultDto> WaivePenaltyAsync(WardActor actor, long penaltyId, string reason, CancellationToken ct);
+    Task<WardFinanceActionResultDto> WaivePenaltyAsync(
+        WardActor actor, long penaltyId, string reason, string decisionNumber, CancellationToken ct);
+    Task<WardFinanceActionResultDto> ReducePenaltyAsync(
+        WardActor actor, long penaltyId, decimal newAmount, string decisionNumber, string reason, CancellationToken ct);
     Task<WardFinanceActionResultDto> RecordOfflinePaymentAsync(WardActor actor, RecordOfflinePaymentRequest request, CancellationToken ct);
     Task<WardFinanceActionResultDto> SetSlotPriceAsync(WardActor actor, long slotId, SetSlotPriceRequest request, CancellationToken ct);
     Task<WardFinanceActionResultDto> RefundDepositAsync(WardActor actor, long contractId, RefundDepositRequest request, CancellationToken ct);
@@ -190,19 +214,48 @@ public sealed class WaiveFeeItemCommandHandler(IWardActorContext actor, IWardFin
         await service.WaiveFeeItemAsync(await actor.RequireAsync(ct), request.FeeItemId, request.Reason, ct);
 }
 
-public sealed record WaivePenaltyCommand(long PenaltyId, string Reason) : IRequest<WardFinanceActionResultDto>;
+public sealed record WaivePenaltyCommand(long PenaltyId, string Reason, string DecisionNumber)
+    : IRequest<WardFinanceActionResultDto>;
 
 public sealed class WaivePenaltyCommandValidator : AbstractValidator<WaivePenaltyCommand>
 {
-    public WaivePenaltyCommandValidator() =>
-        RuleFor(x => x.Reason).NotEmpty().WithMessage("Nhập lý do miễn/huỷ khoản phạt.").MaximumLength(500);
+    public WaivePenaltyCommandValidator()
+    {
+        RuleFor(x => x.Reason).NotEmpty().WithMessage(PenaltyReliefMessages.Reason).MaximumLength(500);
+        RuleFor(x => x.DecisionNumber).NotEmpty().WithMessage(PenaltyReliefMessages.DecisionNumber).MaximumLength(50);
+    }
 }
 
 public sealed class WaivePenaltyCommandHandler(IWardActorContext actor, IWardFinanceService service)
     : IRequestHandler<WaivePenaltyCommand, WardFinanceActionResultDto>
 {
     public async Task<WardFinanceActionResultDto> Handle(WaivePenaltyCommand request, CancellationToken ct) =>
-        await service.WaivePenaltyAsync(await actor.RequireAsync(ct), request.PenaltyId, request.Reason, ct);
+        await service.WaivePenaltyAsync(
+            await actor.RequireAsync(ct), request.PenaltyId, request.Reason.Trim(), request.DecisionNumber.Trim(), ct);
+}
+
+public sealed record ReducePenaltyCommand(long PenaltyId, ReducePenaltyRequest Request)
+    : IRequest<WardFinanceActionResultDto>;
+
+public sealed class ReducePenaltyCommandValidator : AbstractValidator<ReducePenaltyCommand>
+{
+    public ReducePenaltyCommandValidator()
+    {
+        RuleFor(x => x.PenaltyId).GreaterThan(0);
+        RuleFor(x => x.Request.NewAmount).GreaterThan(0).WithMessage(PenaltyReliefMessages.NewAmountRange)
+            .Must(amount => amount == decimal.Truncate(amount)).WithMessage("Số tiền phải là số đồng chẵn.");
+        RuleFor(x => x.Request.DecisionNumber).NotEmpty().WithMessage(PenaltyReliefMessages.DecisionNumber).MaximumLength(50);
+        RuleFor(x => x.Request.Reason).NotEmpty().WithMessage(PenaltyReliefMessages.Reason).MaximumLength(500);
+    }
+}
+
+public sealed class ReducePenaltyCommandHandler(IWardActorContext actor, IWardFinanceService service)
+    : IRequestHandler<ReducePenaltyCommand, WardFinanceActionResultDto>
+{
+    public async Task<WardFinanceActionResultDto> Handle(ReducePenaltyCommand request, CancellationToken ct) =>
+        await service.ReducePenaltyAsync(
+            await actor.RequireAsync(ct), request.PenaltyId, request.Request.NewAmount,
+            request.Request.DecisionNumber.Trim(), request.Request.Reason.Trim(), ct);
 }
 
 public sealed record RecordOfflinePaymentCommand(RecordOfflinePaymentRequest Request) : IRequest<WardFinanceActionResultDto>;
@@ -211,8 +264,9 @@ public sealed class RecordOfflinePaymentCommandValidator : AbstractValidator<Rec
 {
     public RecordOfflinePaymentCommandValidator()
     {
-        RuleFor(x => x.Request.Target).Must(t => t is "FEE" or "PENALTY")
-            .WithMessage("Đối tượng thu phải là FEE hoặc PENALTY.");
+        // A fine is State revenue paid into the Treasury (Điều 78 Luật XLVPHC): the ward records it
+        // only by accepting the household's Treasury receipt, never as money it took itself.
+        RuleFor(x => x.Request.Target).Equal("FEE").WithMessage(PenaltyReliefMessages.TreasuryOnly);
         RuleFor(x => x.Request.TargetId).GreaterThan(0);
         RuleFor(x => x.Request.Method).Must(OfflinePaymentMethods.IsValid)
             .WithMessage("Hình thức thu phải là CASH hoặc BANK_TRANSFER.");

@@ -33,6 +33,14 @@ public partial class TaxPolicy
 
     public byte annual_notice_day { get; set; }
 
+    public byte? midyear_notice_month { get; set; }
+
+    public byte? midyear_notice_day { get; set; }
+
+    public byte? pit_finalization_month { get; set; }
+
+    public byte? pit_finalization_day { get; set; }
+
     public decimal warn_ratio { get; set; }
 
     public string? note { get; set; }
@@ -78,6 +86,8 @@ public partial class VendorTaxProfile
     public bool share_revenue_with_ward { get; set; }
 
     public DateTime? consent_updated_at { get; set; }
+
+    public DateTime? bank_accounts_notified_at { get; set; }
 
     public DateTime created_at { get; set; }
 
