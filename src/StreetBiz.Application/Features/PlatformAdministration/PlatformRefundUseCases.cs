@@ -5,6 +5,7 @@ using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.DTOs.PlatformAdministration;
+using StreetBiz.Application.Features.OrderRefunds;
 
 namespace StreetBiz.Application.Features.PlatformAdministration;
 
@@ -26,7 +27,8 @@ public sealed class ListPlatformRefundsQueryValidator : AbstractValidator<ListPl
 
 public sealed class ListPlatformRefundsQueryHandler(
     IPlatformAdminContext actorContext,
-    IPlatformAdministrationRepository repository)
+    IPlatformAdministrationRepository repository,
+    TimeProvider clock)
     : IRequestHandler<ListPlatformRefundsQuery, PlatformPageDto<PlatformRefundDto>>
 {
     public async Task<PlatformPageDto<PlatformRefundDto>> Handle(
@@ -39,7 +41,8 @@ public sealed class ListPlatformRefundsQueryHandler(
             request.Page,
             request.PageSize,
             cancellationToken);
-        return page.ToDto(row => row.ToDto());
+        var now = clock.GetUtcNow().UtcDateTime;
+        return page.ToDto(row => row.ToDto(now));
     }
 }
 
@@ -65,7 +68,8 @@ public sealed class MarkRefundCompletedCommandValidator : AbstractValidator<Mark
 
 public sealed class MarkRefundCompletedCommandHandler(
     IPlatformAdminContext actorContext,
-    IPlatformAdministrationRepository repository)
+    IPlatformAdministrationRepository repository,
+    TimeProvider clock)
     : IRequestHandler<MarkRefundCompletedCommand, PlatformRefundDto>
 {
     public async Task<PlatformRefundDto> Handle(
@@ -81,8 +85,9 @@ public sealed class MarkRefundCompletedCommandHandler(
             cancellationToken);
         return result.Outcome switch
         {
-            RefundMarkOutcome.Updated => result.Refund!.ToDto(),
+            RefundMarkOutcome.Updated => result.Refund!.ToDto(clock.GetUtcNow().UtcDateTime),
             RefundMarkOutcome.NotFound => throw new NotFoundException(PlatformOperationsMessages.RefundNotFound),
+            RefundMarkOutcome.HouseholdRefunds => throw new DomainRuleException(PlatformOperationsMessages.RefundByHousehold),
             _ => throw new ConflictException(PlatformOperationsMessages.RefundConflict),
         };
     }
@@ -90,8 +95,16 @@ public sealed class MarkRefundCompletedCommandHandler(
 
 internal static class PlatformRefundMapping
 {
-    public static PlatformRefundDto ToDto(this PlatformRefundRow row) => new(
-        row.RefundId, row.OrderId, row.OrderCode, row.CustomerName, row.StorefrontName, row.Amount,
-        row.RefundReason, row.ComplaintId, row.Provider, row.Status, row.Reference, row.RequestedAt,
-        row.CompletedAt);
+    public static PlatformRefundDto ToDto(this PlatformRefundRow row, DateTime now)
+    {
+        var byHousehold = row.Provider == PaymentProviders.PayOs;
+        DateTime? dueAt = byHousehold && row.Status == PlatformRefundStatuses.Pending
+            ? OrderRefundPolicy.DueAt(row.RequestedAt, row.DisputedAt)
+            : null;
+        return new PlatformRefundDto(
+            row.RefundId, row.OrderId, row.OrderCode, row.CustomerName, row.StorefrontName, row.Amount,
+            row.RefundReason, row.ComplaintId, row.Provider, row.Status, row.Reference, row.RequestedAt,
+            row.CompletedAt, byHousehold, dueAt, dueAt is { } due && due < now, row.CustomerConfirmedAt,
+            row.DisputedAt, row.DisputeNote);
+    }
 }

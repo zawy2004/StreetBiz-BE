@@ -112,19 +112,50 @@ public sealed class PlatformOperationsUseCaseTests
     [Fact]
     public async Task Recording_a_refund_trims_the_reference_and_a_stale_one_is_a_conflict()
     {
-        var row = new PlatformRefundRow(1, 2, "ORD-2", "Khách", "Quán", 10_000, "ORDER_REJECTED", null, "PAYOS",
-            PlatformRefundStatuses.Success, "FT1", Now, Now);
+        var row = new PlatformRefundRow(1, 2, "ORD-2", "Khách", "Quán", 10_000, "ORDER_REJECTED", null, "MOMO",
+            PlatformRefundStatuses.Success, "FT1", Now, Now, null, null, null);
         repository.Setup(x => x.MarkRefundCompletedAsync(1, "PENDING", "FT1", 7, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RefundMarkResult(RefundMarkOutcome.Updated, row));
         repository.Setup(x => x.MarkRefundCompletedAsync(2, "PENDING", "FT2", 7, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RefundMarkResult(RefundMarkOutcome.Conflict, null));
-        var handler = new MarkRefundCompletedCommandHandler(AdminContext().Object, repository.Object);
+        repository.Setup(x => x.MarkRefundCompletedAsync(3, "PENDING", "FT3", 7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RefundMarkResult(RefundMarkOutcome.HouseholdRefunds, null));
+        var handler = new MarkRefundCompletedCommandHandler(AdminContext().Object, repository.Object, TimeProvider.System);
 
         var done = await handler.Handle(new MarkRefundCompletedCommand(1, " FT1 ", "PENDING"), default);
         var stale = () => handler.Handle(new MarkRefundCompletedCommand(2, "FT2", "PENDING"), default);
 
+        var payOs = () => handler.Handle(new MarkRefundCompletedCommand(3, "FT3", "PENDING"), default);
+
         done.Status.Should().Be(PlatformRefundStatuses.Success);
+        done.RefundedByHousehold.Should().BeFalse();
         await stale.Should().ThrowAsync<ConflictException>();
+        await payOs.Should().ThrowAsync<DomainRuleException>()
+            .WithMessage(PlatformOperationsMessages.RefundByHousehold);
+    }
+
+    [Fact]
+    public async Task A_payOS_refund_is_followed_with_its_household_deadline_and_flagged_once_overdue()
+    {
+        var requested = new DateTime(2026, 12, 1, 3, 0, 0, DateTimeKind.Utc);
+        PlatformRefundRow Row(long id, DateTime? disputedAt) => new(
+            id, 2, "ORD-2", "Khách", "Quán", 10_000, "ORDER_REJECTED", null, PaymentProviders.PayOs,
+            PlatformRefundStatuses.Pending, null, requested, null, null, disputedAt, disputedAt is null ? null : "Chưa thấy");
+        repository.Setup(x => x.ListRefundsAsync("PENDING", 1, 20, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PlatformPage<PlatformRefundRow>([Row(1, null), Row(2, requested.AddDays(3))], 1, 20, 2));
+        var clock = new Mock<TimeProvider>();
+        clock.Setup(x => x.GetUtcNow()).Returns(new DateTimeOffset(requested.AddDays(4)));
+
+        var page = await new ListPlatformRefundsQueryHandler(AdminContext().Object, repository.Object, clock.Object)
+            .Handle(new ListPlatformRefundsQuery("pending"), default);
+
+        var late = page.Items[0];
+        late.RefundedByHousehold.Should().BeTrue();
+        late.DueAt.Should().Be(requested.AddDays(3));
+        late.Overdue.Should().BeTrue();
+        // A "not received" restarts the household's three days.
+        page.Items[1].DueAt.Should().Be(requested.AddDays(6));
+        page.Items[1].Overdue.Should().BeFalse();
     }
 
     [Theory]

@@ -36,6 +36,8 @@ public static class PlatformOperationsMessages
     public const string OfficerWardNotFound = "Không tìm thấy phường đã chọn.";
     public const string RefundNotFound = "Không tìm thấy khoản hoàn tiền.";
     public const string RefundConflict = "Khoản hoàn tiền đã được ghi nhận hoặc đã đổi trạng thái. Hãy tải lại rồi thử lại.";
+    public const string RefundByHousehold =
+        "Đơn này thanh toán qua payOS vào thẳng tài khoản của hộ kinh doanh, nên hộ kinh doanh tự chuyển trả và ghi nhận; quản trị viên chỉ theo dõi.";
 }
 
 /// <summary>

@@ -206,6 +206,7 @@ public sealed class PlatformOrderComplaintRepositoryTests
         Assert.Equal("FT2612050001", result.Refund.Reference);
         Assert.NotNull(result.Refund.CompletedAt);
         await using var db = f.NewDb();
+        Assert.Equal(1, db.RefundTransactions.Single(r => r.refund_id == 1).refunded_by);
         var notices = db.Notifications.Where(n => n.related_entity_type == "ORDER" && n.related_entity_id == 2).ToList();
         Assert.Equal(new long[] { 2, 3 }, notices.Select(n => n.user_id).Order());
         Assert.Contains(notices, n => n.user_id == 3 && n.body.Contains("FT2612050001"));
@@ -225,6 +226,24 @@ public sealed class PlatformOrderComplaintRepositoryTests
         await using var db = f.NewDb();
         Assert.Empty(db.AuditLogs);
         Assert.Equal("FAILED", db.RefundTransactions.Single(r => r.refund_id == 2).refund_status);
+    }
+
+    [Fact]
+    public async Task A_payOS_refund_is_left_to_the_household()
+    {
+        using var f = await Fixture.Create();
+        await using (var db = f.NewDb())
+        {
+            db.RefundTransactions.Single(r => r.refund_id == 1).provider = "PAYOS";
+            await db.SaveChangesAsync();
+        }
+
+        var result = await f.Repository.MarkRefundCompletedAsync(1, PlatformRefundStatuses.Pending, "FT1", 1, default);
+
+        Assert.Equal(RefundMarkOutcome.HouseholdRefunds, result.Outcome);
+        await using var check = f.NewDb();
+        Assert.Equal("PENDING", check.RefundTransactions.Single(r => r.refund_id == 1).refund_status);
+        Assert.Empty(check.AuditLogs);
     }
 
     [Fact]

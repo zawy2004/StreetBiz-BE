@@ -45,13 +45,18 @@ public sealed record PlatformRefundRow(
     string Status,
     string? Reference,
     DateTime RequestedAt,
-    DateTime? CompletedAt);
+    DateTime? CompletedAt,
+    DateTime? CustomerConfirmedAt,
+    DateTime? DisputedAt,
+    string? DisputeNote);
 
 public enum RefundMarkOutcome
 {
     Updated,
     NotFound,
     Conflict,
+    /// <summary>A payOS order was paid into the household's own account: the household refunds and records it.</summary>
+    HouseholdRefunds,
 }
 
 public sealed record RefundMarkResult(RefundMarkOutcome Outcome, PlatformRefundRow? Refund);

@@ -67,9 +67,17 @@ public sealed partial class PlatformAdministrationRepository
                 return RefundMarkOutcome.Conflict;
             }
 
+            // payOS money sits in the household's own account: only the household can send it back
+            // (with proof the customer then confirms). The administrator records gateway refunds only.
+            if (refund.provider == PaymentProviders.PayOs)
+            {
+                return RefundMarkOutcome.HouseholdRefunds;
+            }
+
             refund.refund_status = PlatformRefundStatuses.Success;
             refund.provider_refund_reference = reference;
             refund.completed_at = Now;
+            refund.refunded_by = actorUserId;
 
             var order = refund.order;
             var vendorUserId = await db.Storefronts
@@ -125,5 +133,8 @@ public sealed partial class PlatformAdministrationRepository
             refund.refund_status,
             refund.provider_refund_reference,
             refund.requested_at,
-            refund.completed_at);
+            refund.completed_at,
+            refund.customer_confirmed_at,
+            refund.disputed_at,
+            refund.dispute_note);
 }

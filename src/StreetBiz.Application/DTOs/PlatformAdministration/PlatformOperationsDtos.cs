@@ -29,7 +29,15 @@ public sealed record PlatformRefundDto(
     string Status,
     string? Reference,
     DateTime RequestedAt,
-    DateTime? CompletedAt);
+    DateTime? CompletedAt,
+    /// <summary>payOS: the household refunds by hand, so the administrator only follows it.</summary>
+    bool RefundedByHousehold,
+    /// <summary>payOS, still owed: when the household's time runs out (a "not received" restarts it).</summary>
+    DateTime? DueAt,
+    bool Overdue,
+    DateTime? CustomerConfirmedAt,
+    DateTime? DisputedAt,
+    string? DisputeNote);
 
 /// <summary>One audit entry. The actor's phone is masked; the details are the JSON the module wrote (trimmed if very long).</summary>
 public sealed record AuditLogDto(
