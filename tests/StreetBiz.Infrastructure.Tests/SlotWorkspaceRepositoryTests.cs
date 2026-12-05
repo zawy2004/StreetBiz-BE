@@ -115,6 +115,37 @@ public sealed class SlotWorkspaceRepositoryTests
         Assert.Null(await f.Zones.GetDetailAsync(99, default));
     }
 
+    [Fact]
+    public async Task A_ward_lists_all_its_zones_by_name_and_no_other_ward_s()
+    {
+        using var f = await Fixture.Create();
+        f.Db.AdministrativeUnits.Add(new AdministrativeUnit { unit_id = 2, unit_type = "WARD", unit_name = "Two" });
+        f.Db.PricingZones.AddRange(
+            new PricingZone { zone_id = 2, ward_unit_id = 1, ward_unit_type = "WARD", zone_name = "Alley", price_per_day = 20000, created_by = 1 },
+            new PricingZone { zone_id = 3, ward_unit_id = 2, ward_unit_type = "WARD", zone_name = "Avenue", price_per_day = 20000, created_by = 1 });
+        await f.Db.SaveChangesAsync();
+
+        var zones = await f.Zones.ListByWardAsync(1, default);
+
+        // "Alley" has no slot yet and is still listed.
+        Assert.Equal(["Alley", "Zone"], zones.Select(z => z.ZoneName));
+    }
+
+    [Fact]
+    public async Task A_zone_detail_carries_its_stretches_of_street_in_order()
+    {
+        using var f = await Fixture.Create();
+        f.Db.ZoneStreetSegments.AddRange(
+            new ZoneStreetSegment { zone_id = 1, start_latitude = 16.07m, start_longitude = 108.22m, end_latitude = 16.07m, end_longitude = 108.223m, sort_order = 2 },
+            new ZoneStreetSegment { zone_id = 1, start_latitude = 16.06m, start_longitude = 108.21m, end_latitude = 16.06m, end_longitude = 108.213m, sort_order = 1 });
+        await f.Db.SaveChangesAsync();
+
+        var zone = await f.Zones.GetDetailAsync(1, default);
+
+        Assert.Equal([16.06m, 16.07m], zone!.Stretches!.Select(s => s.StartLatitude));
+        Assert.Equal(108.213m, zone.Stretches![0].EndLongitude);
+    }
+
     private sealed class Fixture : IDisposable
     {
         private SqliteConnection Connection { get; } = new("Data Source=:memory:");

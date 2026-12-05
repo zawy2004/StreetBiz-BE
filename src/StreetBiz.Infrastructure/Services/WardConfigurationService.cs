@@ -283,7 +283,7 @@ public sealed class WardConfigurationService(
             await EnsureZoneNamesFreeAsync(actor, request, zoneId, ct);
 
             var oldFeeComponents = zone.ZoneFeeComponents.OrderBy(c => c.sort_order).ThenBy(c => c.component_id)
-                .Select(c => new ZoneFeeComponentInput(c.component_name, c.calc_basis, (long)c.unit_amount)).ToList();
+                .Select(c => new ZoneFeeComponentInput(c.component_name, c.calc_basis, (long)c.unit_amount, c.legal_basis)).ToList();
             var before = ZoneSnapshot(zone, oldFeeComponents);
             var oldPricing = PricingOf(zone);
             var oldFrom = zone.available_from;
@@ -292,7 +292,7 @@ public sealed class WardConfigurationService(
             // what the vendor is actually charged: name, calc basis and amount, in order.
             var feeComponentsChanged = !oldFeeComponents
                 .Select(c => (c.ComponentName, c.CalcBasis, c.UnitAmount))
-                .SequenceEqual(request.FeeComponents.Select(c => (c.ComponentName, c.CalcBasis, c.UnitAmount)));
+                .SequenceEqual(request.FeeComponents.Select(c => (c.ComponentName.Trim(), c.CalcBasis, c.UnitAmount)));
 
             ApplyZoneFields(zone, request);
             if (request.RegulationNumber is not null)
@@ -330,7 +330,7 @@ public sealed class WardConfigurationService(
                 throw new WardException(400, "zone_has_features", "Khu vực còn chướng ngại vật đã khai báo, hãy xóa chúng trước.");
 
             var before = ZoneSnapshot(zone, zone.ZoneFeeComponents
-                .Select(c => new ZoneFeeComponentInput(c.component_name, c.calc_basis, (long)c.unit_amount)).ToList());
+                .Select(c => new ZoneFeeComponentInput(c.component_name, c.calc_basis, (long)c.unit_amount, c.legal_basis)).ToList());
             db.ZoneFeeComponents.RemoveRange(zone.ZoneFeeComponents);
             db.ZoneStreetSegments.RemoveRange(zone.ZoneStreetSegments);
             db.PricingZones.Remove(zone);
@@ -362,8 +362,9 @@ public sealed class WardConfigurationService(
                 sort_order = zone.ZoneStreetSegments.Select(s => s.sort_order).DefaultIfEmpty(0).Max() + 1,
             };
             db.ZoneStreetSegments.Add(segment);
+            await db.SaveChangesAsync(ct);
             Audit(actor, "ZONE_STREET_SEGMENT_ADDED", ZoneEntity, zone.zone_id,
-                new { before = (object?)null, after = new { request.Axis } });
+                new { before = (object?)null, after = SegmentOf(segment) });
         }, ct);
         return await GetZoneAsync(actor, zoneId, ct);
     }
@@ -601,7 +602,10 @@ public sealed class WardConfigurationService(
         zone.rental_mode = r.RentalMode;
         zone.event_start_date = r.RentalMode == RentalModes.Event ? r.EventStartDate : null;
         zone.event_end_date = r.RentalMode == RentalModes.Event ? r.EventEndDate : null;
-        zone.quarter_discount_percent = r.RentalMode == RentalModes.Standard ? r.QuarterDiscountPercent : null;
+        // Rounded as the DECIMAL(5,2) column stores it, so saving the same value again is no change.
+        zone.quarter_discount_percent = r.RentalMode == RentalModes.Standard && r.QuarterDiscountPercent is { } discount
+            ? decimal.Round(discount, 2, MidpointRounding.AwayFromZero)
+            : null;
     }
 
     /// <summary>An EVENT term or a part-month term is still billed by the day, so a monthly price
@@ -750,7 +754,12 @@ public sealed class WardConfigurationService(
         segmentTo = z.segment_to,
         applicationDeadline = z.application_deadline,
         pricePerMonth = z.price_per_month,
+        priceDisplayUnit = z.price_display_unit,
+        rentalMode = z.rental_mode,
+        eventStartDate = z.event_start_date,
+        eventEndDate = z.event_end_date,
         quarterDiscountPercent = z.quarter_discount_percent,
+        feeLegalBasis = z.fee_legal_basis,
         feeComponents = components,
     };
 
@@ -761,11 +770,12 @@ public sealed class WardConfigurationService(
         VersionToken.Compute(
             z.zone_name, z.zone_code, z.price_per_day, z.available_from, z.available_to, z.regulation_ref,
             z.segment_from, z.segment_to, z.application_deadline, z.price_per_month, z.quarter_discount_percent,
+            z.price_display_unit, z.rental_mode, z.event_start_date, z.event_end_date, z.fee_legal_basis,
             string.Join(";", z.ZoneStreetSegments.OrderBy(s => s.sort_order).ThenBy(s => s.segment_id)
                 .Select(s => VersionToken.Compute(s.segment_id, s.start_latitude, s.start_longitude,
                     s.end_latitude, s.end_longitude, s.planned_slots_a, s.planned_slots_b))),
             string.Join(";", components.OrderBy(c => c.sort_order).ThenBy(c => c.component_id)
-                .Select(c => VersionToken.Compute(c.component_name, c.calc_basis, c.unit_amount))));
+                .Select(c => VersionToken.Compute(c.component_name, c.calc_basis, c.unit_amount, c.legal_basis))));
 
     private static NotFoundException ZoneNotFound() => new("Không tìm thấy khu vực tại địa bàn phường của bạn.");
     #endregion
@@ -1038,6 +1048,77 @@ public sealed class WardConfigurationService(
         return entries.Select(a => new ConfigHistoryEntryDto(a.audit_id, a.action, a.full_name ?? "Cán bộ phường",
             DateTime.SpecifyKind(a.created_at, DateTimeKind.Utc), a.details)).ToList();
     }
+
+    public async Task<WardSlotTenancyDto> GetSlotTenancyAsync(WardActor actor, long slotId, CancellationToken ct)
+    {
+        if (!await GridSlotsQuery(actor).AnyAsync(s => s.slot_id == slotId, ct))
+            throw SlotNotFound();
+
+        var contracts = await db.RentalContracts.AsNoTracking()
+            .Where(c => c.slot_id == slotId)
+            .OrderByDescending(c => c.start_date).ThenByDescending(c => c.contract_id)
+            .Select(c => new
+            {
+                c.contract_id,
+                VendorName = c.application.registration.display_name,
+                Phone = c.vendor.user.phone_number,
+                StorefrontName = c.Storefront != null ? c.Storefront.storefront_name : null,
+                c.contract_status,
+                c.start_date,
+                c.end_date,
+            })
+            .Take(PastTenantsShown + 1)
+            .ToListAsync(ct);
+        var contractIds = contracts.Select(c => c.contract_id).ToList();
+        var renewals = await db.RenewalRequests.AsNoTracking()
+            .Where(r => contractIds.Contains(r.contract_id))
+            .Select(r => new { r.renewal_id, r.contract_id, r.renewal_status, r.requested_term_days, r.created_at })
+            .ToListAsync(ct);
+
+        WardSlotContractDto ToDto(int i)
+        {
+            var c = contracts[i];
+            return new WardSlotContractDto(c.contract_id, c.VendorName, c.Phone, c.StorefrontName, c.contract_status,
+                c.start_date, c.end_date,
+                renewals.Count(r => r.contract_id == c.contract_id && r.renewal_status == RenewalStatuses.Approved));
+        }
+
+        // The running contract: an active one, or one on hold (its permit suspended).
+        var currentIndex = contracts.FindIndex(c =>
+            c.contract_status == ContractStatuses.Active || c.contract_status == ContractStatuses.Suspended);
+        var current = currentIndex < 0 ? null : ToDto(currentIndex);
+        var past = Enumerable.Range(0, contracts.Count).Where(i => i != currentIndex)
+            .Take(PastTenantsShown).Select(ToDto).ToList();
+
+        WardSlotRenewalDto? openRenewal = null;
+        if (current is not null)
+        {
+            var r = renewals
+                .Where(x => x.contract_id == current.ContractId && RenewalStatuses.Open.Contains(x.renewal_status))
+                .OrderByDescending(x => x.created_at).FirstOrDefault();
+            if (r is not null)
+                openRenewal = new WardSlotRenewalDto(r.renewal_id, r.renewal_status, r.requested_term_days,
+                    current.EndDate, current.EndDate.AddDays(r.requested_term_days),
+                    DateTime.SpecifyKind(r.created_at, DateTimeKind.Utc));
+        }
+
+        var application = await db.RentalApplications.AsNoTracking()
+            .Where(a => a.slot_id == slotId && ApplicationStatuses.Open.Contains(a.application_status))
+            .OrderByDescending(a => a.created_at).ThenByDescending(a => a.application_id)
+            .Select(a => new { a.application_id, a.registration.display_name, a.application_status, a.requested_term_days, a.created_at })
+            .FirstOrDefaultAsync(ct);
+
+        return new WardSlotTenancyDto(
+            current,
+            openRenewal,
+            application is null ? null : new WardSlotApplicationDto(application.application_id, application.display_name,
+                application.application_status, application.requested_term_days,
+                DateTime.SpecifyKind(application.created_at, DateTimeKind.Utc)),
+            past);
+    }
+
+    /// <summary>Earlier tenants listed on a slot's page.</summary>
+    private const int PastTenantsShown = 5;
 
     public async Task<StreetFeatureMutationResultDto> CreateFeatureAsync(WardActor actor, UpsertStreetFeatureRequest request, CancellationToken ct)
     {

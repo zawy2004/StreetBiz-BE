@@ -150,6 +150,43 @@ public sealed record ZoneImpactPreviewDto(
     int VendorsToNotify);
 
 public sealed record ConfigHistoryEntryDto(long AuditId, string Action, string ActorName, DateTime CreatedAt, string? Details);
+
+/// <summary>Who rents a slot: the running contract and what waits on it, an application waiting
+/// on the slot, and who rented it before (latest first).</summary>
+public sealed record WardSlotTenancyDto(
+    WardSlotContractDto? Current,
+    WardSlotRenewalDto? OpenRenewal,
+    WardSlotApplicationDto? OpenApplication,
+    IReadOnlyList<WardSlotContractDto> Past);
+
+/// <summary>One rental contract of a slot. <c>RenewalCount</c>: renewals approved on it.</summary>
+public sealed record WardSlotContractDto(
+    long ContractId,
+    string VendorName,
+    string? VendorPhone,
+    string? StorefrontName,
+    string ContractStatus,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    int RenewalCount);
+
+/// <summary>A renewal waiting on the running contract: it would move the end date from
+/// <c>CurrentEndDate</c> to <c>ProposedEndDate</c>.</summary>
+public sealed record WardSlotRenewalDto(
+    long RenewalId,
+    string Status,
+    int RequestedTermDays,
+    DateOnly CurrentEndDate,
+    DateOnly ProposedEndDate,
+    DateTime CreatedAt);
+
+/// <summary>A rental application waiting on the slot.</summary>
+public sealed record WardSlotApplicationDto(
+    long ApplicationId,
+    string VendorName,
+    string Status,
+    int RequestedTermDays,
+    DateTime CreatedAt);
 #endregion
 
 #region WARD-01 Slot grid & street features
@@ -406,6 +443,7 @@ public interface IWardConfigurationService
     Task<BatchPreviewDto> PreviewBatchAsync(WardActor actor, BatchPreviewRequest request, CancellationToken ct);
     Task<IReadOnlyList<WardSlotDto>> CreateBatchAsync(WardActor actor, BatchCreateRequest request, CancellationToken ct);
     Task<IReadOnlyList<ConfigHistoryEntryDto>> ListSlotHistoryAsync(WardActor actor, long slotId, CancellationToken ct);
+    Task<WardSlotTenancyDto> GetSlotTenancyAsync(WardActor actor, long slotId, CancellationToken ct);
     Task<StreetFeatureMutationResultDto> CreateFeatureAsync(WardActor actor, UpsertStreetFeatureRequest request, CancellationToken ct);
     Task<StreetFeatureMutationResultDto> UpdateFeatureAsync(WardActor actor, int featureId, UpsertStreetFeatureRequest request, CancellationToken ct);
     Task DeleteFeatureAsync(WardActor actor, int featureId, string versionToken, CancellationToken ct);
