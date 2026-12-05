@@ -473,16 +473,6 @@ CREATE TABLE PricingZones (
     rental_mode          NVARCHAR(10)   NOT NULL DEFAULT 'STANDARD',
     event_start_date     DATE           NULL,
     event_end_date       DATE           NULL,
-    -- The street's centre line, start to end, that the ward's slot-plan editor lays slots out
-    -- along (side A = left of start->end). All four NULL = not drawn yet.
-    street_start_latitude  DECIMAL(9,6) NULL,
-    street_start_longitude DECIMAL(9,6) NULL,
-    street_end_latitude    DECIMAL(9,6) NULL,
-    street_end_longitude   DECIMAL(9,6) NULL,
-    -- How many slot positions the slot plan lays out on each side of the street (A = left of
-    -- start->end), spread evenly along the axis. NULL = not planned yet.
-    planned_slots_a        INT          NULL,
-    planned_slots_b        INT          NULL,
     CONSTRAINT UQ_PricingZones_NamePerWard
         UNIQUE (ward_unit_id, zone_name),
     CONSTRAINT CK_PricingZones_PriceDisplayUnit
@@ -495,14 +485,6 @@ CREATE TABLE PricingZones (
     -- An event's day-by-day pricing has no monthly equivalent worth entering.
     CONSTRAINT CK_PricingZones_EventIsDailyPriced
         CHECK (rental_mode = 'STANDARD' OR price_display_unit = 'DAY'),
-    CONSTRAINT CK_PricingZones_StreetAxis
-        CHECK ((street_start_latitude IS NULL AND street_start_longitude IS NULL
-                AND street_end_latitude IS NULL AND street_end_longitude IS NULL)
-            OR (street_start_latitude IS NOT NULL AND street_start_longitude IS NOT NULL
-                AND street_end_latitude IS NOT NULL AND street_end_longitude IS NOT NULL)),
-    CONSTRAINT CK_PricingZones_PlannedSlots
-        CHECK ((planned_slots_a IS NULL OR planned_slots_a BETWEEN 0 AND 200)
-           AND (planned_slots_b IS NULL OR planned_slots_b BETWEEN 0 AND 200)),
     CONSTRAINT CK_PricingZones_QuarterDiscount
         CHECK (quarter_discount_percent IS NULL
             OR (rental_mode = 'STANDARD' AND quarter_discount_percent > 0 AND quarter_discount_percent < 100)),
@@ -623,6 +605,29 @@ CREATE TABLE ZoneFeeComponents (
         FOREIGN KEY (zone_id) REFERENCES PricingZones(zone_id)
 );
 CREATE INDEX IX_ZoneFeeComponents_Zone ON ZoneFeeComponents(zone_id);
+
+-- The stretches of street a zone's slot plan is drawn along, one plan each: a zone on a street
+-- that bends, or in two places, has one per stretch. Start -> end is the street's centre line
+-- (side A = left of start->end). Slots and features stay plain coordinates; each is drawn on the
+-- stretch nearest to it. planned_slots_a/b: how many positions each side of the stretch shows,
+-- spread evenly along it; NULL = not planned yet.
+CREATE TABLE ZoneStreetSegments (
+    segment_id       INT IDENTITY(1,1) PRIMARY KEY,
+    zone_id          INT               NOT NULL,
+    start_latitude   DECIMAL(9,6)      NOT NULL,
+    start_longitude  DECIMAL(9,6)      NOT NULL,
+    end_latitude     DECIMAL(9,6)      NOT NULL,
+    end_longitude    DECIMAL(9,6)      NOT NULL,
+    planned_slots_a  INT               NULL,
+    planned_slots_b  INT               NULL,
+    sort_order       INT               NOT NULL DEFAULT 0,
+    CONSTRAINT CK_ZoneStreetSegments_PlannedSlots
+        CHECK ((planned_slots_a IS NULL OR planned_slots_a BETWEEN 0 AND 200)
+           AND (planned_slots_b IS NULL OR planned_slots_b BETWEEN 0 AND 200)),
+    CONSTRAINT FK_ZoneStreetSegments_Zone
+        FOREIGN KEY (zone_id) REFERENCES PricingZones(zone_id)
+);
+CREATE INDEX IX_ZoneStreetSegments_Zone ON ZoneStreetSegments(zone_id);
 
 -- Technical corridors and street furniture along a zone. blocks_business = 1
 -- marks a corridor where no slot can operate (e.g. a transformer station).
@@ -3011,8 +3016,9 @@ GO
                                       RegistrationEvidence,
                                       BusinessRegistrationHouseholdMembers,
                                       KycVerificationResults)
-   3  Sidewalk Slot & Rental ..... 13 (PricingZones, SidewalkSlots,
-                                      SlotImages, ZoneFeeComponents, StreetFeatures,
+   3  Sidewalk Slot & Rental ..... 14 (PricingZones, SidewalkSlots,
+                                      SlotImages, ZoneFeeComponents, ZoneStreetSegments,
+                                      StreetFeatures,
                                       SlotHolds, RentalApplications,
                                       RentalContracts, DigitalPermits,
                                       SlotTransferRequests, PermitScanLogs,

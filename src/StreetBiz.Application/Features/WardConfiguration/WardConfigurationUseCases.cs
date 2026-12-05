@@ -269,39 +269,48 @@ public sealed class UpdateWardZoneCommandHandler(IWardActorContext actorContext,
         await service.UpdateZoneAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
 }
 
-public sealed record SetWardZoneStreetAxisCommand(int ZoneId, SetZoneStreetAxisRequest Request) : IRequest<WardZoneDto>;
-
-public sealed class SetWardZoneStreetAxisCommandValidator : AbstractValidator<SetWardZoneStreetAxisCommand>
+internal static class StreetAxisRules
 {
-    public SetWardZoneStreetAxisCommandValidator()
+    public static void Apply<T>(AbstractValidator<T> v, Func<T, ZoneStreetAxisDto> get)
     {
-        RuleFor(x => x.ZoneId).GreaterThan(0);
-        RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
-        When(x => x.Request.Axis is not null, () =>
-        {
-            RuleFor(x => x.Request.Axis!.StartLatitude).InclusiveBetween(-90, 90);
-            RuleFor(x => x.Request.Axis!.EndLatitude).InclusiveBetween(-90, 90);
-            RuleFor(x => x.Request.Axis!.StartLongitude).InclusiveBetween(-180, 180);
-            RuleFor(x => x.Request.Axis!.EndLongitude).InclusiveBetween(-180, 180);
-        });
+        v.RuleFor(x => get(x)).NotNull().WithMessage("Thiếu hai đầu của đoạn đường.");
+        v.RuleFor(x => get(x).StartLatitude).InclusiveBetween(-90, 90).When(x => get(x) is not null);
+        v.RuleFor(x => get(x).EndLatitude).InclusiveBetween(-90, 90).When(x => get(x) is not null);
+        v.RuleFor(x => get(x).StartLongitude).InclusiveBetween(-180, 180).When(x => get(x) is not null);
+        v.RuleFor(x => get(x).EndLongitude).InclusiveBetween(-180, 180).When(x => get(x) is not null);
     }
 }
 
-public sealed class SetWardZoneStreetAxisCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
-    : IRequestHandler<SetWardZoneStreetAxisCommand, WardZoneDto>
-{
-    public async Task<WardZoneDto> Handle(SetWardZoneStreetAxisCommand request, CancellationToken ct) =>
-        await service.SetZoneStreetAxisAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
-}
+public sealed record AddWardZoneStreetSegmentCommand(int ZoneId, AddZoneStreetSegmentRequest Request) : IRequest<WardZoneDto>;
 
-public sealed record SetWardZonePlannedSlotsCommand(int ZoneId, SetZonePlannedSlotsRequest Request) : IRequest<WardZoneDto>;
-
-public sealed class SetWardZonePlannedSlotsCommandValidator : AbstractValidator<SetWardZonePlannedSlotsCommand>
+public sealed class AddWardZoneStreetSegmentCommandValidator : AbstractValidator<AddWardZoneStreetSegmentCommand>
 {
-    public SetWardZonePlannedSlotsCommandValidator()
+    public AddWardZoneStreetSegmentCommandValidator()
     {
         RuleFor(x => x.ZoneId).GreaterThan(0);
         RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
+        StreetAxisRules.Apply(this, x => x.Request.Axis);
+    }
+}
+
+public sealed class AddWardZoneStreetSegmentCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<AddWardZoneStreetSegmentCommand, WardZoneDto>
+{
+    public async Task<WardZoneDto> Handle(AddWardZoneStreetSegmentCommand request, CancellationToken ct) =>
+        await service.AddZoneStreetSegmentAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
+}
+
+public sealed record UpdateWardZoneStreetSegmentCommand(int ZoneId, int SegmentId, UpdateZoneStreetSegmentRequest Request)
+    : IRequest<WardZoneDto>;
+
+public sealed class UpdateWardZoneStreetSegmentCommandValidator : AbstractValidator<UpdateWardZoneStreetSegmentCommand>
+{
+    public UpdateWardZoneStreetSegmentCommandValidator()
+    {
+        RuleFor(x => x.ZoneId).GreaterThan(0);
+        RuleFor(x => x.SegmentId).GreaterThan(0);
+        RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
+        StreetAxisRules.Apply(this, x => x.Request.Axis);
         RuleFor(x => x.Request.PlannedSlotsA).InclusiveBetween(0, 200).When(x => x.Request.PlannedSlotsA.HasValue)
             .WithMessage("Số ô mỗi dãy từ 0 đến 200.");
         RuleFor(x => x.Request.PlannedSlotsB).InclusiveBetween(0, 200).When(x => x.Request.PlannedSlotsB.HasValue)
@@ -309,11 +318,32 @@ public sealed class SetWardZonePlannedSlotsCommandValidator : AbstractValidator<
     }
 }
 
-public sealed class SetWardZonePlannedSlotsCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
-    : IRequestHandler<SetWardZonePlannedSlotsCommand, WardZoneDto>
+public sealed class UpdateWardZoneStreetSegmentCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<UpdateWardZoneStreetSegmentCommand, WardZoneDto>
 {
-    public async Task<WardZoneDto> Handle(SetWardZonePlannedSlotsCommand request, CancellationToken ct) =>
-        await service.SetZonePlannedSlotsAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
+    public async Task<WardZoneDto> Handle(UpdateWardZoneStreetSegmentCommand request, CancellationToken ct) =>
+        await service.UpdateZoneStreetSegmentAsync(
+            await actorContext.RequireAsync(ct), request.ZoneId, request.SegmentId, request.Request, ct);
+}
+
+public sealed record DeleteWardZoneStreetSegmentCommand(int ZoneId, int SegmentId, string VersionToken) : IRequest<WardZoneDto>;
+
+public sealed class DeleteWardZoneStreetSegmentCommandValidator : AbstractValidator<DeleteWardZoneStreetSegmentCommand>
+{
+    public DeleteWardZoneStreetSegmentCommandValidator()
+    {
+        RuleFor(x => x.ZoneId).GreaterThan(0);
+        RuleFor(x => x.SegmentId).GreaterThan(0);
+        RuleFor(x => x.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
+    }
+}
+
+public sealed class DeleteWardZoneStreetSegmentCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<DeleteWardZoneStreetSegmentCommand, WardZoneDto>
+{
+    public async Task<WardZoneDto> Handle(DeleteWardZoneStreetSegmentCommand request, CancellationToken ct) =>
+        await service.DeleteZoneStreetSegmentAsync(
+            await actorContext.RequireAsync(ct), request.ZoneId, request.SegmentId, request.VersionToken, ct);
 }
 
 public sealed record DeleteWardZoneCommand(int ZoneId, string VersionToken) : IRequest<Unit>;
