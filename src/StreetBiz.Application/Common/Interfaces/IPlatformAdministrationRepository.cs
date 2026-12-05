@@ -96,4 +96,57 @@ public interface IPlatformAdministrationRepository
         string? reason,
         long actorUserId,
         CancellationToken cancellationToken);
+
+    /// <summary>Ward officer accounts (WARD_AUTHORITY), provisioned by the platform administrator.</summary>
+    Task<PlatformPage<PlatformOfficerRow>> ListOfficersAsync(
+        int? wardUnitId,
+        string? status,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    Task<PlatformOfficerRow?> GetOfficerAsync(long userId, CancellationToken cancellationToken);
+
+    Task<OfficerChangeResult> CreateOfficerAsync(
+        NewOfficer officer,
+        long actorUserId,
+        CancellationToken cancellationToken);
+
+    /// <summary>ACTIVE ⇄ SUSPENDED; suspending signs the officer out everywhere.</summary>
+    Task<OfficerChangeResult> ChangeOfficerStatusAsync(
+        long userId,
+        string targetStatus,
+        string expectedStatus,
+        string? reason,
+        long actorUserId,
+        CancellationToken cancellationToken);
+
+    /// <summary>WARD-13: the title printed under a sanction decision; null withdraws the authority.</summary>
+    Task<OfficerChangeResult> SetSanctionAuthorityAsync(
+        long userId,
+        string? title,
+        long actorUserId,
+        CancellationToken cancellationToken);
+
+    /// <summary>Replaces the password with an already-hashed temporary one, clears any lockout and revokes every session.</summary>
+    Task<OfficerChangeResult> ResetOfficerPasswordAsync(
+        long userId,
+        string passwordHash,
+        long actorUserId,
+        CancellationToken cancellationToken);
+
+    Task<PlatformPage<PlatformRefundRow>> ListRefundsAsync(
+        string? status,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    /// <summary>Records a PENDING refund as paid back (SUCCESS) with the transfer reference, notifying the customer and the vendor.</summary>
+    Task<RefundMarkResult> MarkRefundCompletedAsync(
+        long refundId,
+        string expectedStatus,
+        string reference,
+        long actorUserId,
+        CancellationToken cancellationToken);
 }

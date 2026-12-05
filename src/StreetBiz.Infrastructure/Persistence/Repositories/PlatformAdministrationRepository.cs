@@ -481,7 +481,7 @@ public sealed partial class PlatformAdministrationRepository(
                 "ORDER_COMPLAINT",
                 "Khiếu nại đơn hàng đã được xử lý",
                 resolution.ApprovedRefundAmount.HasValue
-                    ? $"Khiếu nại đã được chấp thuận; yêu cầu hoàn {resolution.ApprovedRefundAmount.Value:N0}₫ đang chờ cổng thanh toán."
+                    ? $"Khiếu nại đã được chấp thuận; {resolution.ApprovedRefundAmount.Value:N0}₫ sẽ được hoàn về tài khoản bạn đã thanh toán; bạn sẽ nhận thông báo khi tiền đã chuyển."
                     : resolution.Decision == ComplaintDecisions.Resolve
                         ? "Khiếu nại đã được giải quyết."
                         : "Khiếu nại đã bị từ chối.",

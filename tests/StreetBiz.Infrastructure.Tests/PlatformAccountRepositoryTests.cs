@@ -154,6 +154,121 @@ public sealed class PlatformAccountRepositoryTests
         Assert.NotNull(await f.Repository.GetAccountAsync(VendorUser, default));
     }
 
+    [Fact]
+    public async Task The_officer_list_holds_ward_officers_only()
+    {
+        using var f = await Fixture.Create();
+
+        var page = await f.Repository.ListOfficersAsync(null, null, null, 1, 50, default);
+
+        Assert.Equal([Officer], page.Items.Select(row => row.UserId));
+        Assert.Null(await f.Repository.GetOfficerAsync(VendorUser, default));
+    }
+
+    [Fact]
+    public async Task Creating_an_officer_makes_an_active_verified_ward_account_with_a_trail()
+    {
+        using var f = await Fixture.Create();
+
+        var result = await f.Repository.CreateOfficerAsync(
+            new NewOfficer("0911222333", "Cán bộ mới", 1, "Chủ tịch UBND Phường", "hashed"), Admin, default);
+
+        Assert.Equal(OfficerChangeOutcome.Updated, result.Outcome);
+        var officer = result.Officer!;
+        Assert.Equal("Ward", officer.WardName);
+        Assert.Equal(AccountStatuses.Active, officer.AccountStatus);
+        Assert.Equal("Chủ tịch UBND Phường", officer.SanctionAuthorityTitle);
+        f.Db.ChangeTracker.Clear();
+        var stored = f.Db.UserAccounts.Single(user => user.user_id == officer.UserId);
+        Assert.Equal(RoleCodes.WardAuthority, stored.role_code);
+        Assert.Equal("hashed", stored.password_hash);
+        Assert.NotNull(stored.phone_verified_at);
+        Assert.Single(f.Db.AuditLogs, a => a.action == OfficerAuditActions.Create && a.entity_id == officer.UserId);
+    }
+
+    [Fact]
+    public async Task An_officer_needs_a_free_phone_number_and_a_real_ward()
+    {
+        using var f = await Fixture.Create();
+
+        var taken = await f.Repository.CreateOfficerAsync(
+            new NewOfficer("0900000002", "Trùng số", 1, null, "hashed"), Admin, default);
+        var noWard = await f.Repository.CreateOfficerAsync(
+            new NewOfficer("0911222333", "Sai phường", 99, null, "hashed"), Admin, default);
+
+        Assert.Equal(OfficerChangeOutcome.PhoneTaken, taken.Outcome);
+        Assert.Equal(OfficerChangeOutcome.WardNotFound, noWard.Outcome);
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(4, f.Db.UserAccounts.Count());
+        Assert.Empty(f.Db.AuditLogs);
+    }
+
+    [Fact]
+    public async Task Suspending_an_officer_signs_them_out_and_reactivating_restores_access()
+    {
+        using var f = await Fixture.Create();
+        f.Db.UserSessions.Add(Fixture.Session(Officer, 9));
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var suspended = await f.Repository.ChangeOfficerStatusAsync(
+            Officer, AccountStatuses.Suspended, AccountStatuses.Active, "Nghỉ việc", Admin, default);
+        var stale = await f.Repository.ChangeOfficerStatusAsync(
+            Officer, AccountStatuses.Suspended, AccountStatuses.Active, "Nghỉ việc", Admin, default);
+        var customer = await f.Repository.ChangeOfficerStatusAsync(
+            CustomerUser, AccountStatuses.Suspended, AccountStatuses.Active, "Không phải cán bộ", Admin, default);
+
+        Assert.Equal(OfficerChangeOutcome.Updated, suspended.Outcome);
+        Assert.Equal(0, suspended.Officer!.ActiveSessions);
+        Assert.Equal(OfficerChangeOutcome.Conflict, stale.Outcome);
+        Assert.Equal(OfficerChangeOutcome.NotFound, customer.Outcome);
+
+        var reactivated = await f.Repository.ChangeOfficerStatusAsync(
+            Officer, AccountStatuses.Active, AccountStatuses.Suspended, null, Admin, default);
+        Assert.Equal(AccountStatuses.Active, reactivated.Officer!.AccountStatus);
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(2, f.Db.AuditLogs.Count(a => a.entity_id == Officer));
+    }
+
+    [Fact]
+    public async Task The_sanction_title_can_be_set_and_withdrawn()
+    {
+        using var f = await Fixture.Create();
+
+        var granted = await f.Repository.SetSanctionAuthorityAsync(Officer, "Chủ tịch UBND Phường", Admin, default);
+        var withdrawn = await f.Repository.SetSanctionAuthorityAsync(Officer, null, Admin, default);
+
+        Assert.Equal("Chủ tịch UBND Phường", granted.Officer!.SanctionAuthorityTitle);
+        Assert.Null(withdrawn.Officer!.SanctionAuthorityTitle);
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(2, f.Db.Notifications.Count(n => n.user_id == Officer));
+        Assert.Equal(2, f.Db.AuditLogs.Count(a => a.action == OfficerAuditActions.SanctionAuthority));
+    }
+
+    [Fact]
+    public async Task A_password_reset_replaces_the_hash_clears_the_lockout_and_revokes_sessions()
+    {
+        using var f = await Fixture.Create();
+        var officer = f.Db.UserAccounts.Single(user => user.user_id == Officer);
+        officer.failed_login_count = 5;
+        officer.lockout_until = DateTime.UtcNow.AddMinutes(10);
+        f.Db.UserSessions.Add(Fixture.Session(Officer, 9));
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var result = await f.Repository.ResetOfficerPasswordAsync(Officer, "new-hash", Admin, default);
+
+        Assert.Equal(OfficerChangeOutcome.Updated, result.Outcome);
+        f.Db.ChangeTracker.Clear();
+        var stored = f.Db.UserAccounts.Single(user => user.user_id == Officer);
+        Assert.Equal("new-hash", stored.password_hash);
+        Assert.Equal(0, stored.failed_login_count);
+        Assert.Null(stored.lockout_until);
+        Assert.All(f.Db.UserSessions.Where(s => s.user_id == Officer), s => Assert.NotNull(s.revoked_at));
+        Assert.Equal(OfficerChangeOutcome.NotFound,
+            (await f.Repository.ResetOfficerPasswordAsync(VendorUser, "x", Admin, default)).Outcome);
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly SqliteConnection connection = new("Data Source=:memory:");
@@ -211,7 +326,7 @@ public sealed class PlatformAccountRepositoryTests
             created_at = DateTime.UtcNow,
         };
 
-        private static UserSession Session(long userId, byte marker) => new()
+        public static UserSession Session(long userId, byte marker) => new()
         {
             user_id = userId,
             refresh_token_hash = [marker],
