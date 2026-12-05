@@ -14,9 +14,26 @@ internal static class PaymentOptions
     /// True for a customer's order, false for a ward's rental fee. A wallet configured with
     /// <c>Payments:{Momo|ZaloPay}:OrdersOnly</c> is left out of a fee's options.
     /// </param>
+    /// <param name="blockedReason">
+    /// Set when the payee may not take online payments right now (a stall owing a refund past its
+    /// deadline): nothing is offered and the reason is the message.
+    /// </param>
     public static object Build(
-        bool sandboxEnabled, IConfiguration configuration, PayeeSummary? payee = null, bool forOrder = true)
+        bool sandboxEnabled, IConfiguration configuration, PayeeSummary? payee = null, bool forOrder = true,
+        string? blockedReason = null)
     {
+        if (blockedReason is not null)
+        {
+            return new
+            {
+                mode = "UNAVAILABLE",
+                providers = Array.Empty<string>(),
+                testProviders = Array.Empty<string>(),
+                message = blockedReason,
+                payee = (object?)null,
+            };
+        }
+
         // The same fields the gateway needs before it will open a MoMo checkout (IsMomoConfigured),
         // so the screen never offers MoMo that the checkout would then refuse.
         var momoLive =
@@ -52,6 +69,10 @@ internal static class PaymentOptions
         {
             mode = providers.Length == 0 ? "UNAVAILABLE" : live ? "LIVE" : "SANDBOX",
             providers,
+            // The platform wallets never move real money here (simulator, or the providers' test
+            // environments), and they pay the platform rather than the payee: the screen labels
+            // them "Thử nghiệm" so nobody mistakes them for a real payment.
+            testProviders = platform,
             message = providers.Length == 0
                 ? "Thanh toán trực tuyến chưa sẵn sàng. Vui lòng thử lại sau."
                 : !live

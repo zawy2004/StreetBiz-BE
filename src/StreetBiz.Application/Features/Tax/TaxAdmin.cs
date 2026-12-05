@@ -67,6 +67,30 @@ public sealed partial class CreateTaxPolicyCommandValidator : AbstractValidator<
             .WithName("AnnualNoticeDay")
             .WithMessage("Ngày không tồn tại trong tháng đã chọn.");
 
+        // The first-half notice of a year that has two: in the same year, after June (2026: 31/7).
+        RuleFor(x => x.Request)
+            .Must(request => (request.MidyearNoticeMonth is null) == (request.MidyearNoticeDay is null))
+            .WithName("MidyearNoticeDay")
+            .WithMessage("Nhập đủ cả ngày và tháng của kỳ thông báo giữa năm, hoặc để trống cả hai.");
+        RuleFor(x => x.Request.MidyearNoticeMonth).InclusiveBetween(7, 12).When(x => x.Request.MidyearNoticeMonth is not null)
+            .WithMessage("Kỳ thông báo 6 tháng đầu năm có hạn từ tháng 7 trở đi.");
+        RuleFor(x => x.Request.MidyearNoticeDay).InclusiveBetween(1, 31).When(x => x.Request.MidyearNoticeDay is not null);
+        RuleFor(x => x.Request)
+            .Must(request => request.MidyearNoticeMonth is not (9 or 11) || request.MidyearNoticeDay is null or <= 30)
+            .WithName("MidyearNoticeDay")
+            .WithMessage("Ngày không tồn tại trong tháng đã chọn.");
+        RuleFor(x => x.Request)
+            .Must(request => (request.PitFinalizationMonth is null) == (request.PitFinalizationDay is null))
+            .WithName("PitFinalizationDay")
+            .WithMessage("Nhập đủ cả ngày và tháng của hạn quyết toán, hoặc để trống cả hai.");
+        RuleFor(x => x.Request.PitFinalizationMonth).InclusiveBetween(1, 12).When(x => x.Request.PitFinalizationMonth is not null);
+        RuleFor(x => x.Request.PitFinalizationDay).InclusiveBetween(1, 31).When(x => x.Request.PitFinalizationDay is not null);
+        RuleFor(x => x.Request)
+            .Must(request => request.PitFinalizationMonth is not { } month || request.PitFinalizationDay is not { } day
+                || month is < 1 or > 12 || day <= MaxDayOf(month))
+            .WithName("PitFinalizationDay")
+            .WithMessage("Ngày không tồn tại trong tháng đã chọn.");
+
         RuleFor(x => x.Request.Rates).NotEmpty().WithMessage(TaxMessages.PolicyNeedsRates);
         RuleFor(x => x.Request.Rates)
             .Must(rates => rates.Select(rate => rate.Code).Distinct(StringComparer.Ordinal).Count() == rates.Count
@@ -121,7 +145,8 @@ public sealed class CreateTaxPolicyCommandHandler(
                 string.IsNullOrWhiteSpace(body.Note) ? null : body.Note.Trim(),
                 [.. body.Rates.Select(rate => new TaxIndustryRateRow(
                     rate.Code, rate.Name.Trim(), rate.VatRate, rate.PitRate,
-                    string.IsNullOrWhiteSpace(rate.Note) ? null : rate.Note.Trim()))]),
+                    string.IsNullOrWhiteSpace(rate.Note) ? null : rate.Note.Trim()))],
+                body.MidyearNoticeMonth, body.MidyearNoticeDay, body.PitFinalizationMonth, body.PitFinalizationDay),
             clock.GetUtcNow().UtcDateTime,
             cancellationToken);
 

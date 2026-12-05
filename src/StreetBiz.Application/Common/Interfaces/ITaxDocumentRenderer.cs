@@ -13,4 +13,10 @@ public interface ITaxDocumentRenderer
 
     /// <summary>The ward's household list and referrals for the tax office, as an .xlsx workbook.</summary>
     byte[] RenderWardTaxXlsx(WardTaxExport export);
+
+    /// <summary>
+    /// The figures for filing one period (form, revenue, reference tax, steps) as a PDF draft the
+    /// household keeps beside eTax. Clearly marked: not a tax form and not filed by StreetBiz.
+    /// </summary>
+    byte[] RenderFilingSheetPdf(StreetBiz.Application.Features.Tax.TaxFilingSheetDto sheet, DateTime printedAtUtc);
 }

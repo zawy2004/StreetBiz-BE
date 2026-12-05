@@ -142,7 +142,8 @@ public sealed record ZoneDetailRow(
     TimeOnly? AvailableTo,
     IReadOnlyList<FeeComponentRow> FeeComponents,
     IReadOnlyList<StreetFeatureRow> Features,
-    ZonePricing? Pricing = null);
+    ZonePricing? Pricing = null,
+    string? FeeLegalBasis = null);
 
 /// <summary>One line of a zone's fee table. <c>CalcBasis</c> is PER_DAY or PER_TERM.</summary>
 public sealed record FeeComponentRow(
@@ -150,7 +151,8 @@ public sealed record FeeComponentRow(
     string ComponentName,
     string CalcBasis,
     decimal UnitAmount,
-    int SortOrder);
+    int SortOrder,
+    string? LegalBasis = null);
 
 /// <summary>A technical corridor or piece of street furniture along a zone.</summary>
 public sealed record StreetFeatureRow(

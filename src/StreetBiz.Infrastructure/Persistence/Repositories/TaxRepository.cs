@@ -63,6 +63,10 @@ public sealed class TaxRepository(StreetBizDbContext db) : ITaxRepository
                 pit_profit_rate_g4 = policy.PitProfitRateG4,
                 annual_notice_month = (byte)policy.AnnualNoticeMonth,
                 annual_notice_day = (byte)policy.AnnualNoticeDay,
+                midyear_notice_month = (byte?)policy.MidyearNoticeMonth,
+                midyear_notice_day = (byte?)policy.MidyearNoticeDay,
+                pit_finalization_month = (byte?)policy.PitFinalizationMonth,
+                pit_finalization_day = (byte?)policy.PitFinalizationDay,
                 warn_ratio = policy.WarnRatio,
                 note = policy.Note,
                 created_by = adminUserId,
@@ -104,7 +108,8 @@ public sealed class TaxRepository(StreetBizDbContext db) : ITaxRepository
         policy.annual_notice_day, policy.warn_ratio, policy.note, Utc(policy.created_at),
         [.. policy.TaxIndustryRates
             .OrderBy(rate => rate.rate_id)
-            .Select(rate => new TaxIndustryRateRow(rate.industry_code, rate.industry_name, rate.vat_rate, rate.pit_rate, rate.note))]);
+            .Select(rate => new TaxIndustryRateRow(rate.industry_code, rate.industry_name, rate.vat_rate, rate.pit_rate, rate.note))],
+        policy.midyear_notice_month, policy.midyear_notice_day, policy.pit_finalization_month, policy.pit_finalization_day);
 
     // ------------------------------------------------------------------- household: profile
 
@@ -169,9 +174,31 @@ public sealed class TaxRepository(StreetBizDbContext db) : ITaxRepository
         return ToRow(profile);
     }
 
+    public async Task<VendorTaxProfileRow> SetBankAccountsNotifiedAsync(
+        long vendorId, long actorUserId, bool notified, DateTime now, CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        var profile = await db.VendorTaxProfiles.FirstOrDefaultAsync(row => row.vendor_id == vendorId, cancellationToken);
+        if (profile is null)
+        {
+            profile = new VendorTaxProfile { vendor_id = vendorId, created_at = now };
+            db.VendorTaxProfiles.Add(profile);
+        }
+        else
+        {
+            profile.updated_at = now;
+        }
+
+        profile.bank_accounts_notified_at = notified ? now : null;
+        Audit(actorUserId, notified ? "TAX_BANK_ACCOUNTS_NOTIFIED" : "TAX_BANK_ACCOUNTS_NOTICE_CLEARED",
+            "VendorTaxProfile", vendorId, now, new { notified });
+        await db.SaveChangesAsync(cancellationToken);
+        return ToRow(profile);
+    }
+
     private static VendorTaxProfileRow ToRow(VendorTaxProfile profile) => new(
         profile.vendor_id, profile.tax_code, profile.industry_code, profile.einvoice_registered,
-        profile.share_revenue_with_ward, Utc(profile.consent_updated_at));
+        profile.share_revenue_with_ward, Utc(profile.consent_updated_at), Utc(profile.bank_accounts_notified_at));
 
     // ------------------------------------------------------------------------ revenue book
 

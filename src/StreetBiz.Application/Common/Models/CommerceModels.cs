@@ -153,6 +153,8 @@ public enum OrderMutationOutcome
     StorefrontUnavailable,
     PaymentNotFound,
     PendingCheckout,
+    /// <summary>The stall has a refund it has not made in time: it takes no new online order.</summary>
+    RefundOverdue,
 }
 
 public sealed record OrderMutationResult(OrderMutationOutcome Outcome, CommerceOrderRow? Order);

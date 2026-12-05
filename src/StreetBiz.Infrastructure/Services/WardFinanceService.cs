@@ -143,7 +143,8 @@ public sealed class WardFinanceService(
             .OrderByDescending(p => p.created_at)
             .Select(p => new WardPenaltyItemDto(
                 p.penalty_id, p.violation_id, p.violation.violation_typeNavigation.description, p.amount,
-                p.penalty_status, p.decision_number, p.created_at, p.paid_at, p.waiver_reason))
+                p.penalty_status, p.decision_number, p.created_at, p.paid_at, p.waiver_reason,
+                p.payment_due_date, p.relief_decision_number, p.amount_before_relief, p.treasury_account_number))
             .ToListAsync(ct);
 
         var depositPaid = allItems.Where(i => i.item_status == FeeItemStatuses.Paid)
@@ -263,47 +264,128 @@ public sealed class WardFinanceService(
     }
 
     public async Task<WardFinanceActionResultDto> WaivePenaltyAsync(
-        WardActor actor, long penaltyId, string reason, CancellationToken ct)
+        WardActor actor, long penaltyId, string reason, string decisionNumber, CancellationToken ct)
     {
+        RequireSanctionAuthority(actor);
         var message = "";
         await Write(async () =>
         {
-            var penalty = await db.Penalties
-                .Include(p => p.violation)
-                .Where(p => db.Violations.Where(ViolationInWard(actor.WardId)).Select(v => v.violation_id).Contains(p.violation_id))
-                .SingleOrDefaultAsync(p => p.penalty_id == penaltyId, ct)
-                ?? throw new NotFoundException(FinanceMessages.PenaltyNotFound);
-            if (!PenaltyStatuses.IsPayable(penalty.penalty_status))
-            {
-                throw new DomainRuleException(FinanceMessages.PenaltyNoLongerPayable);
-            }
-
+            var penalty = await PayablePenaltyAsync(actor, penaltyId, ct);
             penalty.penalty_status = PenaltyStatuses.Waived;
             penalty.waived_by = actor.UserId;
             penalty.waiver_reason = reason.Trim();
             penalty.waived_at = Now;
+            penalty.relief_decision_number = decisionNumber.Trim();
 
             await FailOpenAttemptsAsync(feeItemId: null, penaltyId: penaltyId, ct);
             Audit(actor, "PENALTY_WAIVED", "Penalty", penaltyId,
-                new { amount = penalty.amount, decisionNumber = penalty.decision_number, reason = reason.Trim() });
+                new
+                {
+                    amount = penalty.amount,
+                    decisionNumber = penalty.decision_number,
+                    reliefDecisionNumber = penalty.relief_decision_number,
+                    signer = actor.SanctionAuthorityTitle,
+                    reason = reason.Trim(),
+                });
             if (penalty.violation.vendor_id is { } vendorId)
             {
                 await NotifyVendorAsync(vendorId, FinanceNotificationTypes.Penalty,
                     "Khoản phạt được miễn",
                     $"Khoản phạt {Vnd(penalty.amount)}" +
                     (penalty.decision_number is null ? "" : $" (quyết định số {penalty.decision_number})") +
-                    $" được miễn nộp. Lý do: {reason.Trim()}",
+                    $" được miễn nộp theo quyết định số {penalty.relief_decision_number}. Lý do: {reason.Trim()}",
                     "Penalty", penaltyId, ct);
             }
 
-            message = $"Đã miễn khoản phạt {Vnd(penalty.amount)}.";
+            message = $"Đã miễn khoản phạt {Vnd(penalty.amount)} theo quyết định số {penalty.relief_decision_number}.";
         }, ct);
         return new WardFinanceActionResultDto(message);
+    }
+
+    public async Task<WardFinanceActionResultDto> ReducePenaltyAsync(
+        WardActor actor, long penaltyId, decimal newAmount, string decisionNumber, string reason, CancellationToken ct)
+    {
+        RequireSanctionAuthority(actor);
+        var message = "";
+        await Write(async () =>
+        {
+            var penalty = await PayablePenaltyAsync(actor, penaltyId, ct);
+            if (newAmount <= 0 || newAmount >= penalty.amount)
+            {
+                throw new WardException(400, "amount_outside_range", PenaltyReliefMessages.NewAmountRange);
+            }
+
+            // A household with a receipt waiting for review has already paid the old amount.
+            if (await db.PenaltyPaymentReceipts.AnyAsync(
+                    r => r.penalty_id == penaltyId && r.status == "SUBMITTED", ct))
+            {
+                throw new ConflictException("Khoản phạt đang có biên lai chờ kiểm tra. Xử lý biên lai trước khi giảm tiền phạt.");
+            }
+
+            var before = penalty.amount;
+            penalty.amount_before_relief ??= before;
+            penalty.amount = decimal.Truncate(newAmount);
+            penalty.relief_decision_number = decisionNumber.Trim();
+
+            Audit(actor, "PENALTY_REDUCED", "Penalty", penaltyId,
+                new
+                {
+                    before,
+                    after = penalty.amount,
+                    decisionNumber = penalty.decision_number,
+                    reliefDecisionNumber = penalty.relief_decision_number,
+                    signer = actor.SanctionAuthorityTitle,
+                    reason = reason.Trim(),
+                });
+            if (penalty.violation.vendor_id is { } vendorId)
+            {
+                await NotifyVendorAsync(vendorId, FinanceNotificationTypes.Penalty,
+                    "Khoản phạt được giảm",
+                    $"Khoản phạt" +
+                    (penalty.decision_number is null ? "" : $" theo quyết định số {penalty.decision_number}") +
+                    $" được giảm từ {Vnd(before)} xuống {Vnd(penalty.amount)} theo quyết định số {penalty.relief_decision_number}. " +
+                    "Nộp số tiền mới vào Kho bạc.",
+                    "Penalty", penaltyId, ct);
+            }
+
+            message = $"Đã giảm khoản phạt từ {Vnd(before)} xuống {Vnd(penalty.amount)}.";
+        }, ct);
+        return new WardFinanceActionResultDto(message);
+    }
+
+    /// <summary>Điều 77 Luật XLVPHC: only the person who may impose a fine may reduce or waive it.</summary>
+    private static void RequireSanctionAuthority(WardActor actor)
+    {
+        if (actor.SanctionAuthorityTitle is null)
+        {
+            throw new ForbiddenException(PenaltyReliefMessages.NeedsAuthority);
+        }
+    }
+
+    private async Task<Penalty> PayablePenaltyAsync(WardActor actor, long penaltyId, CancellationToken ct)
+    {
+        var penalty = await db.Penalties
+            .Include(p => p.violation)
+            .Where(p => db.Violations.Where(ViolationInWard(actor.WardId)).Select(v => v.violation_id).Contains(p.violation_id))
+            .SingleOrDefaultAsync(p => p.penalty_id == penaltyId, ct)
+            ?? throw new NotFoundException(FinanceMessages.PenaltyNotFound);
+        if (!PenaltyStatuses.IsPayable(penalty.penalty_status))
+        {
+            throw new DomainRuleException(FinanceMessages.PenaltyNoLongerPayable);
+        }
+
+        return penalty;
     }
 
     public async Task<WardFinanceActionResultDto> RecordOfflinePaymentAsync(
         WardActor actor, RecordOfflinePaymentRequest request, CancellationToken ct)
     {
+        // A fine is paid into the State Treasury, never to the ward (Điều 78 Luật XLVPHC).
+        if (request.Target != "FEE")
+        {
+            throw new DomainRuleException(PenaltyReliefMessages.TreasuryOnly);
+        }
+
         var isFee = request.Target == "FEE";
         await finance.RecordOfflinePaymentAsync(
             actor.WardId, actor.UserId,

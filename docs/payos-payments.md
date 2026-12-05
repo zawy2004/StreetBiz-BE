@@ -130,6 +130,57 @@ penalty checkout.
    the money; the officer then records "Kho bạc đã hoàn" in the existing refunds list
    (`POST /api/ward/reports/refunds/{id}/mark-refunded`).
 
+## Fines: who may relieve them, and checking the Treasury
+
+A fine is State money, so the ward's officers cannot take it as cash. `POST /api/ward/finance/offline-payments`
+refuses `PENALTY` targets (a validation error): a fine becomes PAID only when a Treasury receipt is accepted, or when a
+Treasury statement confirms it (below).
+
+- **Due date.** `Penalties.payment_due_date` is 10 days from the decision (Điều 73), or the longer time the
+  decision gives. A receipt dated after it is shown with the late days and 0,05 % of the fine per day
+  (Điều 78 khoản 3); StreetBiz only reports it, the Treasury collects it.
+- **Reducing or waiving.** `POST /api/ward/finance/penalties/{id}/reduce` and `…/waive` need the number of a
+  written decision and a reason, and only an officer whose `sanction_authority_title` is set (Chairman, Vice-Chairman or
+  whoever they delegated) may call them (Điều 77: the person who imposed the fine). The amount before a reduction and the
+  decision number stay on the fine (`amount_before_relief`, `relief_decision_number`). A fine with a receipt waiting cannot be reduced (`409`): handle the receipt first.
+- **The Treasury account the decisions name.** `GET/PUT /api/ward/finance/treasury-account`
+  (`AdministrativeUnits.treasury_*`); only an officer with sanction authority may change it, and every officer
+  of the ward is notified. It is copied onto each new fine so a later change never rewrites an old decision.
+- **Statement import.** `POST /api/ward/finance/treasury-statements` takes the Treasury's own list of collected
+  fines (.xlsx; `GET …/template` downloads the layout). Each line is matched to a fine of the ward by the Treasury
+  document number against the receipts, then by the decision number. A match accepts a waiting receipt
+  (`RECEIPT_ACCEPTED`), confirms one already accepted (`RECEIPT_CONFIRMED`), or records a fine the household paid
+  without sending a receipt (`PAID_WITHOUT_RECEIPT`). Lines that match nothing, or match with a different amount, are
+  listed (`NOT_FOUND`, `AMOUNT_MISMATCH`) and change nothing. Tables: `TreasuryStatementImports`,
+  `TreasuryStatementLines`; `PenaltyPaymentReceipts.treasury_line_id` / `treasury_checked_at`.
+
+## Refunds of orders paid by payOS
+
+An order paid by payOS landed in the household's own account, so StreetBiz cannot send the money back.
+When such an order is rejected, cancelled or its complaint is resolved, a `RefundTransactions` row is created
+`PENDING`; it is due three days after `requested_at` (`OrderRefundPolicy.DaysToRefund`), computed, not stored.
+
+1. `GET /api/vendor/order-refunds` lists what the household owes (with the account the customer paid from, when payOS
+   reported it, and the payment code to look for in the bank statement).
+2. The household transfers the money by hand, then `POST /api/vendor/order-refunds/{id}/complete` with the bank
+   reference (required), a receipt image (optional) and a note. The refund becomes `SUCCESS`; the customer is notified.
+3. The customer sees it on the order (`GET /api/orders/{id}/refund`) and answers with
+   `POST /api/orders/{id}/refund/answer` `{ received, note }` within seven days (`DaysToDispute`).
+   "Received" settles it; "not received" reopens it (`PENDING`, three days again) and tells the household.
+4. A refund past `due_at` pauses the stall: payment options for its orders return no payOS and the message says why
+   (`CommerceRepository`, "hoàn tiền"), until the household records the transfer.
+
+MoMo and ZaloPay refunds are unchanged (the sandbox providers); they are labelled "Thử nghiệm" on every screen that
+offers them (`PaymentOptions.TestProviders`).
+
+## Changing the ward's receiving account (four eyes)
+
+The ward's payOS account receives rental fees, so changing it is not one officer's call. `PUT /api/ward/payout-account`
+by an officer without sanction authority stores a `PayeeAccountChangeRequests` row (one pending per ward) and leaves
+the current account in use. The Chairman / Vice-Chairman (never the officer who proposed it) compares the bank account
+with the ward's own and calls `POST /api/ward/payout-account/requests/{id}/approve` or `…/reject` (a reason is required).
+An approver changing it directly is applied at once. Every officer of the ward is notified of each step.
+
 ## Configuration
 
 `Payments:PayOs` in `appsettings.json` (no secrets there):

@@ -29,6 +29,16 @@ public partial class RefundTransaction
 
     public DateTime? completed_at { get; set; }
 
+    public long? refunded_by { get; set; }
+
+    public string? proof_url { get; set; }
+
+    public DateTime? customer_confirmed_at { get; set; }
+
+    public DateTime? disputed_at { get; set; }
+
+    public string? dispute_note { get; set; }
+
     public virtual Complaint? complaint { get; set; }
 
     public virtual Order order { get; set; } = null!;

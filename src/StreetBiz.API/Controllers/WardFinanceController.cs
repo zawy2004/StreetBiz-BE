@@ -34,6 +34,54 @@ public sealed class WardFinanceController(ISender sender) : ControllerBase
         long feeItemId, ReasonRequest request, CancellationToken ct) =>
         Ok(await sender.Send(new WaiveFeeItemCommand(feeItemId, request.Reason), ct));
 
+    /// <summary>The State Treasury account the ward's sanction decisions name (Điều 78 Luật XLVPHC).</summary>
+    [HttpGet("treasury-account")]
+    public async Task<ActionResult<TreasuryAccountDto>> GetTreasuryAccount(CancellationToken ct) =>
+        Ok(await sender.Send(new GetWardTreasuryAccountQuery(), ct));
+
+    /// <summary>Sets the ward's Treasury account (sanction authority only; every officer is told).</summary>
+    [HttpPut("treasury-account")]
+    public async Task<ActionResult<TreasuryAccountDto>> SaveTreasuryAccount(
+        SaveTreasuryAccountRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new SaveWardTreasuryAccountCommand(request), ct));
+
+    /// <summary>Treasury statements imported so far, and how many accepted receipts no statement confirmed yet.</summary>
+    [HttpGet("treasury-statements")]
+    public async Task<ActionResult<TreasuryImportsDto>> ListTreasuryStatements(CancellationToken ct) =>
+        Ok(await sender.Send(new ListTreasuryImportsQuery(), ct));
+
+    /// <summary>The lines of one imported statement and the fine each matched.</summary>
+    [HttpGet("treasury-statements/{importId:long}")]
+    public async Task<ActionResult<IReadOnlyList<TreasuryLineResult>>> GetTreasuryStatement(long importId, CancellationToken ct) =>
+        Ok(await sender.Send(new GetTreasuryImportQuery(importId), ct));
+
+    /// <summary>The blank Excel template for a Treasury statement.</summary>
+    [HttpGet("treasury-statements/template")]
+    public async Task<IActionResult> TreasuryStatementTemplate(CancellationToken ct) =>
+        File(await sender.Send(new GetTreasuryTemplateQuery(), ct),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "Bang-ke-thu-phat-Kho-bac.xlsx");
+
+    /// <summary>
+    /// Imports the Treasury's statement of collected fines (.xlsx) and matches it to the ward's fines:
+    /// waiting receipts it confirms are accepted, fines paid without a receipt are recorded as paid.
+    /// </summary>
+    [HttpPost("treasury-statements")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(ImportTreasuryStatementCommandValidator.MaxBytes + 64 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = ImportTreasuryStatementCommandValidator.MaxBytes + 64 * 1024)]
+    public async Task<ActionResult<TreasuryImportSummaryDto>> ImportTreasuryStatement(IFormFile? file, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0)
+        {
+            return BadRequest(new ProblemDetails { Title = "Chọn tệp bảng kê Kho bạc (.xlsx)." });
+        }
+
+        using var buffer = new MemoryStream();
+        await file.CopyToAsync(buffer, ct);
+        return Ok(await sender.Send(new ImportTreasuryStatementCommand(file.FileName, buffer.ToArray()), ct));
+    }
+
     /// <summary>Treasury receipts households sent for fines of this ward, waiting ones first.</summary>
     [HttpGet("penalty-receipts")]
     public async Task<ActionResult<IReadOnlyList<WardPenaltyReceiptDto>>> ListPenaltyReceipts(
@@ -57,10 +105,17 @@ public sealed class WardFinanceController(ISender sender) : ControllerBase
         long penaltyId, ReasonRequest request, CancellationToken ct) =>
         Ok(await sender.Send(new AnnulPaidPenaltyCommand(penaltyId, request.Reason), ct));
 
+    /// <summary>Điều 77: waives a fine by a decision of the person who imposed it (sanction authority only).</summary>
     [HttpPost("penalties/{penaltyId:long}/waive")]
     public async Task<ActionResult<WardFinanceActionResultDto>> WaivePenalty(
-        long penaltyId, ReasonRequest request, CancellationToken ct) =>
-        Ok(await sender.Send(new WaivePenaltyCommand(penaltyId, request.Reason), ct));
+        long penaltyId, WaivePenaltyRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new WaivePenaltyCommand(penaltyId, request.Reason, request.DecisionNumber), ct));
+
+    /// <summary>Điều 77: reduces a fine by a decision of the person who imposed it (sanction authority only).</summary>
+    [HttpPost("penalties/{penaltyId:long}/reduce")]
+    public async Task<ActionResult<WardFinanceActionResultDto>> ReducePenalty(
+        long penaltyId, ReducePenaltyRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new ReducePenaltyCommand(penaltyId, request), ct));
 
     [HttpPost("offline-payments")]
     public async Task<ActionResult<WardFinanceActionResultDto>> RecordOfflinePayment(

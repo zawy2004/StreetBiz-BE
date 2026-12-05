@@ -438,6 +438,13 @@ public sealed partial class CommerceRepository(
                 return (OrderMutationOutcome.StorefrontUnavailable, (long?)null);
             }
 
+            // A stall that owes a customer a refund past its deadline takes no new online order.
+            if (await OrderRefundRepository.OverdueRefunds(db, Now)
+                    .AnyAsync(refund => refund.order.storefront_id == cart.storefront_id, cancellationToken))
+            {
+                return (OrderMutationOutcome.RefundOverdue, (long?)null);
+            }
+
             if (cart.ShoppingCartItems.Any(item =>
                     item.menu_item.storefront_id != cart.storefront_id
                     || item.menu_item.availability_status != MenuAvailable))

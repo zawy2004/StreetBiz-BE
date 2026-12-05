@@ -59,6 +59,18 @@ public sealed class WardCollectionController(ISender sender) : ControllerBase
         return File(file.Content, file.ContentType, file.FileName);
     }
 
+    /// <summary>
+    /// The month's sidewalk fees as the "bảng kê" to pay into the State budget (TT 74/2022/TT-BTC):
+    /// fee and deposit apart, by payment method, with signature lines. Fines are not in it.
+    /// </summary>
+    [HttpGet("remittance/export")]
+    public async Task<IActionResult> ExportRemittance(
+        [FromQuery] int year, [FromQuery] int month, CancellationToken cancellationToken)
+    {
+        var file = await sender.Send(new ExportFeeRemittanceQuery(year, month), cancellationToken);
+        return File(file.Content, file.ContentType, file.FileName);
+    }
+
     /// <summary>Overdue fees by age, fees due in the next 30 days, and payments owed back.</summary>
     [HttpGet("receivables")]
     public async Task<ActionResult<ReceivablesDto>> Receivables(CancellationToken cancellationToken) =>

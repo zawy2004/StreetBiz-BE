@@ -44,6 +44,10 @@ public interface ITaxRepository
         DateTime now,
         CancellationToken cancellationToken);
 
+    /// <summary>Records (or clears) that the household told the tax office its business bank accounts.</summary>
+    Task<VendorTaxProfileRow> SetBankAccountsNotifiedAsync(
+        long vendorId, long actorUserId, bool notified, DateTime now, CancellationToken cancellationToken);
+
     /// <summary>Days (Vietnamese calendar, inclusive) that had sales; days without any are absent.</summary>
     Task<IReadOnlyList<RevenueDayRow>> GetDailyRevenueAsync(
         long vendorId, DateOnly from, DateOnly to, CancellationToken cancellationToken);

@@ -26,7 +26,8 @@ public sealed record PayoutAccountDto(
     DateTime? LastCheckedAt,
     string? LastError,
     DateTime? ConnectedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    PendingPayoutChangeDto? PendingChange = null);
 
 /// <summary>The three keys of a payOS channel ("Kênh thanh toán" in my.payos.vn).</summary>
 public sealed record ConnectPayoutAccountRequest(string ClientId, string ApiKey, string ChecksumKey);
@@ -45,6 +46,27 @@ public sealed class PayoutAccountService(
 
     public async Task<PayoutAccountDto> GetAsync(PayoutOwner owner, CancellationToken cancellationToken) =>
         ToDto(await FindAsync(owner, cancellationToken));
+
+    /// <summary>
+    /// Asks payOS whether the keys work and which bank account they pay into, without saving them:
+    /// what an officer proposes for the ward's account before it is approved.
+    /// </summary>
+    public async Task<PayeeChannelInfo> VerifyAsync(
+        PayoutOwner owner, ConnectPayoutAccountRequest request, CancellationToken cancellationToken)
+    {
+        if (!protector.IsConfigured)
+        {
+            throw new DomainRuleException(
+                "Máy chủ chưa cấu hình khoá mã hoá cho tài khoản nhận tiền (Payments:PayOs:CredentialKey). " +
+                "Liên hệ quản trị viên.");
+        }
+
+        var existing = await FindAsync(owner, cancellationToken);
+        var token = existing?.WebhookToken ?? NewWebhookToken();
+        var credentials = new PayeeCredentials(
+            existing?.PayeeAccountId ?? 0, request.ClientId.Trim(), request.ApiKey.Trim(), request.ChecksumKey.Trim());
+        return await channel.VerifyChannelAsync(credentials, channel.WebhookUrlFor(token), cancellationToken);
+    }
 
     public async Task<PayoutAccountDto> ConnectAsync(
         PayoutOwner owner, ConnectPayoutAccountRequest request, CancellationToken cancellationToken)
@@ -172,7 +194,9 @@ public sealed record DisconnectVendorPayoutAccountCommand : IRequest<PayoutAccou
 public sealed class VendorPayoutAccountHandlers(
     IVendorContext vendorContext,
     ICurrentUser currentUser,
-    PayoutAccountService service) :
+    PayoutAccountService service,
+    ITaxRepository? tax = null,
+    TimeProvider? clock = null) :
     IRequestHandler<GetVendorPayoutAccountQuery, PayoutAccountDto>,
     IRequestHandler<ConnectVendorPayoutAccountCommand, PayoutAccountDto>,
     IRequestHandler<CheckVendorPayoutAccountCommand, PayoutAccountDto>,
@@ -181,8 +205,31 @@ public sealed class VendorPayoutAccountHandlers(
     public async Task<PayoutAccountDto> Handle(GetVendorPayoutAccountQuery request, CancellationToken cancellationToken) =>
         await service.GetAsync(await OwnerAsync(cancellationToken), cancellationToken);
 
-    public async Task<PayoutAccountDto> Handle(ConnectVendorPayoutAccountCommand request, CancellationToken cancellationToken) =>
-        await service.ConnectAsync(await OwnerAsync(cancellationToken), request.Request, cancellationToken);
+    public async Task<PayoutAccountDto> Handle(ConnectVendorPayoutAccountCommand request, CancellationToken cancellationToken)
+    {
+        var owner = await OwnerAsync(cancellationToken);
+        var connected = await service.ConnectAsync(owner, request.Request, cancellationToken);
+        if (tax is not null && connected.Connected)
+        {
+            // TT 18/2026: a household tells the tax office the bank accounts it sells through (mẫu
+            // 01/BK-STK). Reminded once per account it connects.
+            var digits = new string((connected.AccountNumberMasked ?? "").Where(char.IsDigit).ToArray());
+            var accountKey = digits.Length == 0 ? 0 : long.Parse(digits[^Math.Min(4, digits.Length)..]);
+            await tax.NotifyOnceAsync(
+                owner.UserId,
+                "TAX",
+                "Thông báo tài khoản nhận tiền cho cơ quan thuế",
+                $"Bạn vừa kết nối tài khoản {connected.BankName} {connected.AccountNumberMasked} để nhận tiền bán hàng. " +
+                "Hộ kinh doanh thông báo các tài khoản ngân hàng, ví điện tử dùng cho kinh doanh với cơ quan thuế (mẫu 01/BK-STK). " +
+                "Gửi xong, đánh dấu ở mục Thuế → Hồ sơ thuế.",
+                "TAX_BANK_ACCOUNT",
+                owner.VendorId!.Value * 10_000 + accountKey,
+                (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime,
+                cancellationToken);
+        }
+
+        return connected;
+    }
 
     public async Task<PayoutAccountDto> Handle(CheckVendorPayoutAccountCommand request, CancellationToken cancellationToken) =>
         await service.CheckAsync(await OwnerAsync(cancellationToken), cancellationToken);
@@ -216,32 +263,248 @@ public sealed record CheckWardPayoutAccountCommand : IRequest<PayoutAccountDto>;
 
 public sealed record DisconnectWardPayoutAccountCommand : IRequest<PayoutAccountDto>;
 
-/// <summary>Any officer of the ward manages the ward's receiving account for rental fees.</summary>
+public sealed record DecideWardPayoutChangeCommand(long RequestId, bool Approve, string? Note) : IRequest<PayoutAccountDto>;
+
+public sealed class DecideWardPayoutChangeCommandValidator : AbstractValidator<DecideWardPayoutChangeCommand>
+{
+    public DecideWardPayoutChangeCommandValidator()
+    {
+        RuleFor(x => x.RequestId).GreaterThan(0);
+        RuleFor(x => x.Note)
+            .NotEmpty().When(x => !x.Approve).WithMessage("Nhập lý do từ chối đề nghị đổi tài khoản.")
+            .MaximumLength(500);
+    }
+}
+
+/// <summary>
+/// The ward's receiving account for rental fees. Households pay State money into it, so it changes
+/// only with four eyes: an officer with sanction authority (Chairman/Vice-Chairman) connects keys
+/// directly; any other officer's keys wait as a proposal until such an officer approves them. Every
+/// change is told to all the ward's officers.
+/// </summary>
 public sealed class WardPayoutAccountHandlers(
     IWardActorContext actorContext,
-    PayoutAccountService service) :
+    PayoutAccountService service,
+    IPayoutChangeRequestRepository? changes = null,
+    ICredentialProtector? protector = null,
+    TimeProvider? clock = null) :
     IRequestHandler<GetWardPayoutAccountQuery, PayoutAccountDto>,
     IRequestHandler<ConnectWardPayoutAccountCommand, PayoutAccountDto>,
     IRequestHandler<CheckWardPayoutAccountCommand, PayoutAccountDto>,
-    IRequestHandler<DisconnectWardPayoutAccountCommand, PayoutAccountDto>
+    IRequestHandler<DisconnectWardPayoutAccountCommand, PayoutAccountDto>,
+    IRequestHandler<DecideWardPayoutChangeCommand, PayoutAccountDto>
 {
-    public async Task<PayoutAccountDto> Handle(GetWardPayoutAccountQuery request, CancellationToken cancellationToken) =>
-        await service.GetAsync(await OwnerAsync(cancellationToken), cancellationToken);
+    private DateTime Now => (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
-    public async Task<PayoutAccountDto> Handle(ConnectWardPayoutAccountCommand request, CancellationToken cancellationToken) =>
-        await service.ConnectAsync(await OwnerAsync(cancellationToken), request.Request, cancellationToken);
-
-    public async Task<PayoutAccountDto> Handle(CheckWardPayoutAccountCommand request, CancellationToken cancellationToken) =>
-        await service.CheckAsync(await OwnerAsync(cancellationToken), cancellationToken);
-
-    public async Task<PayoutAccountDto> Handle(DisconnectWardPayoutAccountCommand request, CancellationToken cancellationToken) =>
-        await service.DisconnectAsync(await OwnerAsync(cancellationToken), cancellationToken);
-
-    private async Task<PayoutOwner> OwnerAsync(CancellationToken cancellationToken)
+    public async Task<PayoutAccountDto> Handle(GetWardPayoutAccountQuery request, CancellationToken cancellationToken)
     {
         var actor = await actorContext.RequireAsync(cancellationToken);
-        return new PayoutOwner(PayeeOwnerTypes.Ward, null, actor.WardId, actor.UserId);
+        return await WithPendingAsync(actor, await service.GetAsync(Owner(actor), cancellationToken), cancellationToken);
     }
+
+    public async Task<PayoutAccountDto> Handle(ConnectWardPayoutAccountCommand request, CancellationToken cancellationToken)
+    {
+        var actor = await actorContext.RequireAsync(cancellationToken);
+        if (actor.SanctionAuthorityTitle is not null || changes is null || protector is null)
+        {
+            var connected = await service.ConnectAsync(Owner(actor), request.Request, cancellationToken);
+            if (changes is not null)
+            {
+                await changes.CancelPendingAsync(actor.WardId, Now, cancellationToken);
+                await changes.NotifyOfficersAsync(
+                    actor.WardId,
+                    actor.UserId,
+                    "Tài khoản nhận phí của phường đã thay đổi",
+                    $"{actor.Name} đã kết nối tài khoản nhận phí thuê ô: {Describe(connected.BankName, connected.AccountNumberMasked, connected.AccountName)}. " +
+                    "Nếu bạn không biết về thay đổi này, báo ngay lãnh đạo phường.",
+                    Now,
+                    cancellationToken);
+            }
+
+            return await WithPendingAsync(actor, connected, cancellationToken);
+        }
+
+        // Without sanction authority the keys are checked with payOS, kept encrypted, and wait.
+        var info = await service.VerifyAsync(Owner(actor), request.Request, cancellationToken);
+        await changes.CreateAsync(
+            new NewPayoutChange(
+                actor.WardId,
+                actor.UserId,
+                request.Request.ClientId.Trim(),
+                protector.Protect(request.Request.ApiKey.Trim()),
+                protector.Protect(request.Request.ChecksumKey.Trim()),
+                info),
+            Now,
+            cancellationToken);
+        await changes.NotifyOfficersAsync(
+            actor.WardId,
+            actor.UserId,
+            "Đề nghị đổi tài khoản nhận phí chờ duyệt",
+            $"{actor.Name} đề nghị đổi tài khoản nhận phí thuê ô sang {Describe(info.BankName, info.AccountNumber is null ? null : PayeeMasks.Tail(info.AccountNumber), info.AccountName)}. " +
+            "Lãnh đạo phường mở Thu phí → Tài khoản nhận tiền để duyệt.",
+            Now,
+            cancellationToken,
+            authorityOnly: true);
+        return await WithPendingAsync(actor, await service.GetAsync(Owner(actor), cancellationToken), cancellationToken);
+    }
+
+    public async Task<PayoutAccountDto> Handle(CheckWardPayoutAccountCommand request, CancellationToken cancellationToken)
+    {
+        var actor = await actorContext.RequireAsync(cancellationToken);
+        return await WithPendingAsync(actor, await service.CheckAsync(Owner(actor), cancellationToken), cancellationToken);
+    }
+
+    public async Task<PayoutAccountDto> Handle(DisconnectWardPayoutAccountCommand request, CancellationToken cancellationToken)
+    {
+        var actor = await actorContext.RequireAsync(cancellationToken);
+        var result = await service.DisconnectAsync(Owner(actor), cancellationToken);
+        if (changes is not null)
+        {
+            await changes.NotifyOfficersAsync(
+                actor.WardId, actor.UserId, "Tài khoản nhận phí của phường đã ngắt kết nối",
+                $"{actor.Name} đã ngắt tài khoản nhận phí thuê ô. Hộ kinh doanh tạm thời không trả phí online được.",
+                Now, cancellationToken);
+        }
+
+        return await WithPendingAsync(actor, result, cancellationToken);
+    }
+
+    public async Task<PayoutAccountDto> Handle(DecideWardPayoutChangeCommand request, CancellationToken cancellationToken)
+    {
+        var actor = await actorContext.RequireAsync(cancellationToken);
+        if (actor.SanctionAuthorityTitle is null)
+        {
+            throw new ForbiddenException("Chỉ Chủ tịch, Phó Chủ tịch UBND phường (hoặc người được giao) mới duyệt đổi tài khoản nhận phí.");
+        }
+
+        if (changes is null || protector is null)
+        {
+            throw new NotFoundException(PayoutChangeMessages.NotFound);
+        }
+
+        var pending = await changes.GetPendingAsync(actor.WardId, cancellationToken);
+        if (pending is null || pending.RequestId != request.RequestId)
+        {
+            throw new NotFoundException(PayoutChangeMessages.NotFound);
+        }
+
+        if (pending.RequestedBy == actor.UserId)
+        {
+            throw new ForbiddenException("Người đề nghị không tự duyệt đề nghị của mình.");
+        }
+
+        PayoutAccountDto result;
+        if (request.Approve)
+        {
+            // Checked with payOS again: the keys may have been changed since they were proposed.
+            result = await service.ConnectAsync(
+                Owner(actor),
+                new ConnectPayoutAccountRequest(
+                    pending.ClientId, protector.Unprotect(pending.ApiKeyProtected), protector.Unprotect(pending.ChecksumKeyProtected)),
+                cancellationToken);
+        }
+        else
+        {
+            result = await service.GetAsync(Owner(actor), cancellationToken);
+        }
+
+        await changes.DecideAsync(pending.RequestId, actor.UserId, request.Approve, request.Note?.Trim(), Now, cancellationToken);
+        await changes.NotifyOfficersAsync(
+            actor.WardId,
+            actor.UserId,
+            request.Approve ? "Đã duyệt đổi tài khoản nhận phí" : "Đề nghị đổi tài khoản nhận phí bị từ chối",
+            request.Approve
+                ? $"{actor.Name} đã duyệt tài khoản nhận phí mới: {Describe(result.BankName, result.AccountNumberMasked, result.AccountName)}."
+                : $"{actor.Name} từ chối đề nghị đổi tài khoản nhận phí. Lý do: {request.Note?.Trim()}",
+            Now,
+            cancellationToken);
+        return await WithPendingAsync(actor, result, cancellationToken);
+    }
+
+    private static PayoutOwner Owner(WardActor actor) => new(PayeeOwnerTypes.Ward, null, actor.WardId, actor.UserId);
+
+    private async Task<PayoutAccountDto> WithPendingAsync(WardActor actor, PayoutAccountDto dto, CancellationToken cancellationToken)
+    {
+        if (changes is null)
+        {
+            return dto;
+        }
+
+        var pending = await changes.GetPendingAsync(actor.WardId, cancellationToken);
+        return pending is null
+            ? dto
+            : dto with
+            {
+                PendingChange = new PendingPayoutChangeDto(
+                    pending.RequestId,
+                    pending.BankName,
+                    pending.AccountNumber is null ? null : PayeeMasks.Tail(pending.AccountNumber),
+                    pending.AccountName,
+                    pending.RequestedByName,
+                    pending.RequestedAt,
+                    actor.SanctionAuthorityTitle is not null && pending.RequestedBy != actor.UserId),
+            };
+    }
+
+    private static string Describe(string? bank, string? masked, string? name) =>
+        string.Join(" · ", new[] { bank, masked, name }.Where(part => !string.IsNullOrWhiteSpace(part))) is { Length: > 0 } text
+            ? text
+            : "kênh payOS mới";
+}
+
+#endregion
+
+#region Ward account approval
+
+public static class PayoutChangeMessages
+{
+    public const string NotFound = "Không có đề nghị đổi tài khoản nào đang chờ duyệt.";
+}
+
+public sealed record PendingPayoutChangeDto(
+    long RequestId,
+    string? BankName,
+    string? AccountNumberMasked,
+    string? AccountName,
+    string? RequestedByName,
+    DateTime RequestedAt,
+    bool CanDecide);
+
+public sealed record NewPayoutChange(
+    int WardId,
+    long RequestedBy,
+    string ClientId,
+    string ApiKeyProtected,
+    string ChecksumKeyProtected,
+    PayeeChannelInfo Info);
+
+public sealed record PendingPayoutChangeRow(
+    long RequestId,
+    string ClientId,
+    string ApiKeyProtected,
+    string ChecksumKeyProtected,
+    string? BankName,
+    string? AccountNumber,
+    string? AccountName,
+    long RequestedBy,
+    string? RequestedByName,
+    DateTime RequestedAt);
+
+public interface IPayoutChangeRequestRepository
+{
+    Task<PendingPayoutChangeRow?> GetPendingAsync(int wardId, CancellationToken cancellationToken);
+
+    /// <summary>Stores a proposal; an older one still waiting is cancelled.</summary>
+    Task<long> CreateAsync(NewPayoutChange change, DateTime now, CancellationToken cancellationToken);
+
+    Task DecideAsync(long requestId, long deciderUserId, bool approved, string? note, DateTime now, CancellationToken cancellationToken);
+
+    Task CancelPendingAsync(int wardId, DateTime now, CancellationToken cancellationToken);
+
+    /// <summary>Tells the ward's active officers (only those with sanction authority, when asked), never the actor.</summary>
+    Task NotifyOfficersAsync(
+        int wardId, long actorUserId, string title, string body, DateTime now, CancellationToken cancellationToken,
+        bool authorityOnly = false);
 }
 
 #endregion

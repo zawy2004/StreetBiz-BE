@@ -37,7 +37,8 @@ public sealed class VendorPayoutAccountController(ISender sender) : ControllerBa
 
 /// <summary>
 /// A ward's receiving account: the payOS channel the rental fees of its slots are paid into. Any
-/// officer of the ward manages it; the keys are accepted here and never returned.
+/// officer of the ward proposes keys, and an officer with sanction authority connects or approves them
+/// (four eyes: households pay State money into it). The keys are accepted here and never returned.
 /// </summary>
 [ApiController]
 [Authorize]
@@ -60,4 +61,17 @@ public sealed class WardPayoutAccountController(ISender sender) : ControllerBase
     [HttpDelete]
     public async Task<ActionResult<PayoutAccountDto>> Disconnect(CancellationToken cancellationToken) =>
         Ok(await sender.Send(new DisconnectWardPayoutAccountCommand(), cancellationToken));
+
+    /// <summary>Approves the proposed account (sanction authority only, never the proposer).</summary>
+    [HttpPost("requests/{requestId:long}/approve")]
+    public async Task<ActionResult<PayoutAccountDto>> Approve(long requestId, CancellationToken cancellationToken) =>
+        Ok(await sender.Send(new DecideWardPayoutChangeCommand(requestId, true, null), cancellationToken));
+
+    /// <summary>Rejects the proposed account with a reason (sanction authority only).</summary>
+    [HttpPost("requests/{requestId:long}/reject")]
+    public async Task<ActionResult<PayoutAccountDto>> Reject(
+        long requestId, PayoutChangeRejection request, CancellationToken cancellationToken) =>
+        Ok(await sender.Send(new DecideWardPayoutChangeCommand(requestId, false, request.Reason), cancellationToken));
 }
+
+public sealed record PayoutChangeRejection(string Reason);

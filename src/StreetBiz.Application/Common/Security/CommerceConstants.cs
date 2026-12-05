@@ -122,4 +122,8 @@ public static class CommerceMessages
     public const string StoreNotAcceptingOnlinePayment =
         "Quán chưa nhận thanh toán online. Bạn có thể mua trực tiếp tại quầy.";
     public const string PaymentNotFound = "Đơn trả trước chưa có giao dịch thanh toán thành công.";
+
+    /// <summary>The stall owes a customer a refund past its deadline (OrderRefundPolicy.DaysToRefund).</summary>
+    public const string StoreRefundOverdue =
+        "Quán đang tạm ngừng nhận đơn online vì còn khoản hoàn tiền cho khách chưa xử lý đúng hạn. Bạn có thể mua trực tiếp tại quầy.";
 }

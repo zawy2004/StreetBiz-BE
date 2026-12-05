@@ -269,6 +269,7 @@ public sealed class WardReportRepository(StreetBizDbContext db, TimeProvider? cl
                 Phone = invoice.vendor.user.phone_number,
                 SlotCode = invoice.fee_item!.fee_schedule.contract.slot.slot_code,
                 invoice.fee_item.due_date,
+                invoice.fee_item.deposit_amount,
                 Ordinal = invoice.fee_item.fee_schedule.FeeScheduleItems
                     .Count(sibling => sibling.due_date < invoice.fee_item.due_date) + 1,
                 OfCount = invoice.fee_item.fee_schedule.FeeScheduleItems.Count(),
@@ -341,7 +342,8 @@ public sealed class WardReportRepository(StreetBizDbContext db, TimeProvider? cl
                     row.amount,
                     payment.Provider,
                     payment.Reference,
-                    payment.Status);
+                    payment.Status,
+                    row.deposit_amount);
             })
             .Concat(penalties.Select(row =>
             {

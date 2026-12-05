@@ -53,7 +53,8 @@ public sealed class FinanceRepository(
                         component.component_name,
                         component.calc_basis,
                         component.unit_amount,
-                        component.sort_order))
+                        component.sort_order,
+                        component.legal_basis))
                     .ToList(),
                 contract.slot.zone.price_per_month,
                 contract.slot.zone.rental_mode,
