@@ -108,6 +108,55 @@ public sealed class CommunityVendorRepositoryTests
     }
 
     [Fact]
+    public async Task The_qr_check_shows_the_commitment_and_only_approved_certificates_still_in_force()
+    {
+        using var db = await SeedAsync();
+        var signed = new DateTime(2026, 8, 20, 2, 0, 0, DateTimeKind.Utc);
+        await db.Db.BusinessRegistrations.Where(r => r.registration_id == RegistrationA)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.food_safety_commitment_at, signed));
+        db.Db.Storefronts.Add(new Storefront { storefront_id = 1, registration_id = RegistrationA, contract_id = ContractA, storefront_name = "Quán A", availability_status = "OPEN" });
+        db.Db.FoodCategories.Add(new FoodCategory { category_id = 1, category_name = "Món chính" });
+        db.Db.MenuItems.AddRange(
+            new MenuItem { menu_item_id = 1, storefront_id = 1, category_id = 1, item_name = "Nem rán", unit_price = 30000, price_unit = "đĩa", availability_status = "AVAILABLE" },
+            new MenuItem { menu_item_id = 2, storefront_id = 1, category_id = 1, item_name = "Bún chả", unit_price = 45000, price_unit = "suất", availability_status = "AVAILABLE" },
+            new MenuItem { menu_item_id = 3, storefront_id = 1, category_id = 1, item_name = "Chè", unit_price = 15000, price_unit = "cốc", availability_status = "AVAILABLE" });
+        db.Db.FoodSafetyApplications.AddRange(
+            Attp(1, "APPROVED", "ATTP-01", new DateOnly(2027, 6, 30), 1, 2),
+            Attp(2, "APPROVED", "ATTP-OLD", new DateOnly(2026, 9, 30), 3), // expired before today (1/10)
+            Attp(3, "FORWARDED", null, null, 3),                            // still being reviewed
+            Attp(4, "APPROVED", "ATTP-02", new DateOnly(2026, 10, 1), 3));  // today is its last day
+        await db.Db.SaveChangesAsync();
+
+        var attp = await Repo(db).GetFoodSafetyByContractAsync(ContractA, default);
+
+        Assert.Equal(signed, attp.CommitmentAt);
+        Assert.Equal(["ATTP-02", "ATTP-01"], attp.Certificates.Select(c => c.CertificateNumber));
+        Assert.Equal(["Bún chả", "Nem rán"], attp.Certificates[1].Dishes);
+        Assert.Equal("Ban Quản lý ATTP", attp.Certificates[1].IssuedBy);
+        // Vendor B's contract has neither a commitment nor a certificate; an unknown contract has nothing.
+        var other = await Repo(db).GetFoodSafetyByContractAsync(2, default);
+        Assert.Null(other.CommitmentAt);
+        Assert.Empty(other.Certificates);
+        Assert.Empty((await Repo(db).GetFoodSafetyByContractAsync(999, default)).Certificates);
+    }
+
+    private static FoodSafetyApplication Attp(long id, string status, string? number, DateOnly? expires, params long[] items)
+    {
+        var application = new FoodSafetyApplication
+        {
+            application_id = id, storefront_id = 1, vendor_id = VendorA, application_status = status,
+            department_name = number is null ? null : "Ban Quản lý ATTP", certificate_number = number,
+            issued_on = number is null ? null : new DateOnly(2026, 1, 1), expires_on = expires,
+        };
+        foreach (var item in items)
+        {
+            application.FoodSafetyApplicationItems.Add(new FoodSafetyApplicationItem { menu_item_id = item });
+        }
+
+        return application;
+    }
+
+    [Fact]
     public async Task A_public_scan_is_logged_as_a_public_check_at_the_clock_time()
     {
         using var db = await SeedAsync();
