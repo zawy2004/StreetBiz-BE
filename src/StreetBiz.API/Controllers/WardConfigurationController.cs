@@ -130,6 +130,11 @@ public sealed class WardConfigurationController(ISender sender) : ControllerBase
     public async Task<ActionResult<IReadOnlyList<ConfigHistoryEntryDto>>> SlotHistory(long id, CancellationToken ct) =>
         Ok(await sender.Send(new ListWardSlotHistoryQuery(id), ct));
 
+    /// <summary>Who rents the slot: the running contract, a renewal or application waiting, earlier tenants.</summary>
+    [HttpGet("slot-grid/{id:long}/tenancy")]
+    public async Task<ActionResult<WardSlotTenancyDto>> SlotTenancy(long id, CancellationToken ct) =>
+        Ok(await sender.Send(new GetWardSlotTenancyQuery(id), ct));
+
     [HttpPost("street-features")]
     public async Task<ActionResult<StreetFeatureMutationResultDto>> CreateFeature(UpsertStreetFeatureRequest request, CancellationToken ct) =>
         Ok(await sender.Send(new CreateWardStreetFeatureCommand(request), ct));

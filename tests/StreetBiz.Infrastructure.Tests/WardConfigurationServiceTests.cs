@@ -938,6 +938,68 @@ public sealed class WardConfigurationServiceTests
         await f.Service().DeleteFeatureAsync(f.Actor, feature.FeatureId, feature.VersionToken, default);
         Assert.Empty((await f.Service().GetSlotGridAsync(f.Actor, null, default)).Features);
     }
+
+    [Fact]
+    public async Task Tenancy_shows_the_running_contract_its_open_renewal_and_earlier_tenants()
+    {
+        using var f = await Fixture.Create();
+        await using (var db = f.NewDb())
+        {
+            // An earlier tenant of the same slot, renewed once before it ran out.
+            db.RentalApplications.Add(new RentalApplication { application_id = 3, registration_id = 1, slot_id = 102, application_method = "MANUAL_SELECTED", application_status = "APPROVED", requested_term_days = 30 });
+            db.RentalContracts.Add(new RentalContract { contract_id = 499, application_id = 3, slot_id = 102, vendor_id = 10, start_date = new DateOnly(2026, 6, 1), end_date = new DateOnly(2026, 8, 1), contract_status = "EXPIRED" });
+            db.RenewalRequests.Add(new RenewalRequest { renewal_id = 2, contract_id = 499, requested_term_days = 30, renewal_status = "APPROVED", new_end_date = new DateOnly(2026, 8, 1), created_at = DefaultNow.UtcDateTime.AddDays(-80) });
+            await db.SaveChangesAsync();
+        }
+
+        var tenancy = await f.Service().GetSlotTenancyAsync(f.Actor, 102, default);
+
+        var current = Assert.IsType<WardSlotContractDto>(tenancy.Current);
+        Assert.Equal(500, current.ContractId);
+        Assert.Equal("Hộ A", current.VendorName);
+        Assert.Equal("0900000010", current.VendorPhone);
+        Assert.Equal("ACTIVE", current.ContractStatus);
+        Assert.Equal(new DateOnly(2026, 9, 1), current.StartDate);
+        Assert.Equal(new DateOnly(2026, 10, 1), current.EndDate);
+        Assert.Equal(0, current.RenewalCount);
+
+        var renewal = Assert.IsType<WardSlotRenewalDto>(tenancy.OpenRenewal);
+        Assert.Equal(1, renewal.RenewalId);
+        Assert.Equal(60, renewal.RequestedTermDays);
+        Assert.Equal(new DateOnly(2026, 10, 1), renewal.CurrentEndDate);
+        Assert.Equal(new DateOnly(2026, 11, 30), renewal.ProposedEndDate);
+
+        var earlier = Assert.Single(tenancy.Past);
+        Assert.Equal(499, earlier.ContractId);
+        Assert.Equal("EXPIRED", earlier.ContractStatus);
+        Assert.Equal(1, earlier.RenewalCount);
+        Assert.Null(tenancy.OpenApplication);
+    }
+
+    [Fact]
+    public async Task Tenancy_of_a_slot_waiting_on_an_application_names_the_applicant()
+    {
+        using var f = await Fixture.Create();
+
+        var tenancy = await f.Service().GetSlotTenancyAsync(f.Actor, 101, default);
+
+        Assert.Null(tenancy.Current);
+        Assert.Null(tenancy.OpenRenewal);
+        Assert.Empty(tenancy.Past);
+        var application = Assert.IsType<WardSlotApplicationDto>(tenancy.OpenApplication);
+        Assert.Equal(1, application.ApplicationId);
+        Assert.Equal("Hộ A", application.VendorName);
+        Assert.Equal("PENDING", application.Status);
+        Assert.Equal(30, application.RequestedTermDays);
+    }
+
+    [Fact]
+    public async Task Tenancy_of_another_wards_slot_is_not_found()
+    {
+        using var f = await Fixture.Create();
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service().GetSlotTenancyAsync(f.OtherActor, 102, default));
+    }
+
     #endregion
 
     #region Helpers

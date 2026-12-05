@@ -1049,6 +1049,77 @@ public sealed class WardConfigurationService(
             DateTime.SpecifyKind(a.created_at, DateTimeKind.Utc), a.details)).ToList();
     }
 
+    public async Task<WardSlotTenancyDto> GetSlotTenancyAsync(WardActor actor, long slotId, CancellationToken ct)
+    {
+        if (!await GridSlotsQuery(actor).AnyAsync(s => s.slot_id == slotId, ct))
+            throw SlotNotFound();
+
+        var contracts = await db.RentalContracts.AsNoTracking()
+            .Where(c => c.slot_id == slotId)
+            .OrderByDescending(c => c.start_date).ThenByDescending(c => c.contract_id)
+            .Select(c => new
+            {
+                c.contract_id,
+                VendorName = c.application.registration.display_name,
+                Phone = c.vendor.user.phone_number,
+                StorefrontName = c.Storefront != null ? c.Storefront.storefront_name : null,
+                c.contract_status,
+                c.start_date,
+                c.end_date,
+            })
+            .Take(PastTenantsShown + 1)
+            .ToListAsync(ct);
+        var contractIds = contracts.Select(c => c.contract_id).ToList();
+        var renewals = await db.RenewalRequests.AsNoTracking()
+            .Where(r => contractIds.Contains(r.contract_id))
+            .Select(r => new { r.renewal_id, r.contract_id, r.renewal_status, r.requested_term_days, r.created_at })
+            .ToListAsync(ct);
+
+        WardSlotContractDto ToDto(int i)
+        {
+            var c = contracts[i];
+            return new WardSlotContractDto(c.contract_id, c.VendorName, c.Phone, c.StorefrontName, c.contract_status,
+                c.start_date, c.end_date,
+                renewals.Count(r => r.contract_id == c.contract_id && r.renewal_status == RenewalStatuses.Approved));
+        }
+
+        // The running contract: an active one, or one on hold (its permit suspended).
+        var currentIndex = contracts.FindIndex(c =>
+            c.contract_status == ContractStatuses.Active || c.contract_status == ContractStatuses.Suspended);
+        var current = currentIndex < 0 ? null : ToDto(currentIndex);
+        var past = Enumerable.Range(0, contracts.Count).Where(i => i != currentIndex)
+            .Take(PastTenantsShown).Select(ToDto).ToList();
+
+        WardSlotRenewalDto? openRenewal = null;
+        if (current is not null)
+        {
+            var r = renewals
+                .Where(x => x.contract_id == current.ContractId && RenewalStatuses.Open.Contains(x.renewal_status))
+                .OrderByDescending(x => x.created_at).FirstOrDefault();
+            if (r is not null)
+                openRenewal = new WardSlotRenewalDto(r.renewal_id, r.renewal_status, r.requested_term_days,
+                    current.EndDate, current.EndDate.AddDays(r.requested_term_days),
+                    DateTime.SpecifyKind(r.created_at, DateTimeKind.Utc));
+        }
+
+        var application = await db.RentalApplications.AsNoTracking()
+            .Where(a => a.slot_id == slotId && ApplicationStatuses.Open.Contains(a.application_status))
+            .OrderByDescending(a => a.created_at).ThenByDescending(a => a.application_id)
+            .Select(a => new { a.application_id, a.registration.display_name, a.application_status, a.requested_term_days, a.created_at })
+            .FirstOrDefaultAsync(ct);
+
+        return new WardSlotTenancyDto(
+            current,
+            openRenewal,
+            application is null ? null : new WardSlotApplicationDto(application.application_id, application.display_name,
+                application.application_status, application.requested_term_days,
+                DateTime.SpecifyKind(application.created_at, DateTimeKind.Utc)),
+            past);
+    }
+
+    /// <summary>Earlier tenants listed on a slot's page.</summary>
+    private const int PastTenantsShown = 5;
+
     public async Task<StreetFeatureMutationResultDto> CreateFeatureAsync(WardActor actor, UpsertStreetFeatureRequest request, CancellationToken ct)
     {
         var featureId = 0;
