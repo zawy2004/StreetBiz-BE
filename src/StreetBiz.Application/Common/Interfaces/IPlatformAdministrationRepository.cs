@@ -149,4 +149,13 @@ public interface IPlatformAdministrationRepository
         string reference,
         long actorUserId,
         CancellationToken cancellationToken);
+
+    /// <summary>The audit trail, newest first. Sign-in events (LOGIN_*, sessions) are left out unless asked for.</summary>
+    Task<PlatformPage<AuditLogRow>> ListAuditLogsAsync(
+        AuditLogFilter filter,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    Task<AuditLogFacets> GetAuditLogFacetsAsync(bool includeSignIns, CancellationToken cancellationToken);
 }

@@ -55,3 +55,34 @@ public enum RefundMarkOutcome
 }
 
 public sealed record RefundMarkResult(RefundMarkOutcome Outcome, PlatformRefundRow? Refund);
+
+/// <summary>What the audit log page filters on; every field is optional.</summary>
+public sealed record AuditLogFilter(
+    long? ActorUserId,
+    string? ActorRole,
+    string? ActorSearch,
+    string? Action,
+    string? EntityType,
+    long? EntityId,
+    DateTime? FromUtc,
+    DateTime? ToUtc,
+    bool IncludeSignIns);
+
+/// <summary>One audit row with who did it (name, role and, for an officer, their ward).</summary>
+public sealed record AuditLogRow(
+    long AuditId,
+    DateTime CreatedAt,
+    long ActorUserId,
+    string? ActorName,
+    string ActorPhone,
+    string ActorRole,
+    string? ActorWardName,
+    string Action,
+    string EntityType,
+    long EntityId,
+    string? Details);
+
+public sealed record AuditFacetRow(string Value, int Count);
+
+/// <summary>The action codes and entity types actually present, for the filter pickers.</summary>
+public sealed record AuditLogFacets(IReadOnlyList<AuditFacetRow> Actions, IReadOnlyList<AuditFacetRow> EntityTypes);

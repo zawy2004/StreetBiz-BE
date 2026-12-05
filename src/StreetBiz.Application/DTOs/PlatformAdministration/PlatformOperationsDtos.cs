@@ -30,3 +30,21 @@ public sealed record PlatformRefundDto(
     string? Reference,
     DateTime RequestedAt,
     DateTime? CompletedAt);
+
+/// <summary>One audit entry. The actor's phone is masked; the details are the JSON the module wrote (trimmed if very long).</summary>
+public sealed record AuditLogDto(
+    long AuditId,
+    DateTime CreatedAt,
+    long ActorUserId,
+    string? ActorName,
+    string ActorMaskedPhone,
+    string ActorRole,
+    string? ActorWardName,
+    string Action,
+    string EntityType,
+    long EntityId,
+    string? Details);
+
+public sealed record AuditFacetDto(string Value, int Count);
+
+public sealed record AuditLogFacetsDto(IReadOnlyList<AuditFacetDto> Actions, IReadOnlyList<AuditFacetDto> EntityTypes);
