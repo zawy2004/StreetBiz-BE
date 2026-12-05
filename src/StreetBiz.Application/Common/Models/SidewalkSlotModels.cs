@@ -143,7 +143,19 @@ public sealed record ZoneDetailRow(
     IReadOnlyList<FeeComponentRow> FeeComponents,
     IReadOnlyList<StreetFeatureRow> Features,
     ZonePricing? Pricing = null,
-    string? FeeLegalBasis = null);
+    string? FeeLegalBasis = null,
+    IReadOnlyList<ZoneStretchRow>? Stretches = null);
+
+/// <summary>A zone's id and name, for a list of a ward's streets.</summary>
+public sealed record ZoneOptionRow(int ZoneId, string ZoneName);
+
+/// <summary>One stretch of street the ward drew for a zone: its centre line, start to end.</summary>
+public sealed record ZoneStretchRow(
+    int SegmentId,
+    decimal StartLatitude,
+    decimal StartLongitude,
+    decimal EndLatitude,
+    decimal EndLongitude);
 
 /// <summary>One line of a zone's fee table. <c>CalcBasis</c> is PER_DAY or PER_TERM.</summary>
 public sealed record FeeComponentRow(
