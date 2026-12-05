@@ -508,6 +508,7 @@ public sealed class WardAiInsightsTests
         public Task<StreetFeatureMutationResultDto> UpdateFeatureAsync(WardActor actor, int featureId, UpsertStreetFeatureRequest request, CancellationToken ct) => throw new NotImplementedException();
         public Task DeleteFeatureAsync(WardActor actor, int featureId, string versionToken, CancellationToken ct) => throw new NotImplementedException();
         public Task<IReadOnlyList<ConfigHistoryEntryDto>> ListSlotHistoryAsync(WardActor actor, long slotId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<WardSlotTenancyDto> GetSlotTenancyAsync(WardActor actor, long slotId, CancellationToken ct) => throw new NotImplementedException();
         public Task<WardCompliancePolicyDto> GetCompliancePolicyAsync(WardActor actor, CancellationToken ct) => throw new NotImplementedException();
         public Task<WardCompliancePolicyDto> UpsertCompliancePolicyAsync(WardActor actor, UpsertWardCompliancePolicyRequest request, CancellationToken ct) => throw new NotImplementedException();
     }

@@ -624,6 +624,17 @@ public sealed class ListWardSlotHistoryQueryHandler(IWardActorContext actorConte
         await service.ListSlotHistoryAsync(await actorContext.RequireAsync(ct), request.SlotId, ct);
 }
 
+/// <summary>Who rents the slot, for the slot's own page: the running contract, a renewal or an
+/// application waiting, and earlier tenants.</summary>
+public sealed record GetWardSlotTenancyQuery(long SlotId) : IRequest<WardSlotTenancyDto>;
+
+public sealed class GetWardSlotTenancyQueryHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<GetWardSlotTenancyQuery, WardSlotTenancyDto>
+{
+    public async Task<WardSlotTenancyDto> Handle(GetWardSlotTenancyQuery request, CancellationToken ct) =>
+        await service.GetSlotTenancyAsync(await actorContext.RequireAsync(ct), request.SlotId, ct);
+}
+
 internal static class FeatureRules
 {
     public static void Apply<T>(AbstractValidator<T> v, Func<T, UpsertStreetFeatureRequest> get)
