@@ -133,4 +133,98 @@ public sealed class WardConfigurationRulesTests
         };
         Assert.False(validator.Validate(eventZoneBackwardsDates).IsValid);
     }
+
+    // 2026-12-05 10:00 in Đà Nẵng.
+    private static readonly TimeProvider Today = new FixedClock(new DateTimeOffset(2026, 12, 5, 3, 0, 0, TimeSpan.Zero));
+
+    private static CreateWardZoneCommand With(Func<UpsertZoneRequest, UpsertZoneRequest> change) =>
+        new(change(Zone(null, null).Request));
+
+    [Theory]
+    [InlineData(1_000, true)]
+    [InlineData(200_000, true)]
+    [InlineData(999, false)]
+    [InlineData(30, false)]
+    [InlineData(201_000, false)]
+    [InlineData(30_500, false)]
+    public void A_daily_price_is_a_round_thousand_from_1_000_to_200_000(long price, bool valid) =>
+        Assert.Equal(valid, new CreateWardZoneCommandValidator(Today).Validate(With(r => r with { PricePerDay = price })).IsValid);
+
+    [Theory]
+    [InlineData(30_000, true)]
+    [InlineData(6_000_000, true)]
+    [InlineData(29_000, false)]
+    [InlineData(6_001_000, false)]
+    [InlineData(900_500, false)]
+    public void A_monthly_price_is_a_round_thousand_from_30_000_to_6_000_000(long price, bool valid) =>
+        Assert.Equal(valid, new CreateWardZoneCommandValidator(Today).Validate(With(r => r with
+        {
+            PriceDisplayUnit = PriceDisplayUnits.Month,
+            PricePerDay = 0,
+            PricePerMonth = price,
+        })).IsValid);
+
+    [Theory]
+    [InlineData("PER_DAY", 200_000, true)]
+    [InlineData("ONE_TIME", 200_001, false)]
+    [InlineData("DEPOSIT", 6_000_000, true)]
+    [InlineData("DEPOSIT", 6_000_001, false)]
+    public void A_fee_line_stays_under_its_cap(string basis, long amount, bool valid) =>
+        Assert.Equal(valid, new CreateWardZoneCommandValidator(Today).Validate(With(r => r with
+        {
+            FeeComponents = [new ZoneFeeComponentInput("Phụ phí", basis, amount)],
+        })).IsValid);
+
+    [Theory]
+    [InlineData(50, true)]
+    [InlineData(50.5, false)]
+    public void The_quarterly_discount_is_at_most_half(double percent, bool valid) =>
+        Assert.Equal(valid, new CreateWardZoneCommandValidator(Today).Validate(With(r => r with
+        {
+            QuarterDiscountPercent = (decimal)percent,
+        })).IsValid);
+
+    [Fact]
+    public void Dates_make_sense_for_today()
+    {
+        var validator = new CreateWardZoneCommandValidator(Today);
+        Assert.True(validator.Validate(With(r => r with { RegulationIssuedOn = new DateOnly(2026, 12, 5) })).IsValid);
+        Assert.False(validator.Validate(With(r => r with { RegulationIssuedOn = new DateOnly(2026, 12, 6) })).IsValid);
+        Assert.True(validator.Validate(With(r => r with { ApplicationDeadline = new DateOnly(2026, 12, 5) })).IsValid);
+        Assert.False(validator.Validate(With(r => r with { ApplicationDeadline = new DateOnly(2026, 12, 4) })).IsValid);
+
+        // An existing zone keeps a deadline that has since passed.
+        var update = new UpdateWardZoneCommand(1, Zone(null, null).Request with
+        {
+            ApplicationDeadline = new DateOnly(2026, 11, 1),
+            ChangeReason = "Điều chỉnh giá",
+            VersionToken = "abc",
+        });
+        Assert.True(new UpdateWardZoneCommandValidator(Today).Validate(update).IsValid);
+    }
+
+    [Theory]
+    [InlineData(90, true)]
+    [InlineData(91, false)]
+    public void An_event_runs_at_most_90_days(int days, bool valid) =>
+        Assert.Equal(valid, new CreateWardZoneCommandValidator(Today).Validate(With(r => r with
+        {
+            RentalMode = RentalModes.Event,
+            EventStartDate = new DateOnly(2026, 12, 10),
+            EventEndDate = new DateOnly(2026, 12, 10).AddDays(days - 1),
+        })).IsValid);
+
+    [Theory]
+    [InlineData(8, 0, 9, 0, true)]
+    [InlineData(8, 0, 8, 30, false)]
+    [InlineData(23, 30, 0, 30, true)]
+    [InlineData(23, 30, 0, 15, false)]
+    public void The_selling_window_is_open_at_least_an_hour(int fromH, int fromM, int toH, int toM, bool valid) =>
+        Assert.Equal(valid, new CreateWardZoneCommandValidator(Today).Validate(
+            Zone(new TimeOnly(fromH, fromM), new TimeOnly(toH, toM))).IsValid);
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 }
