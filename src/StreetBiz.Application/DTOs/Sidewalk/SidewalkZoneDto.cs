@@ -22,9 +22,11 @@ public sealed record SidewalkZoneDto(
     string RentalMode,
     /// <summary>Rent of one month of a STANDARD zone: what its header shows "/tháng".</summary>
     decimal MonthlyPrice,
-    decimal? QuarterDiscountPercent);
+    decimal? QuarterDiscountPercent,
+    /// <summary>The HĐND resolution behind the fee rate, when the ward gave it.</summary>
+    string? FeeLegalBasis = null);
 
-public sealed record FeeComponentDto(int ComponentId, string ComponentName, string CalcBasis, decimal UnitAmount);
+public sealed record FeeComponentDto(int ComponentId, string ComponentName, string CalcBasis, decimal UnitAmount, string? LegalBasis = null);
 
 public sealed record StreetFeatureDto(
     int FeatureId,
@@ -44,10 +46,10 @@ public static class ZoneMapper
         return new(
             r.ZoneId, r.ZoneName, r.ZoneCode, r.RegulationRef, r.SegmentFrom, r.SegmentTo, r.ApplicationDeadline,
             r.WardUnitId, r.WardName, r.ContactName, r.ContactPhone, r.PricePerDay, r.AvailableFrom, r.AvailableTo,
-            r.FeeComponents.Select(c => new FeeComponentDto(c.ComponentId, c.ComponentName, c.CalcBasis, c.UnitAmount)).ToList(),
+            r.FeeComponents.Select(c => new FeeComponentDto(c.ComponentId, c.ComponentName, c.CalcBasis, c.UnitAmount, c.LegalBasis)).ToList(),
             r.Features.Select(f => new StreetFeatureDto(
                 f.FeatureId, f.FeatureType, f.Label, f.Latitude, f.Longitude, f.BlocksBusiness, f.Note)).ToList(),
-            pricing.RentalMode, pricing.MonthlyPrice, pricing.QuarterDiscountPercent);
+            pricing.RentalMode, pricing.MonthlyPrice, pricing.QuarterDiscountPercent, r.FeeLegalBasis);
     }
 }
 
@@ -68,7 +70,8 @@ public static class SlotHoldMapper
 /// zone), DISCOUNT (the quarterly discount, a negative amount), FEE (a zone fee component) or
 /// DEPOSIT (a refundable deposit component).
 /// </summary>
-public sealed record FeeQuoteLineDto(string Kind, string? Label, string CalcBasis, decimal UnitAmount, int Quantity, decimal Amount);
+/// <summary><c>LegalBasis</c> is the document that allows charging the line (the zone's fee resolution for rent, the component's own for a fee or the deposit); null until the ward gives it.</summary>
+public sealed record FeeQuoteLineDto(string Kind, string? Label, string CalcBasis, decimal UnitAmount, int Quantity, decimal Amount, string? LegalBasis = null);
 
 /// <summary>
 /// <c>BaseFee</c> is the rent after any quarterly discount. <c>ReferenceFees</c> are the zone fee

@@ -308,6 +308,17 @@ Done: the unique invoice indexes (`UX_Invoices_FeeItem`, `UX_Invoices_Penalty`) 
 | Index `Invoices(vendor_id, issued_at)` | FEE-03's list filters and sorts on exactly this. |
 | Index `Notifications(related_entity_type, related_entity_id, sent_at)` | The reminder sweep's "already reminded today" check. |
 
+## Remittance report and the legal basis of a fee
+
+- `GET /api/ward/reports/remittance/export?year=&month=` (`WardCollectionController`, `ExportFeeRemittanceQuery`) is the
+  month's "bảng kê" of sidewalk fees the ward collected, in the shape the fee-collecting body needs to pay them into the
+  State budget: Thông tư 74/2022/TT-BTC has every fee collected (in cash or into the collection account) paid into the
+  "phí chờ nộp ngân sách" account at the State Treasury, declared and paid monthly. One line per receipt (invoice number,
+  payer, slot, provider and its reference), fee and deposit split: deposits are owed back, not State revenue. Fines are
+  not in it: households pay those into the Treasury themselves.
+- A zone (`PricingZones.fee_legal_basis`) and each fee component (`ZoneFeeComponents.legal_basis`) can carry the text of
+  the decision it rests on; the slot quote shows it beside each line.
+
 ## Documents
 
 `IFinanceDocumentRenderer` (Infrastructure `Documents/FinanceDocumentRenderer`)

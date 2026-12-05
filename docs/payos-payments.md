@@ -130,6 +130,57 @@ penalty checkout.
    the money; the officer then records "Kho bạc đã hoàn" in the existing refunds list
    (`POST /api/ward/reports/refunds/{id}/mark-refunded`).
 
+## Fines: who may relieve them, and checking the Treasury
+
+A fine is State money, so the ward's officers cannot take it as cash. `POST /api/ward/finance/offline-payments`
+refuses `PENALTY` targets (a validation error): a fine becomes PAID only when a Treasury receipt is accepted, or when a
+Treasury statement confirms it (below).
+
+- **Due date.** `Penalties.payment_due_date` is 10 days from the decision (Điều 73), or the longer time the
+  decision gives. A receipt dated after it is shown with the late days and 0,05 % of the fine per day
+  (Điều 78 khoản 3); StreetBiz only reports it, the Treasury collects it.
+- **Reducing or waiving.** `POST /api/ward/finance/penalties/{id}/reduce` and `…/waive` need the number of a
+  written decision and a reason, and only an officer whose `sanction_authority_title` is set (Chairman, Vice-Chairman or
+  whoever they delegated) may call them (Điều 77: the person who imposed the fine). The amount before a reduction and the
+  decision number stay on the fine (`amount_before_relief`, `relief_decision_number`). A fine with a receipt waiting cannot be reduced (`409`): handle the receipt first.
+- **The Treasury account the decisions name.** `GET/PUT /api/ward/finance/treasury-account`
+  (`AdministrativeUnits.treasury_*`); only an officer with sanction authority may change it, and every officer
+  of the ward is notified. It is copied onto each new fine so a later change never rewrites an old decision.
+- **Statement import.** `POST /api/ward/finance/treasury-statements` takes the Treasury's own list of collected
+  fines (.xlsx; `GET …/template` downloads the layout). Each line is matched to a fine of the ward by the Treasury
+  document number against the receipts, then by the decision number. A match accepts a waiting receipt
+  (`RECEIPT_ACCEPTED`), confirms one already accepted (`RECEIPT_CONFIRMED`), or records a fine the household paid
+  without sending a receipt (`PAID_WITHOUT_RECEIPT`). Lines that match nothing, or match with a different amount, are
+  listed (`NOT_FOUND`, `AMOUNT_MISMATCH`) and change nothing. Tables: `TreasuryStatementImports`,
+  `TreasuryStatementLines`; `PenaltyPaymentReceipts.treasury_line_id` / `treasury_checked_at`.
+
+## Refunds of orders paid by payOS
+
+An order paid by payOS landed in the household's own account, so StreetBiz cannot send the money back.
+When such an order is rejected, cancelled or its complaint is resolved, a `RefundTransactions` row is created
+`PENDING`; it is due three days after `requested_at` (`OrderRefundPolicy.DaysToRefund`), computed, not stored.
+
+1. `GET /api/vendor/order-refunds` lists what the household owes (with the account the customer paid from, when payOS
+   reported it, and the payment code to look for in the bank statement).
+2. The household transfers the money by hand, then `POST /api/vendor/order-refunds/{id}/complete` with the bank
+   reference (required), a receipt image (optional) and a note. The refund becomes `SUCCESS`; the customer is notified.
+3. The customer sees it on the order (`GET /api/orders/{id}/refund`) and answers with
+   `POST /api/orders/{id}/refund/answer` `{ received, note }` within seven days (`DaysToDispute`).
+   "Received" settles it; "not received" reopens it (`PENDING`, three days again) and tells the household.
+4. A refund past `due_at` pauses the stall: payment options for its orders return no payOS and the message says why
+   (`CommerceRepository`, "hoàn tiền"), until the household records the transfer.
+
+MoMo and ZaloPay refunds are unchanged (the sandbox providers); they are labelled "Thử nghiệm" on every screen that
+offers them (`PaymentOptions.TestProviders`).
+
+## Changing the ward's receiving account (four eyes)
+
+The ward's payOS account receives rental fees, so changing it is not one officer's call. `PUT /api/ward/payout-account`
+by an officer without sanction authority stores a `PayeeAccountChangeRequests` row (one pending per ward) and leaves
+the current account in use. The Chairman / Vice-Chairman (never the officer who proposed it) compares the bank account
+with the ward's own and calls `POST /api/ward/payout-account/requests/{id}/approve` or `…/reject` (a reason is required).
+An approver changing it directly is applied at once. Every officer of the ward is notified of each step.
+
 ## Configuration
 
 `Payments:PayOs` in `appsettings.json` (no secrets there):
@@ -140,13 +191,45 @@ penalty checkout.
 | `ApiBaseUrl` | `https://api-merchant.payos.vn`, or `http://localhost:5199` for the fake server. |
 | `PublicWebhookBaseUrl` | Public https origin payOS can reach (ngrok, the deployed API). Empty = no webhook, reconciliation only. |
 | `FrontendBaseUrl` | Where payOS's hosted page sends the payer back. |
-| `LinkLifetimeMinutes` | How long a link (and its QR) stays payable. Default 30. |
+| `LinkLifetimeMinutes` | How long a link (and its QR) stays payable. Default 30. See "Payment window". |
 | `CredentialKey` | Base64 of 32 random bytes that encrypts the keys. **User-secrets / environment only.** Development has a fallback; elsewhere `PAYOS` stays off without it. |
 
 ```powershell
 dotnet user-secrets --project src/StreetBiz.API set Payments:PayOs:CredentialKey (
   [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }) -as [byte[]]))
 ```
+
+## Payment window: how long a payer has
+
+A payment page or QR is payable for a limited time, and an unpaid order does not freeze the
+customer's cart forever.
+
+| Provider | Window | How it is enforced |
+| --- | --- | --- |
+| payOS | `Payments:PayOs:LinkLifetimeMinutes` (30) | Sent as `expiredAt` when the link is opened; stored with the link (`ExpiresAt`). The pay screen counts down to it (`bankTransfer.expiresAt`) and takes the QR away at 0. payOS then reports the link `EXPIRED`, which the status check turns into FAILED. |
+| MoMo | `Payments:Momo:OrderLifetimeMinutes` (30; MoMo accepts 10–1440, anything else is clamped; 0 = MoMo's own default) | Sent as `orderExpireTime` (minutes) in the create request; it is not part of the signed text. MoMo then reports the order expired (result code 1005 = FAILED). |
+
+**Verify once on MoMo's test environment.** `orderExpireTime` is taken from MoMo's collection-link
+documentation and could not be confirmed against the `captureWallet` request page from here (the
+page refuses automated reads). Open one checkout and check the payUrl really expires; if MoMo rejects
+the field, set `OrderLifetimeMinutes` to 0.
+
+**StreetBiz's own deadline.** The payment sweep (`PaymentSweepIntervalMinutes`, default 5) asks the
+provider about every online order payment older than `StalePaymentPolicy.CheckAfter` (30 min) —
+payOS orders with the household's keys, MoMo orders with the platform's — and applies a final answer
+like a callback. If the provider still reports nothing final once the window plus
+`StalePaymentPolicy.OrderExpiryGrace` (15 min) has passed, the order is **cancelled** and the customer
+told, which unfreezes the cart. It is skipped when the provider has no known window (`0`, ZaloPay,
+URL-template gateways), cannot be reached, or refused the keys: whether it was paid is then unknown,
+so nothing is closed on a guess. A transfer that still lands after the order was closed is recorded
+and raised as **surplus** (a payment alert), never applied or lost.
+
+A fee instalment is not cancelled with its link: its transaction is closed FAILED (by the status
+check or the sweep), the instalment stays payable, and the vendor opens a new attempt. An attempt
+that has ended is never replayed: `POST .../checkout` with the **same** `Idempotency-Key` as an ended
+attempt answers `409` (`CheckoutAttemptEnded`), because a new link opened on a closed transaction
+could not be stored, so its transfer would match nothing. The web app uses a new key for every new
+attempt after a closed transfer or a `409`.
 
 ## Trying it without money: the fake payOS server
 

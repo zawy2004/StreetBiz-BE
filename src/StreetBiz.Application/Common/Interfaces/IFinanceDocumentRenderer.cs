@@ -13,4 +13,7 @@ public interface IFinanceDocumentRenderer
 
     /// <summary>FEE-03/FEE-05: a vendor's receipts and instalments for one year, as an .xlsx workbook.</summary>
     byte[] RenderVendorStatementXlsx(VendorStatementExport statement);
+
+    /// <summary>The month's sidewalk fees to pay into the State budget (TT 74/2022), deposits apart.</summary>
+    byte[] RenderFeeRemittanceXlsx(StreetBiz.Application.Features.Finance.WardReports.FeeRemittanceExport export);
 }

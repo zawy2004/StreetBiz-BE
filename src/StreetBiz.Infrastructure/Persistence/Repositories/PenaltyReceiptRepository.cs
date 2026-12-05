@@ -55,6 +55,11 @@ public sealed class PenaltyReceiptRepository(StreetBizDbContext db) : IPenaltyRe
             .Where(r => r.penalty_id == penaltyId)
             .OrderByDescending(r => r.receipt_id)
             .FirstOrDefaultAsync(cancellationToken);
+        var payerName = penalty.violation.violator_full_name
+            ?? await db.Vendors.AsNoTracking()
+                .Where(v => v.vendor_id == vendorId)
+                .Select(v => v.user.full_name)
+                .SingleOrDefaultAsync(cancellationToken);
         return new PenaltyTreasuryRow(
             penalty.penalty_id,
             penalty.amount,
@@ -64,7 +69,12 @@ public sealed class PenaltyReceiptRepository(StreetBizDbContext db) : IPenaltyRe
             wardName,
             penalty.penalty_status,
             penalty.created_at,
-            latest is null ? null : ToRow(latest));
+            latest is null ? null : ToRow(latest),
+            penalty.payment_due_date,
+            new TreasuryAccount(penalty.treasury_account_number, penalty.treasury_account_name, penalty.treasury_bank_name),
+            penalty.amount_before_relief,
+            penalty.relief_decision_number,
+            payerName);
     }
 
     public async Task<PenaltyReceiptRow> SubmitAsync(
@@ -84,6 +94,21 @@ public sealed class PenaltyReceiptRepository(StreetBizDbContext db) : IPenaltyRe
                 r => r.penalty_id == penaltyId && r.status == PenaltyReceiptStatuses.Submitted, cancellationToken))
             {
                 throw new ConflictException(PenaltyReceiptMessages.AlreadyWaiting);
+            }
+
+            // One payment has one Treasury document number: the same number cannot prove two fines.
+            // A refused receipt does not hold its number (the household may send it again, corrected).
+            if (receipt.Reference is { Length: > 0 } reference)
+            {
+                var normalized = reference.Trim().ToUpperInvariant();
+                if (await db.PenaltyPaymentReceipts.AnyAsync(
+                        r => r.reference != null
+                            && r.reference.ToUpper() == normalized
+                            && r.status != PenaltyReceiptStatuses.Rejected,
+                        cancellationToken))
+                {
+                    throw new ConflictException(PenaltyReceiptMessages.ReferenceInUse);
+                }
             }
 
             var row = new PenaltyPaymentReceipt
@@ -172,7 +197,8 @@ public sealed class PenaltyReceiptRepository(StreetBizDbContext db) : IPenaltyRe
                 penalty.violation.violation_typeNavigation.description,
                 penalty.violation.slot?.slot_code,
                 penalty.penalty_status,
-                receipt.reviewed_by is { } reviewer ? reviewerNames.GetValueOrDefault(reviewer) : null);
+                receipt.reviewed_by is { } reviewer ? reviewerNames.GetValueOrDefault(reviewer) : null,
+                penalty.payment_due_date);
         })];
     }
 
@@ -349,5 +375,7 @@ public sealed class PenaltyReceiptRepository(StreetBizDbContext db) : IPenaltyRe
         row.note,
         row.submitted_at,
         row.reviewed_at,
-        row.review_note);
+        row.review_note,
+        row.treasury_line_id,
+        row.treasury_checked_at);
 }

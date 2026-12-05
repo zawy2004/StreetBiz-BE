@@ -9,6 +9,7 @@ using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.AiMarketplace;
 using StreetBiz.Application.Features.FoodSafety;
+using StreetBiz.Application.Features.OrderRefunds;
 using StreetBiz.Application.Features.PenaltyReceipts;
 using StreetBiz.Application.Features.WardSlots;
 using StreetBiz.Infrastructure.Storage;
@@ -25,7 +26,8 @@ public sealed class UploadsControllerTests
         IBusinessRegistrationRepository? registrations = null,
         IFileStorage? storage = null,
         IAiMarketplaceRepository? vendorReports = null,
-        IPenaltyReceiptRepository? penaltyReceipts = null) =>
+        IPenaltyReceiptRepository? penaltyReceipts = null,
+        IOrderRefundRepository? orderRefunds = null) =>
         new(storage ?? Mock.Of<IFileStorage>(),
             currentUser,
             new ImageSharpImageProcessor(),
@@ -33,7 +35,8 @@ public sealed class UploadsControllerTests
             registrations ?? Mock.Of<IBusinessRegistrationRepository>(),
             Mock.Of<IFoodSafetyService>(),
             vendorReports ?? Mock.Of<IAiMarketplaceRepository>(),
-            penaltyReceipts ?? Mock.Of<IPenaltyReceiptRepository>());
+            penaltyReceipts ?? Mock.Of<IPenaltyReceiptRepository>(),
+            orderRefunds ?? Mock.Of<IOrderRefundRepository>());
 
     private static Mock<ICurrentUser> User(long userId, string roleCode)
     {
@@ -147,6 +150,30 @@ public sealed class UploadsControllerTests
         var result = await controller.Download(ownerUserId: 8, FileName, CancellationToken.None);
 
         result.Should().BeOfType<Microsoft.AspNetCore.Mvc.NotFoundResult>();
+    }
+
+    [Fact]
+    public async Task A_customer_may_open_the_refund_proof_of_their_own_order()
+    {
+        var refunds = new Mock<IOrderRefundRepository>();
+        refunds.Setup(r => r.ProofBelongsToCustomerAsync(EvidenceFiles.BuildUrl(7, FileName), 8, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var controller = Build(User(8, RoleCodes.Customer).Object, orderRefunds: refunds.Object);
+
+        // Storage has no such file, so reaching a 404 proves the access check passed.
+        var result = await controller.Download(ownerUserId: 7, FileName, CancellationToken.None);
+
+        result.Should().BeOfType<Microsoft.AspNetCore.Mvc.NotFoundResult>();
+    }
+
+    [Fact]
+    public async Task A_customer_cannot_open_a_household_file_that_is_not_their_refund_proof()
+    {
+        var controller = Build(User(9, RoleCodes.Customer).Object, orderRefunds: Mock.Of<IOrderRefundRepository>());
+
+        var act = () => controller.Download(ownerUserId: 7, FileName, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ForbiddenException>();
     }
 
     [Fact]

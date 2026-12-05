@@ -40,9 +40,9 @@ public sealed record SetPenaltyRateRequest(
 #endregion
 
 #region WARD-02 Pricing zones
-public sealed record ZoneFeeComponentInput(string ComponentName, string CalcBasis, long UnitAmount);
+public sealed record ZoneFeeComponentInput(string ComponentName, string CalcBasis, long UnitAmount, string? LegalBasis = null);
 
-public sealed record ZoneFeeComponentView(int ComponentId, string ComponentName, string CalcBasis, decimal UnitAmount, int SortOrder);
+public sealed record ZoneFeeComponentView(int ComponentId, string ComponentName, string CalcBasis, decimal UnitAmount, int SortOrder, string? LegalBasis = null);
 
 public sealed record WardZoneDto(
     int ZoneId,
@@ -69,7 +69,8 @@ public sealed record WardZoneDto(
     decimal? QuarterDiscountPercent = null,
     ZoneStreetAxisDto? StreetAxis = null,
     int? PlannedSlotsA = null,
-    int? PlannedSlotsB = null);
+    int? PlannedSlotsB = null,
+    string? FeeLegalBasis = null);
 
 /// <summary>The zone street's centre line, start to end. Side A of the slot plan is on the left
 /// of start -> end. Slots and features stay stored as plain coordinates; this is only the frame
@@ -117,7 +118,9 @@ public sealed record UpsertZoneRequest(
     DateOnly? EventStartDate = null,
     DateOnly? EventEndDate = null,
     /// <summary>STANDARD only: % taken off the rent of a 3/6/12-month term; null = no discount.</summary>
-    decimal? QuarterDiscountPercent = null);
+    decimal? QuarterDiscountPercent = null,
+    /// <summary>The HĐND resolution behind the zone's fee rate. Null keeps what is stored.</summary>
+    string? FeeLegalBasis = null);
 
 /// <summary>The pricing fields default to "unchanged" so older clients that only send a day
 /// price keep previewing exactly what they did before.</summary>

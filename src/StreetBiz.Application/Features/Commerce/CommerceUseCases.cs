@@ -573,6 +573,8 @@ internal static class CommerceMapping
                 CommerceMessages.PaymentNotFound),
             OrderMutationOutcome.PendingCheckout => throw new ConflictException(
                 CommerceMessages.CheckoutAlreadyPending),
+            OrderMutationOutcome.RefundOverdue => throw new DomainRuleException(
+                CommerceMessages.StoreRefundOverdue),
             _ => throw new ConflictException(CommerceMessages.OrderConflict),
         };
 }

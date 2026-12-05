@@ -117,6 +117,8 @@ public static class TaxPeriodTypes
 {
     public const string Year = "YEAR";
     public const string Quarter = "QUARTER";
+    /// <summary>The first-half revenue notice of a year that has two (period number 1).</summary>
+    public const string Half = "HALF";
 }
 
 public static class TaxPeriodStatuses
@@ -217,7 +219,8 @@ public sealed record TaxEstimate(
     decimal? PitProfitRate,
     decimal? PitOnProfit,
     decimal? TotalOnProfit,
-    string? Cheaper);
+    string? Cheaper,
+    bool RevenueMethodAllowed = true);
 
 /// <summary>
 /// What a household above the threshold would owe, by the revenue method (VAT and PIT as a share of
@@ -244,6 +247,9 @@ public static class TaxEstimator
         decimal? pitOnProfit = null;
         decimal? totalOnProfit = null;
         string? cheaper = null;
+        // Luật Thuế TNCN 2025 / NĐ 68/2026: above the group-2 ceiling (3 tỷ) PIT is only ever on
+        // income (revenue minus costs); the revenue method is a choice up to that ceiling.
+        var revenueMethodAllowed = revenue <= policy.Group2Ceiling;
         if (taxable && costRatio is { } ratio)
         {
             ratio = Math.Clamp(ratio, 0m, 0.99m);
@@ -251,13 +257,13 @@ public static class TaxEstimator
             profitRate = TaxGroups.PitProfitRate(group, policy);
             pitOnProfit = Round(profit.Value * profitRate.Value);
             totalOnProfit = vat + pitOnProfit.Value;
-            cheaper = totalOnProfit < totalOnRevenue ? "PROFIT" : "REVENUE";
+            cheaper = !revenueMethodAllowed || totalOnProfit < totalOnRevenue ? "PROFIT" : "REVENUE";
         }
 
         return new TaxEstimate(
             revenue, group, taxable, industry.VatRate, industry.PitRate, vat, pitBase, pitOnRevenue,
             totalOnRevenue, effective, costRatio is null ? null : Math.Clamp(costRatio.Value, 0m, 0.99m),
-            profit, profitRate, pitOnProfit, totalOnProfit, cheaper);
+            profit, profitRate, pitOnProfit, totalOnProfit, cheaper, revenueMethodAllowed);
     }
 
     private static decimal Round(decimal value) => decimal.Round(value, 0, MidpointRounding.AwayFromZero);
@@ -279,10 +285,13 @@ public static class TaxCalendar
 
     public static IReadOnlyList<TaxPeriod> Periods(int taxYear, TaxPolicyRow policy)
     {
-        var periods = new List<TaxPeriod>
+        var periods = new List<TaxPeriod>();
+        if (HalfNotice(taxYear, policy) is { } half)
         {
-            YearNotice(taxYear, policy),
-        };
+            periods.Add(half);
+        }
+
+        periods.Add(YearNotice(taxYear, policy));
         for (var quarter = 1; quarter <= 4; quarter++)
         {
             periods.Add(Quarter(taxYear, quarter));
@@ -295,19 +304,49 @@ public static class TaxCalendar
         type switch
         {
             TaxPeriodTypes.Year when no == 0 => YearNotice(taxYear, policy),
+            TaxPeriodTypes.Half when no == 1 => HalfNotice(taxYear, policy),
             TaxPeriodTypes.Quarter when no is >= 1 and <= 4 => Quarter(taxYear, no),
             _ => null,
         };
+
+    /// <summary>
+    /// The first-half notice of a year that has two (2026: the first six months by 31/7, then the
+    /// last six months by 31/1/2027). Null when the policy has a single yearly notice.
+    /// </summary>
+    public static TaxPeriod? HalfNotice(int taxYear, TaxPolicyRow policy)
+    {
+        if (policy.MidyearNoticeMonth is not { } month || policy.MidyearNoticeDay is not { } day)
+        {
+            return null;
+        }
+
+        return new TaxPeriod(
+            TaxPeriodTypes.Half, 1, $"Thông báo doanh thu 6 tháng đầu năm {taxYear}",
+            new DateOnly(taxYear, 1, 1), new DateOnly(taxYear, 6, 30),
+            new DateOnly(taxYear, month, Math.Min(day, DateTime.DaysInMonth(taxYear, month))));
+    }
 
     public static TaxPeriod YearNotice(int taxYear, TaxPolicyRow policy)
     {
         var dueYear = taxYear + 1;
         var day = Math.Min(policy.AnnualNoticeDay, DateTime.DaysInMonth(dueYear, policy.AnnualNoticeMonth));
-        return new TaxPeriod(
-            TaxPeriodTypes.Year, 0, $"Thông báo doanh thu năm {taxYear}",
-            new DateOnly(taxYear, 1, 1), new DateOnly(taxYear, 12, 31),
-            new DateOnly(dueYear, policy.AnnualNoticeMonth, day));
+        // With a first-half notice, the yearly one covers the last six months only.
+        return policy.HasMidyearNotice
+            ? new TaxPeriod(
+                TaxPeriodTypes.Year, 0, $"Thông báo doanh thu 6 tháng cuối năm {taxYear}",
+                new DateOnly(taxYear, 7, 1), new DateOnly(taxYear, 12, 31),
+                new DateOnly(dueYear, policy.AnnualNoticeMonth, day))
+            : new TaxPeriod(
+                TaxPeriodTypes.Year, 0, $"Thông báo doanh thu năm {taxYear}",
+                new DateOnly(taxYear, 1, 1), new DateOnly(taxYear, 12, 31),
+                new DateOnly(dueYear, policy.AnnualNoticeMonth, day));
     }
+
+    /// <summary>The yearly PIT finalisation due date (next year), when the policy sets one.</summary>
+    public static DateOnly? PitFinalizationDue(int taxYear, TaxPolicyRow policy) =>
+        policy.PitFinalizationMonth is { } month && policy.PitFinalizationDay is { } day
+            ? new DateOnly(taxYear + 1, month, Math.Min(day, DateTime.DaysInMonth(taxYear + 1, month)))
+            : null;
 
     public static TaxPeriod Quarter(int taxYear, int quarter)
     {
@@ -365,7 +404,7 @@ public static class TaxObligations
     public const string Info = "INFO";
 
     public static IReadOnlyList<TaxObligation> For(
-        string group, TaxPolicyRow policy, bool hasTaxCode, bool eInvoiceRegistered)
+        string group, TaxPolicyRow policy, bool hasTaxCode, bool eInvoiceRegistered, bool bankAccountsNotified = false)
     {
         var list = new List<TaxObligation>();
         if (group == TaxGroups.One)
@@ -386,9 +425,19 @@ public static class TaxObligations
             Todo, null));
         list.Add(new TaxObligation(
             "ANNUAL_REVENUE_NOTICE",
-            "Thông báo doanh thu thực tế của năm cho cơ quan thuế",
-            $"Thực hiện một lần mỗi năm, hạn ngày {policy.AnnualNoticeDay:00}/{policy.AnnualNoticeMonth:00} của năm sau.",
+            "Thông báo doanh thu thực tế cho cơ quan thuế (mẫu 01/TKN-CNKD)",
+            policy.HasMidyearNotice
+                ? $"Năm {policy.TaxYear} thông báo hai lần: 6 tháng đầu năm trước ngày {policy.MidyearNoticeDay:00}/{policy.MidyearNoticeMonth:00}, " +
+                  $"6 tháng cuối năm trước ngày {policy.AnnualNoticeDay:00}/{policy.AnnualNoticeMonth:00} năm sau. " +
+                  "Hộ đã khai thuế theo quý thì không phải thông báo lại phần đã khai."
+                : $"Thực hiện một lần mỗi năm, hạn ngày {policy.AnnualNoticeDay:00}/{policy.AnnualNoticeMonth:00} của năm sau.",
             Todo, null));
+        list.Add(new TaxObligation(
+            "BANK_ACCOUNTS_NOTICE",
+            "Thông báo tài khoản ngân hàng, ví điện tử dùng để bán hàng (mẫu 01/BK-STK)",
+            "Gửi cơ quan thuế danh sách tài khoản nhận tiền bán hàng, kể cả tài khoản đã kết nối payOS trên StreetBiz. " +
+            "Gửi kèm thông báo doanh thu hoặc tờ khai đầu tiên; khi đổi tài khoản thì thông báo lại.",
+            Todo, bankAccountsNotified));
 
         if (group != TaxGroups.One)
         {
@@ -414,21 +463,37 @@ public static class TaxObligations
                 "EINVOICE",
                 "Dùng hoá đơn điện tử",
                 $"Doanh thu trên {TaxFormat.Money(policy.EInvoiceThreshold)}/năm phải dùng hoá đơn điện tử có mã của " +
-                "cơ quan thuế hoặc hoá đơn từ máy tính tiền kết nối với cơ quan thuế.",
+                "cơ quan thuế hoặc hoá đơn từ máy tính tiền kết nối với cơ quan thuế. Đăng ký trong 30 ngày kể từ " +
+                "ngày cuối của kỳ (quý) có doanh thu luỹ kế vượt ngưỡng.",
                 Todo, eInvoiceRegistered),
             new(
                 "PAY_TAX",
                 "Nộp thuế theo số đã khai",
-                "Thuế GTGT và TNCN tính theo tỷ lệ trên doanh thu của ngành nghề. Xem mục Ước tính thuế để biết số tham khảo.",
+                group == TaxGroups.Two
+                    ? "Thuế GTGT tính theo tỷ lệ trên doanh thu của ngành nghề. Thuế TNCN được chọn: (doanh thu − ngưỡng) × tỷ lệ ngành, " +
+                      $"hoặc (doanh thu − chi phí) × {policy.PitProfitRateG2:P0}. Xem mục Ước tính thuế để so sánh."
+                    : "Thuế GTGT tính theo tỷ lệ trên doanh thu của ngành nghề; thuế TNCN tính trên thu nhập (doanh thu − chi phí). " +
+                      "Xem mục Ước tính thuế để biết số tham khảo.",
                 Todo, null),
         };
 
-        if (group == TaxGroups.Three)
+        if (group is TaxGroups.Three or TaxGroups.Four)
         {
             list.Add(new TaxObligation(
                 "PROFIT_METHOD",
-                "Tính thuế TNCN theo lợi nhuận",
-                "Nhóm này tính TNCN trên doanh thu trừ chi phí nên cần sổ sách và chứng từ chi phí.",
+                "Tính thuế TNCN theo thu nhập (bắt buộc)",
+                $"Doanh thu trên {TaxFormat.Money(policy.Group2Ceiling)}/năm: thuế TNCN tính trên doanh thu trừ chi phí, " +
+                "không chọn cách tính theo tỷ lệ trên doanh thu. Cần sổ sách và chứng từ chi phí, hàng tồn kho.",
+                Todo, null));
+        }
+
+        if (TaxCalendar.PitFinalizationDue(policy.TaxYear, policy) is { } finalization)
+        {
+            list.Add(new TaxObligation(
+                "PIT_FINALIZATION",
+                "Quyết toán thuế TNCN năm (mẫu 02/CNKD-TNCN-QTT)",
+                $"Hộ vượt ngưỡng quyết toán thuế TNCN của năm {policy.TaxYear}, hạn ngày {TaxFormat.Day(finalization)}. " +
+                "Số đã tạm nộp theo quý (và số sàn thương mại điện tử đã khấu trừ, nếu có) được trừ khi quyết toán.",
                 Todo, null));
         }
 

@@ -16,7 +16,7 @@ public sealed class SidewalkZoneRepository(StreetBizDbContext dbContext) : ISide
                 z.application_deadline, z.ward_unit_id, WardName = z.AdministrativeUnit!.unit_name,
                 ContactName = z.AdministrativeUnit.contact_name, ContactPhone = z.AdministrativeUnit.contact_phone,
                 z.price_per_day, z.available_from, z.available_to,
-                z.price_per_month, z.rental_mode, z.quarter_discount_percent,
+                z.price_per_month, z.rental_mode, z.quarter_discount_percent, z.fee_legal_basis,
             })
             .FirstOrDefaultAsync(cancellationToken);
         if (zone is null)
@@ -36,13 +36,14 @@ public sealed class SidewalkZoneRepository(StreetBizDbContext dbContext) : ISide
             zone.application_deadline, zone.ward_unit_id, zone.WardName, zone.ContactName, zone.ContactPhone,
             zone.price_per_day, zone.available_from, zone.available_to,
             await ListFeeComponentsAsync(zoneId, cancellationToken), features,
-            new ZonePricing(zone.price_per_day, zone.price_per_month, zone.rental_mode, zone.quarter_discount_percent));
+            new ZonePricing(zone.price_per_day, zone.price_per_month, zone.rental_mode, zone.quarter_discount_percent),
+            zone.fee_legal_basis);
     }
 
     public async Task<IReadOnlyList<FeeComponentRow>> ListFeeComponentsAsync(int zoneId, CancellationToken cancellationToken) =>
         await dbContext.ZoneFeeComponents.AsNoTracking()
             .Where(c => c.zone_id == zoneId)
             .OrderBy(c => c.sort_order).ThenBy(c => c.component_id)
-            .Select(c => new FeeComponentRow(c.component_id, c.component_name, c.calc_basis, c.unit_amount, c.sort_order))
+            .Select(c => new FeeComponentRow(c.component_id, c.component_name, c.calc_basis, c.unit_amount, c.sort_order, c.legal_basis))
             .ToListAsync(cancellationToken);
 }

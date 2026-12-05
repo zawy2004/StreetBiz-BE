@@ -491,6 +491,96 @@ public sealed class FinanceDocumentRenderer : IFinanceDocumentRenderer
         cell.Style.NumberFormat.Format = MoneyFormat;
     }
 
+    public byte[] RenderFeeRemittanceXlsx(StreetBiz.Application.Features.Finance.WardReports.FeeRemittanceExport export)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Bảng kê nộp ngân sách");
+        sheet.Cell(1, 1).Value = export.WardName.ToUpperInvariant();
+        sheet.Cell(2, 1).Value = $"BẢNG KÊ SỐ TIỀN PHÍ SỬ DỤNG TẠM THỜI HÈ PHỐ ĐÃ THU — THÁNG {export.Month:00}/{export.Year}";
+        sheet.Cell(2, 1).Style.Font.SetBold().Font.SetFontSize(13);
+        sheet.Cell(3, 1).Value =
+            "Căn cứ Luật Phí và lệ phí 2015 và Thông tư 74/2022/TT-BTC: toàn bộ tiền phí thu được (tiền mặt hoặc vào tài khoản " +
+            "chuyên thu phí) được nộp vào tài khoản phí chờ nộp ngân sách tại Kho bạc Nhà nước, kê khai và nộp theo tháng.";
+        sheet.Cell(3, 1).Style.Alignment.SetWrapText().Font.SetItalic();
+        foreach (var row in new[] { 1, 2, 3 })
+        {
+            sheet.Range(row, 1, row, 11).Merge();
+        }
+
+        sheet.Row(3).Height = 32;
+        Header(sheet.Row(5), "STT", "Số biên lai", "Ngày thu", "Hộ kinh doanh", "Ô", "Nội dung", "Hình thức thu",
+            "Mã tham chiếu", "Tổng tiền thu (đ)", "Trong đó tiền cọc (đ)", "Tiền phí nộp NSNN (đ)");
+        var line = 6;
+        var index = 0;
+        foreach (var item in export.Lines)
+        {
+            sheet.Cell(line, 1).Value = ++index;
+            sheet.Cell(line, 2).Value = item.InvoiceNumber;
+            sheet.Cell(line, 3).Value = Local(item.IssuedAt);
+            sheet.Cell(line, 3).Style.DateFormat.Format = "dd/MM/yyyy HH:mm";
+            sheet.Cell(line, 4).Value = item.PayerName ?? "";
+            sheet.Cell(line, 5).Value = item.SlotCode ?? "";
+            sheet.Cell(line, 6).Value = item.Description;
+            sheet.Cell(line, 7).Value = Provider(item.PaymentProvider) ?? "";
+            sheet.Cell(line, 8).Value = item.ProviderReference ?? "";
+            Money(sheet.Cell(line, 9), item.Amount);
+            Money(sheet.Cell(line, 10), item.Deposit);
+            sheet.Cell(line, 11).FormulaA1 = $"I{line}-J{line}";
+            sheet.Cell(line, 11).Style.NumberFormat.Format = MoneyFormat;
+            line++;
+        }
+
+        sheet.Cell(line, 6).Value = "Tổng cộng";
+        foreach (var column in new[] { "I", "J", "K" })
+        {
+            sheet.Cell($"{column}{line}").FormulaA1 = export.Lines.Count == 0 ? "0" : $"SUM({column}6:{column}{line - 1})";
+            sheet.Cell($"{column}{line}").Style.NumberFormat.Format = MoneyFormat;
+        }
+
+        sheet.Range(line, 1, line, 11).Style.Font.SetBold().Border.SetTopBorder(XLBorderStyleValues.Thin);
+        line += 2;
+
+        // By method: what reached the fee account by transfer and what was taken in cash.
+        sheet.Cell(line, 1).Value = "Theo hình thức thu";
+        sheet.Cell(line, 1).Style.Font.SetBold();
+        line++;
+        foreach (var group in export.Lines.GroupBy(item => Provider(item.PaymentProvider) ?? "Khác").OrderBy(group => group.Key))
+        {
+            sheet.Cell(line, 1).Value = group.Key;
+            sheet.Range(line, 1, line, 3).Merge();
+            Money(sheet.Cell(line, 4), group.Sum(item => item.Fee));
+            sheet.Cell(line, 5).Value = $"{group.Count()} biên lai";
+            line++;
+        }
+
+        line++;
+        sheet.Cell(line, 1).Value =
+            "Tiền cọc không phải khoản thu ngân sách: theo dõi riêng, hoàn trả khi hộ trả ô. " +
+            $"Tiền phạt không có trong bảng kê này vì hộ nộp thẳng vào Kho bạc Nhà nước ({export.FinesPaidToTreasuryCount} khoản, " +
+            $"{export.FinesPaidToTreasuryAmount.ToString("N0", Vietnamese)} đ đã ghi nhận trong tháng).";
+        sheet.Range(line, 1, line, 11).Merge().Style.Alignment.SetWrapText().Font.SetItalic();
+        sheet.Row(line).Height = 32;
+        line += 2;
+        sheet.Cell(line, 2).Value = "Người lập biểu";
+        sheet.Cell(line, 9).Value = "Thủ trưởng đơn vị";
+        sheet.Range(line, 1, line, 11).Style.Font.SetBold();
+        sheet.Cell(line + 1, 2).Value = "(Ký, ghi rõ họ tên)";
+        sheet.Cell(line + 1, 9).Value = "(Ký, ghi rõ họ tên, đóng dấu)";
+        sheet.Cell(line + 3, 1).Value = $"Lập từ StreetBiz lúc {Local(export.GeneratedAt):HH:mm dd/MM/yyyy}. Đối chiếu với sổ quỹ và sao kê tài khoản chuyên thu trước khi ký.";
+        sheet.Cell(line + 3, 1).Style.Font.SetFontColor(XLColor.Gray).Font.SetItalic();
+
+        sheet.SheetView.FreezeRows(5);
+        double[] widths = [6, 16, 16, 24, 9, 40, 24, 22, 16, 16, 18];
+        for (var column = 0; column < widths.Length; column++)
+        {
+            sheet.Column(column + 1).Width = widths[column];
+        }
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return stream.ToArray();
+    }
+
     private static string? Provider(string? provider) => provider switch
     {
         "MOMO" => "MoMo",

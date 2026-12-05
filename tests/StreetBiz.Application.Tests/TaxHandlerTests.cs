@@ -898,4 +898,58 @@ public sealed class TaxHandlerTests
 
         overview.LastRecordedDate.Should().BeNull();
     }
+
+    // ------------------------------------------------------------------------- filing sheet
+
+    [Fact]
+    public async Task A_quarter_sheet_gives_the_form_the_figures_and_a_reference_tax_on_the_part_above_the_threshold()
+    {
+        var repository = Repository(
+            Day("2026-03-01", recorded: 900_000_000m),
+            Day("2026-07-10", recorded: 200_000_000m),
+            Day("2026-08-02", recorded: 0m, online: 100_000_000m, orders: 40));
+        repository.Setup(x => x.GetVendorIdentityAsync(VendorId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Phạm Thị Lan", "Bánh mì Cô Lan"));
+
+        var sheet = await new GetTaxFilingSheetQueryHandler(VendorContext(), repository.Object, Clock())
+            .Handle(new GetTaxFilingSheetQuery(2026, "QUARTER", 3), CancellationToken.None);
+
+        sheet.FormCode.Should().Be(TaxFilingForms.Declaration);
+        sheet.Total.Should().Be(300_000_000m);
+        sheet.Online.Should().Be(100_000_000m);
+        sheet.CumulativeThroughEnd.Should().Be(1_200_000_000m);
+        sheet.Taxable.Should().BeTrue();
+        // VAT on the quarter's revenue; PIT only on what crosses the threshold in this quarter (200 triệu).
+        sheet.VatEstimate.Should().Be(9_000_000m);
+        sheet.PitEstimate.Should().Be(3_000_000m);
+        sheet.Steps.Should().Contain(step => step.Contains("01/CNKD"));
+        sheet.Channels.Should().Contain(channel => channel.Url == "https://thuedientu.gdt.gov.vn");
+    }
+
+    [Fact]
+    public async Task A_notice_sheet_has_no_tax_and_points_to_the_notice_form()
+    {
+        var repository = Repository(Day("2026-03-01", recorded: 400_000_000m));
+        repository.Setup(x => x.GetVendorIdentityAsync(VendorId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Phạm Thị Lan", (string?)null));
+
+        var sheet = await new GetTaxFilingSheetQueryHandler(VendorContext(), repository.Object, Clock())
+            .Handle(new GetTaxFilingSheetQuery(2026, "YEAR", 0), CancellationToken.None);
+
+        sheet.FormCode.Should().Be(TaxFilingForms.Notice);
+        sheet.Taxable.Should().BeFalse();
+        sheet.VatEstimate.Should().BeNull();
+        sheet.Total.Should().Be(400_000_000m);
+    }
+
+    [Fact]
+    public async Task A_half_year_sheet_needs_a_policy_with_a_midyear_notice()
+    {
+        var repository = Repository(Day("2026-03-01", recorded: 400_000_000m));
+
+        var act = () => new GetTaxFilingSheetQueryHandler(VendorContext(), repository.Object, Clock())
+            .Handle(new GetTaxFilingSheetQuery(2026, "HALF", 1), CancellationToken.None);
+
+        await act.Should().ThrowAsync<NotFoundException>();
+    }
 }

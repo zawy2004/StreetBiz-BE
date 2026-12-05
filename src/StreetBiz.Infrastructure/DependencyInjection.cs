@@ -160,6 +160,10 @@ public static class DependencyInjection
         services.AddScoped<IPaymentTransactionRepository, PaymentTransactionRepository>();
         // Fines are paid to the State Treasury: the household's receipt and the ward's check of it.
         services.AddScoped<StreetBiz.Application.Features.PenaltyReceipts.IPenaltyReceiptRepository, PenaltyReceiptRepository>();
+        services.AddScoped<StreetBiz.Application.Features.OrderRefunds.IOrderRefundRepository, OrderRefundRepository>();
+        services.AddScoped<StreetBiz.Application.Features.PayoutAccounts.IPayoutChangeRequestRepository, PayoutChangeRequestRepository>();
+        services.AddScoped<StreetBiz.Application.Features.PenaltyReceipts.ITreasuryReconciliationRepository, TreasuryReconciliationRepository>();
+        services.AddSingleton<StreetBiz.Application.Features.PenaltyReceipts.ITreasuryStatementReader, StreetBiz.Infrastructure.Documents.TreasuryStatementReader>();
         services.Configure<AlertSettings>(configuration.GetSection(AlertSettings.SectionName));
         // Short timeout: the alert is sent while payOS/MoMo waits for the callback's answer.
         services.AddHttpClient<IPaymentAlertNotifier, DiscordPaymentAlertNotifier>(

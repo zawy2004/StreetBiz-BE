@@ -92,19 +92,20 @@ public sealed class WardFinanceUseCaseTests
         new WaiveFeeItemCommandValidator().Validate(new WaiveFeeItemCommand(1, " ")).IsValid.Should().BeFalse();
         new WaiveFeeItemCommandValidator().Validate(new WaiveFeeItemCommand(1, Long(501))).IsValid.Should().BeFalse();
 
-        new WaivePenaltyCommandValidator().Validate(new WaivePenaltyCommand(1, "Phạt nhầm hộ")).IsValid.Should().BeTrue();
-        new WaivePenaltyCommandValidator().Validate(new WaivePenaltyCommand(1, "")).IsValid.Should().BeFalse();
-        new WaivePenaltyCommandValidator().Validate(new WaivePenaltyCommand(1, Long(501))).IsValid.Should().BeFalse();
+        new WaivePenaltyCommandValidator().Validate(new WaivePenaltyCommand(1, "Phạt nhầm hộ", "05/QĐ-MGP")).IsValid.Should().BeTrue();
+        new WaivePenaltyCommandValidator().Validate(new WaivePenaltyCommand(1, "Phạt nhầm hộ", " ")).IsValid.Should().BeFalse();
+        new WaivePenaltyCommandValidator().Validate(new WaivePenaltyCommand(1, "", "05/QĐ-MGP")).IsValid.Should().BeFalse();
+        new WaivePenaltyCommandValidator().Validate(new WaivePenaltyCommand(1, Long(501), "05/QĐ-MGP")).IsValid.Should().BeFalse();
     }
 
     [Fact]
     public async Task Waiving_goes_to_the_service_with_the_officer_and_the_reason()
     {
         service.Setup(s => s.WaiveFeeItemAsync(Officer, 5, "Miễn", Ct)).ReturnsAsync(new WardFinanceActionResultDto("fee"));
-        service.Setup(s => s.WaivePenaltyAsync(Officer, 6, "Huỷ", Ct)).ReturnsAsync(new WardFinanceActionResultDto("penalty"));
+        service.Setup(s => s.WaivePenaltyAsync(Officer, 6, "Huỷ", "05/QĐ-MGP", Ct)).ReturnsAsync(new WardFinanceActionResultDto("penalty"));
 
         var fee = await new WaiveFeeItemCommandHandler(actor.Object, service.Object).Handle(new WaiveFeeItemCommand(5, "Miễn"), Ct);
-        var penalty = await new WaivePenaltyCommandHandler(actor.Object, service.Object).Handle(new WaivePenaltyCommand(6, "Huỷ"), Ct);
+        var penalty = await new WaivePenaltyCommandHandler(actor.Object, service.Object).Handle(new WaivePenaltyCommand(6, "Huỷ", "05/QĐ-MGP"), Ct);
 
         fee.Message.Should().Be("fee");
         penalty.Message.Should().Be("penalty");
@@ -117,12 +118,14 @@ public sealed class WardFinanceUseCaseTests
         new(new RecordOfflinePaymentRequest(target, id, method, reference, note));
 
     [Fact]
-    public void An_offline_payment_is_valid_for_a_fee_or_a_penalty_by_cash_or_transfer()
+    public void An_offline_payment_is_valid_for_a_fee_by_cash_or_transfer_but_never_for_a_fine()
     {
         var validator = new RecordOfflinePaymentCommandValidator();
 
         validator.Validate(Offline()).IsValid.Should().BeTrue();
-        validator.Validate(Offline("PENALTY", method: "BANK_TRANSFER", reference: "FT2610270001")).IsValid.Should().BeTrue();
+        validator.Validate(Offline(method: "BANK_TRANSFER", reference: "FT2610270001")).IsValid.Should().BeTrue();
+        // A fine is paid into the State Treasury: the ward never records it as money it took.
+        validator.Validate(Offline("PENALTY", method: "CASH", reference: "BL-2")).IsValid.Should().BeFalse();
     }
 
     [Theory]
@@ -152,7 +155,7 @@ public sealed class WardFinanceUseCaseTests
     [Fact]
     public async Task Recording_an_offline_payment_goes_to_the_service_as_the_officer()
     {
-        var command = Offline("PENALTY", 9, "CASH", "BL-9", "Thu tại quầy");
+        var command = Offline("FEE", 9, "CASH", "BL-9", "Thu tại quầy");
         service.Setup(s => s.RecordOfflinePaymentAsync(Officer, command.Request, Ct))
             .ReturnsAsync(new WardFinanceActionResultDto("ok"));
 
