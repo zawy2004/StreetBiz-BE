@@ -3495,6 +3495,62 @@ BEGIN
 END;
 GO
 
+-- More free slots on the thinner demo streets (Hoàng Diệu, Ngô Quyền, phố đi bộ Bạch Đằng) and on the
+-- two FPT streets, whose slots are all rented. Laid along the real sidewalks (OpenStreetMap street
+-- geometry), on both sides, clear of junctions, hydrants and bus stops.
+IF NOT EXISTS (SELECT 1 FROM SidewalkSlots WHERE slot_code = N'HD-04')
+BEGIN
+    BEGIN TRANSACTION;
+    INSERT INTO SidewalkSlots (slot_code, zone_id, latitude, longitude, width_meters, length_meters, bearing_degrees, slot_status, source, has_power, has_water, has_trash_bin, business_category)
+    SELECT v.slot_code, v.zone_id, v.latitude, v.longitude, v.width_meters, v.length_meters, v.bearing_degrees, v.slot_status, v.source, v.has_power, v.has_water, v.has_trash_bin, v.business_category
+    FROM (VALUES
+        (N'HD-04', 2, 16.059318, 108.217149, 2.0, 2.5, 178.5, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'HD-05', 2, 16.058756, 108.217155, 2.0, 2.5, 179.6, N'AVAILABLE', N'WARD_DEFINED', 0, 1, 1, N'RETAIL'),
+        (N'HD-06', 2, 16.058700, 108.217030, 2.0, 2.5, 179.6, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'GENERAL'),
+        (N'HD-07', 2, 16.058615, 108.217156, 2.0, 2.5, 179.6, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'HD-08', 2, 16.058560, 108.217031, 2.0, 2.5, 179.6, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'RETAIL'),
+        (N'HD-09', 2, 16.058475, 108.217157, 2.0, 2.5, 179.6, N'AVAILABLE', N'WARD_DEFINED', 0, 1, 1, N'GENERAL'),
+        (N'HD-10', 2, 16.058420, 108.217032, 2.0, 2.5, 179.6, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (N'NQ-03', 4, 16.080124, 108.234562, 2.0, 3.0, 42.87, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'NQ-04', 4, 16.080479, 108.234322, 2.0, 3.0, 42.7, N'AVAILABLE', N'WARD_DEFINED', 0, 1, 1, N'RETAIL'),
+        (N'NQ-05', 4, 16.080227, 108.234660, 2.0, 3.0, 42.87, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (N'NQ-06', 4, 16.080330, 108.234759, 2.0, 3.0, 42.87, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'RETAIL'),
+        (N'NQ-07', 4, 16.080685, 108.234519, 2.0, 3.0, 42.7, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'NQ-08', 4, 16.080788, 108.234617, 2.0, 3.0, 42.7, N'AVAILABLE', N'WARD_DEFINED', 0, 1, 1, N'RETAIL'),
+        (N'NQ-09', 4, 16.080891, 108.234715, 2.0, 3.0, 42.7, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (N'NQ-10', 4, 16.080632, 108.235058, 2.0, 3.0, 44.62, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'RETAIL'),
+        (N'BD-EV-04', 5, 16.062307, 108.224226, 2.0, 2.0, 179.35, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'BD-EV-05', 5, 16.062371, 108.224292, 2.0, 2.0, 179.35, N'AVAILABLE', N'WARD_DEFINED', 0, 1, 1, N'FOOD_BEVERAGE'),
+        (N'BD-EV-06', 5, 16.062447, 108.224224, 2.0, 2.0, 179.35, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'CRAFTS'),
+        (N'BD-EV-07', 5, 16.062511, 108.224290, 2.0, 2.0, 179.35, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'BD-EV-08', 5, 16.062588, 108.224223, 2.0, 2.0, 179.35, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'BD-EV-09', 5, 16.062651, 108.224288, 2.0, 2.0, 179.49, N'AVAILABLE', N'WARD_DEFINED', 0, 1, 1, N'CRAFTS'),
+        (N'BD-EV-10', 5, 16.062728, 108.224221, 2.0, 2.0, 179.49, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (N'NKKN-17', 6, 15.978122, 108.260125, 2.0, 3.0, 89.14, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'NKKN-18', 6, 15.977883, 108.260227, 2.0, 3.0, 89.0, N'AVAILABLE', N'WARD_DEFINED', 0, 1, 1, N'FOOD_BEVERAGE'),
+        (N'NKKN-19', 6, 15.978124, 108.260270, 2.0, 3.0, 89.14, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (N'NKKN-20', 6, 15.977885, 108.260372, 2.0, 3.0, 89.0, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'NKKN-21', 6, 15.978126, 108.260415, 2.0, 3.0, 89.14, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'NKKN-22', 6, 15.977888, 108.260516, 2.0, 3.0, 89.0, N'AVAILABLE', N'WARD_DEFINED', 0, 1, 1, N'FOOD_BEVERAGE'),
+        (N'VTD-11', 7, 15.964845, 108.259853, 2.0, 3.0, 157.19, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'VTD-12', 7, 15.964715, 108.259909, 2.0, 3.0, 157.19, N'AVAILABLE', N'WARD_DEFINED', 0, 1, 1, N'FOOD_BEVERAGE'),
+        (N'VTD-13', 7, 15.964584, 108.260211, 2.0, 3.0, 161.48, N'AVAILABLE', N'WARD_DEFINED', 1, 1, 1, N'FOOD_BEVERAGE'),
+        (N'VTD-14', 7, 15.964456, 108.260008, 2.0, 3.0, 161.28, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'VTD-15', 7, 15.964451, 108.260257, 2.0, 3.0, 161.48, N'AVAILABLE', N'WARD_DEFINED', 1, 0, 1, N'FOOD_BEVERAGE'),
+        (N'VTD-16', 7, 15.964323, 108.260055, 2.0, 3.0, 161.28, N'AVAILABLE', N'WARD_DEFINED', 0, 1, 1, N'FOOD_BEVERAGE')
+    ) AS v(slot_code, zone_id, latitude, longitude, width_meters, length_meters, bearing_degrees, slot_status, source, has_power, has_water, has_trash_bin, business_category)
+    WHERE NOT EXISTS (SELECT 1 FROM SidewalkSlots s WHERE s.slot_code = v.slot_code);
+
+    -- The street axis now spans every slot of the zone; the planned count per side is what stands there.
+    UPDATE PricingZones SET street_start_latitude = 16.059650, street_start_longitude = 108.217086, street_end_latitude = 16.058393, street_end_longitude = 108.217098, planned_slots_a = 5, planned_slots_b = 5 WHERE zone_id = 2;
+    UPDATE PricingZones SET street_start_latitude = 16.080249, street_start_longitude = 108.234382, street_end_latitude = 16.080800, street_end_longitude = 108.234913, planned_slots_a = 5, planned_slots_b = 5 WHERE zone_id = 4;
+    UPDATE PricingZones SET street_start_latitude = 16.061943, street_start_longitude = 108.224256, street_end_latitude = 16.062755, street_end_longitude = 108.224247, planned_slots_a = 6, planned_slots_b = 4 WHERE zone_id = 5;
+    UPDATE PricingZones SET street_start_latitude = 15.977968, street_start_longitude = 108.257878, street_end_latitude = 15.978044, street_end_longitude = 108.262720, planned_slots_a = 11, planned_slots_b = 11 WHERE zone_id = 6;
+    UPDATE PricingZones SET street_start_latitude = 15.965603, street_start_longitude = 108.259672, street_end_latitude = 15.964328, street_end_longitude = 108.260151, planned_slots_a = 7, planned_slots_b = 9 WHERE zone_id = 7;
+    COMMIT;
+END;
+GO
+
 /* ============================================================
    Summary
    ============================================================ */
