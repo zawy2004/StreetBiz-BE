@@ -237,7 +237,9 @@ public sealed class ImportTreasuryStatementCommandHandler(
 
         var now = clock.GetUtcNow().UtcDateTime;
         var plan = await repository.ImportAsync(
-            actor.WardId, actor.UserId, Path.GetFileName(request.FileName), lines, now, cancellationToken);
+            // Only the name is kept, whichever separator the browser sent: Path.GetFileName on the Linux
+            // server does not treat a Windows "C:\Downloads\x.xlsx" as a path.
+            actor.WardId, actor.UserId, request.FileName[(request.FileName.LastIndexOfAny(['/', '\\']) + 1)..], lines, now, cancellationToken);
 
         // A waiting receipt the Treasury confirms is accepted exactly as an officer would accept it.
         foreach (var receiptId in plan.ReceiptsToAccept)
