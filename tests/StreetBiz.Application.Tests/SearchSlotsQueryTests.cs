@@ -76,7 +76,7 @@ public sealed class SearchSlotsQueryTests
     }
 
     [Fact]
-    public void A_centre_a_box_or_a_zone_each_make_a_valid_search()
+    public void A_centre_a_box_a_zone_or_a_ward_each_make_a_valid_search()
     {
         var validator = new SearchSlotsQueryValidator();
 
@@ -84,6 +84,9 @@ public sealed class SearchSlotsQueryTests
         validator.Validate(new SearchSlotsQuery(null, null, null, 16.0m, 16.1m, 108.1m, 108.3m, null, null))
             .IsValid.Should().BeTrue();
         validator.Validate(new SearchSlotsQuery(null, null, null, null, null, null, null, null, 4))
+            .IsValid.Should().BeTrue();
+        // Every street of the ward a vendor trades in.
+        validator.Validate(new SearchSlotsQuery(null, null, null, null, null, null, null, 10, null))
             .IsValid.Should().BeTrue();
     }
 
