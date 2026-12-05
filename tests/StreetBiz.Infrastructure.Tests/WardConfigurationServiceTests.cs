@@ -381,6 +381,27 @@ public sealed class WardConfigurationServiceTests
     }
 
     [Fact]
+    public async Task A_save_over_another_officer_s_legal_basis_or_event_dates_is_a_conflict()
+    {
+        using var f = await Fixture.Create();
+        var start = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        await f.Service().UpdateZoneAsync(f.Actor, 1, Edit(start, price: 30_000) with
+        {
+            FeeComponents = [new ZoneFeeComponentInput("Phí vệ sinh", "PER_DAY", 5_000)],
+        }, default);
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        // Officer A only gives the fee line its legal basis: same name, basis and amount.
+        await f.Service().UpdateZoneAsync(f.Actor, 1, Edit(zone, price: 30_000) with
+        {
+            FeeComponents = [new ZoneFeeComponentInput("Phí vệ sinh", "PER_DAY", 5_000, "QĐ 12/2026/QĐ-UBND")],
+        }, default);
+
+        // Officer B, on the form loaded before, would silently drop it.
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            f.Service().UpdateZoneAsync(f.Actor, 1, Edit(zone, price: 36_000), default));
+    }
+
+    [Fact]
     public async Task Fee_component_edits_change_the_version_token()
     {
         using var f = await Fixture.Create();

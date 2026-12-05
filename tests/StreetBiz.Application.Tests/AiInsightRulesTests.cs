@@ -225,6 +225,27 @@ public sealed class AiInsightRulesTests
     }
 
     [Fact]
+    public void A_day_price_derived_from_a_monthly_one_still_gets_a_round_suggestion()
+    {
+        // 45.000 đ/month is 1.500 đ/day: +-20% (1.200-1.800) holds no round thousand.
+        var result = AiInsightRules.PriceBaseline(currentPricePerDay: 1500, slotCount: 4, occupancyPercent: 90, pendingApplications: 0);
+
+        result.BaselinePricePerDay.Should().Be(2000);
+        result.MinAllowedPricePerDay.Should().Be(2000);
+        result.MaxAllowedPricePerDay.Should().Be(2000);
+    }
+
+    [Fact]
+    public void A_suggestion_never_goes_past_the_highest_price_a_zone_may_take()
+    {
+        var result = AiInsightRules.PriceBaseline(currentPricePerDay: 190000, slotCount: 4, occupancyPercent: 95, pendingApplications: 0);
+
+        result.Direction.Should().Be(PriceDirections.Raise);
+        result.BaselinePricePerDay.Should().Be(ZoneLimits.MaxPricePerDay);
+        result.MaxAllowedPricePerDay.Should().Be(ZoneLimits.MaxPricePerDay);
+    }
+
+    [Fact]
     public void Low_occupancy_with_little_demand_lowers_the_price()
     {
         // The seed's NVL zone scenario: 30,000 at ~5% occupancy, no queue of applications.
