@@ -3541,12 +3541,12 @@ BEGIN
     ) AS v(slot_code, zone_id, latitude, longitude, width_meters, length_meters, bearing_degrees, slot_status, source, has_power, has_water, has_trash_bin, business_category)
     WHERE NOT EXISTS (SELECT 1 FROM SidewalkSlots s WHERE s.slot_code = v.slot_code);
 
-    -- The street axis now spans every slot of the zone; the planned count per side is what stands there.
-    UPDATE PricingZones SET street_start_latitude = 16.059650, street_start_longitude = 108.217086, street_end_latitude = 16.058393, street_end_longitude = 108.217098, planned_slots_a = 5, planned_slots_b = 5 WHERE zone_id = 2;
-    UPDATE PricingZones SET street_start_latitude = 16.080249, street_start_longitude = 108.234382, street_end_latitude = 16.080800, street_end_longitude = 108.234913, planned_slots_a = 5, planned_slots_b = 5 WHERE zone_id = 4;
-    UPDATE PricingZones SET street_start_latitude = 16.061943, street_start_longitude = 108.224256, street_end_latitude = 16.062755, street_end_longitude = 108.224247, planned_slots_a = 6, planned_slots_b = 4 WHERE zone_id = 5;
-    UPDATE PricingZones SET street_start_latitude = 15.977968, street_start_longitude = 108.257878, street_end_latitude = 15.978044, street_end_longitude = 108.262720, planned_slots_a = 11, planned_slots_b = 11 WHERE zone_id = 6;
-    UPDATE PricingZones SET street_start_latitude = 15.965603, street_start_longitude = 108.259672, street_end_latitude = 15.964328, street_end_longitude = 108.260151, planned_slots_a = 7, planned_slots_b = 9 WHERE zone_id = 7;
+    -- The zone's stretch now spans every slot of the zone; the planned count per side is what stands there.
+    UPDATE ZoneStreetSegments SET start_latitude = 16.059650, start_longitude = 108.217086, end_latitude = 16.058393, end_longitude = 108.217098, planned_slots_a = 5, planned_slots_b = 5 WHERE zone_id = 2 AND sort_order = 1;
+    UPDATE ZoneStreetSegments SET start_latitude = 16.080249, start_longitude = 108.234382, end_latitude = 16.080800, end_longitude = 108.234913, planned_slots_a = 5, planned_slots_b = 5 WHERE zone_id = 4 AND sort_order = 1;
+    UPDATE ZoneStreetSegments SET start_latitude = 16.061943, start_longitude = 108.224256, end_latitude = 16.062755, end_longitude = 108.224247, planned_slots_a = 6, planned_slots_b = 4 WHERE zone_id = 5 AND sort_order = 1;
+    UPDATE ZoneStreetSegments SET start_latitude = 15.977968, start_longitude = 108.257878, end_latitude = 15.978044, end_longitude = 108.262720, planned_slots_a = 11, planned_slots_b = 11 WHERE zone_id = 6 AND sort_order = 1;
+    UPDATE ZoneStreetSegments SET start_latitude = 15.965603, start_longitude = 108.259672, end_latitude = 15.964328, end_longitude = 108.260151, planned_slots_a = 7, planned_slots_b = 9 WHERE zone_id = 7 AND sort_order = 1;
     COMMIT;
 END;
 GO
