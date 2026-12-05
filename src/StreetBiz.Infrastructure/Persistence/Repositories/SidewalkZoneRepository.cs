@@ -31,14 +31,29 @@ public sealed class SidewalkZoneRepository(StreetBizDbContext dbContext) : ISide
                 f.feature_id, f.feature_type, f.label, f.latitude, f.longitude, f.blocks_business, f.note))
             .ToListAsync(cancellationToken);
 
+        var stretches = await dbContext.ZoneStreetSegments.AsNoTracking()
+            .Where(s => s.zone_id == zoneId)
+            .OrderBy(s => s.sort_order).ThenBy(s => s.segment_id)
+            .Select(s => new ZoneStretchRow(
+                s.segment_id, s.start_latitude, s.start_longitude, s.end_latitude, s.end_longitude))
+            .ToListAsync(cancellationToken);
+
         return new ZoneDetailRow(
             zone.zone_id, zone.zone_name, zone.zone_code, zone.regulation_ref, zone.segment_from, zone.segment_to,
             zone.application_deadline, zone.ward_unit_id, zone.WardName, zone.ContactName, zone.ContactPhone,
             zone.price_per_day, zone.available_from, zone.available_to,
             await ListFeeComponentsAsync(zoneId, cancellationToken), features,
             new ZonePricing(zone.price_per_day, zone.price_per_month, zone.rental_mode, zone.quarter_discount_percent),
-            zone.fee_legal_basis);
+            zone.fee_legal_basis,
+            stretches);
     }
+
+    public async Task<IReadOnlyList<ZoneOptionRow>> ListByWardAsync(int wardUnitId, CancellationToken cancellationToken) =>
+        await dbContext.PricingZones.AsNoTracking()
+            .Where(z => z.ward_unit_id == wardUnitId)
+            .OrderBy(z => z.zone_name).ThenBy(z => z.zone_id)
+            .Select(z => new ZoneOptionRow(z.zone_id, z.zone_name))
+            .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<FeeComponentRow>> ListFeeComponentsAsync(int zoneId, CancellationToken cancellationToken) =>
         await dbContext.ZoneFeeComponents.AsNoTracking()

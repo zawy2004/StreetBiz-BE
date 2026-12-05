@@ -24,7 +24,18 @@ public sealed record SidewalkZoneDto(
     decimal MonthlyPrice,
     decimal? QuarterDiscountPercent,
     /// <summary>The HĐND resolution behind the fee rate, when the ward gave it.</summary>
-    string? FeeLegalBasis = null);
+    string? FeeLegalBasis = null,
+    /// <summary>The stretches of street the ward drew for the zone, in order; each is its own street plan.</summary>
+    IReadOnlyList<ZoneStretchDto>? StreetSegments = null);
+
+public sealed record ZoneOptionDto(int ZoneId, string ZoneName);
+
+public sealed record ZoneStretchDto(
+    int SegmentId,
+    decimal StartLatitude,
+    decimal StartLongitude,
+    decimal EndLatitude,
+    decimal EndLongitude);
 
 public sealed record FeeComponentDto(int ComponentId, string ComponentName, string CalcBasis, decimal UnitAmount, string? LegalBasis = null);
 
@@ -49,7 +60,9 @@ public static class ZoneMapper
             r.FeeComponents.Select(c => new FeeComponentDto(c.ComponentId, c.ComponentName, c.CalcBasis, c.UnitAmount, c.LegalBasis)).ToList(),
             r.Features.Select(f => new StreetFeatureDto(
                 f.FeatureId, f.FeatureType, f.Label, f.Latitude, f.Longitude, f.BlocksBusiness, f.Note)).ToList(),
-            pricing.RentalMode, pricing.MonthlyPrice, pricing.QuarterDiscountPercent, r.FeeLegalBasis);
+            pricing.RentalMode, pricing.MonthlyPrice, pricing.QuarterDiscountPercent, r.FeeLegalBasis,
+            (r.Stretches ?? []).Select(s => new ZoneStretchDto(
+                s.SegmentId, s.StartLatitude, s.StartLongitude, s.EndLatitude, s.EndLongitude)).ToList());
     }
 }
 
