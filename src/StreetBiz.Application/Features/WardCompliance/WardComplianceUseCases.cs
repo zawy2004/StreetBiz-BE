@@ -645,6 +645,12 @@ public sealed class SanctionWardViolationCommandValidator : AbstractValidator<Sa
         RuleFor(x => x.ViolationId).GreaterThan(0);
         RuleFor(x => x.Request.PenaltyScheduleId).GreaterThan(0).WithMessage("Phải chọn biểu khung phạt hợp lệ.");
         RuleFor(x => x.Request.DecisionNumber).NotEmpty().WithMessage("Số quyết định xử phạt không được để trống.");
+        RuleFor(x => x.Request.PaymentDueDays)
+            .InclusiveBetween(
+                StreetBiz.Application.Features.PenaltyReceipts.PenaltyPaymentTerms.DefaultDueDays,
+                StreetBiz.Application.Features.PenaltyReceipts.PenaltyPaymentTerms.MaxDueDays)
+            .When(x => x.Request.PaymentDueDays is not null)
+            .WithMessage("Thời hạn nộp phạt từ 10 đến 180 ngày (Điều 73 Luật XLVPHC: tối thiểu 10 ngày).");
     }
 }
 

@@ -19,6 +19,12 @@ public partial class AdministrativeUnit
 
     public string? contact_phone { get; set; }
 
+    public string? treasury_account_number { get; set; }
+
+    public string? treasury_account_name { get; set; }
+
+    public string? treasury_bank_name { get; set; }
+
     public virtual ICollection<BusinessRegistration> BusinessRegistrations { get; set; } = new List<BusinessRegistration>();
 
     public virtual ICollection<AdministrativeUnit> Inverseparent_unit { get; set; } = new List<AdministrativeUnit>();

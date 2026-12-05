@@ -27,7 +27,11 @@ public sealed class GetSlotQuoteQueryHandler(ISidewalkSlotRepository slots, ISid
             ?? throw new NotFoundException(SideMessages.SlotNotFound);
 
         var components = await zones.ListFeeComponentsAsync(slot.ZoneId, cancellationToken);
+        // The resolution behind the zone's rent, shown beside the rent line: a ward may only apply
+        // the rate its province's council set. Null until the ward gives it.
+        var feeLegalBasis = (await zones.GetDetailAsync(slot.ZoneId, cancellationToken))?.FeeLegalBasis;
 
-        return FeeQuoteCalculator.Calculate(slot.SlotId, slot.Pricing, request.TermDays, components);
+        return FeeQuoteCalculator.Calculate(
+            slot.SlotId, slot.Pricing, request.TermDays, components, feeLegalBasis: feeLegalBasis);
     }
 }

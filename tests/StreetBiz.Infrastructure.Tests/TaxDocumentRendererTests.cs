@@ -1,6 +1,7 @@
 using System.Text;
 using ClosedXML.Excel;
 using StreetBiz.Application.Common.Models;
+using StreetBiz.Application.Features.Tax;
 using StreetBiz.Infrastructure.Documents;
 
 namespace StreetBiz.Infrastructure.Tests;
@@ -31,12 +32,14 @@ public sealed class TaxDocumentRendererTests
         ]);
 
     [Fact]
-    public void The_revenue_book_workbook_has_the_four_sheets_with_totals_as_formulas()
+    public void The_revenue_book_workbook_has_its_sheets_with_totals_as_formulas()
     {
         var bytes = new TaxDocumentRenderer().RenderRevenueBookXlsx(Book());
 
         using var workbook = new XLWorkbook(new MemoryStream(bytes));
-        Assert.Equal(["Tổng hợp", "Sổ doanh thu", "Khoản đã ghi", "Kê khai"], workbook.Worksheets.Select(sheet => sheet.Name));
+        Assert.Equal(
+            ["Tổng hợp", "Sổ chi tiết doanh thu", "Sổ doanh thu", "Khoản đã ghi", "Kê khai"],
+            workbook.Worksheets.Select(sheet => sheet.Name));
 
         var summary = workbook.Worksheet("Tổng hợp");
         Assert.Equal("SỔ DOANH THU NĂM 2026", summary.Cell("A1").GetString());
@@ -113,6 +116,46 @@ public sealed class TaxDocumentRendererTests
         Assert.Equal("Sắp đến hạn", filings.Cell("C3").GetString());
         Assert.True(filings.Cell("D3").IsEmpty());
         Assert.Contains("không khai hay nộp thay", filings.Cell("A5").GetString());
+    }
+
+    [Fact]
+    public void The_detail_book_lists_vouchers_by_month_with_a_total_like_the_household_book()
+    {
+        var bytes = new TaxDocumentRenderer().RenderRevenueBookXlsx(Book());
+
+        using var workbook = new XLWorkbook(new MemoryStream(bytes));
+        var detail = workbook.Worksheet("Sổ chi tiết doanh thu");
+        Assert.Equal("SỔ CHI TIẾT DOANH THU BÁN HÀNG HÓA, DỊCH VỤ", detail.Cell("A3").GetString());
+        Assert.Equal("Số hiệu chứng từ", detail.Cell("B6").GetString());
+        // 17/10: one StreetBiz line; 18/10: one StreetBiz line and the direct sale (the voided one is left out).
+        Assert.Equal("SB-20261017", detail.Cell("B7").GetString());
+        Assert.Equal("SB-20261018", detail.Cell("B8").GetString());
+        Assert.Equal("BTT-0001", detail.Cell("B9").GetString());
+        Assert.Equal(300_000d, detail.Cell("E9").GetDouble());
+        Assert.Equal("Cộng tháng 10", detail.Cell("D10").GetString());
+        Assert.Equal(550_000d, detail.Cell("E10").GetDouble());
+        Assert.Equal("Tổng cộng cả năm", detail.Cell("D11").GetString());
+        Assert.Contains(detail.CellsUsed(), cell => cell.GetString().Contains("S1a-HKD"));
+    }
+
+    [Fact]
+    public void The_filing_sheet_renders_as_a_marked_draft_PDF()
+    {
+        var sheet = new TaxFilingSheetDto(
+            2026, "QUARTER", 4, "Khai thuế quý 4/2026", new DateOnly(2026, 10, 1), new DateOnly(2026, 12, 31),
+            new DateOnly(2027, 1, 31), "NOT_YET", true, "01/CNKD", "Tờ khai thuế", "Mẫu theo TT 18/2026.",
+            "Phạm Thị Lan", "Bánh mì Cô Lan", null, "FOOD_SERVICE", "Ăn uống", 0.03m, 0.015m,
+            250_000_000m, 50_000_000m, 300_000_000m, 1_150_000_000m, 1_000_000_000m, true, 9_000_000m, 2_250_000m,
+            "Thuế TNCN theo cách tỷ lệ trên doanh thu.",
+            [new TaxMonthRevenueDto(10, 80_000_000m, 20_000_000m, 100_000_000m)],
+            ["Mở eTax Mobile.", "Khai mẫu 01/CNKD."],
+            [new TaxFilingChannelDto("eTax Mobile", "Ứng dụng của cơ quan thuế.", null)],
+            "Số liệu tham khảo.");
+
+        var pdf = new TaxDocumentRenderer().RenderFilingSheetPdf(sheet, GeneratedAt);
+
+        Assert.Equal("%PDF", Encoding.ASCII.GetString(pdf, 0, 4));
+        Assert.True(pdf.Length > 5_000);
     }
 
     [Fact]

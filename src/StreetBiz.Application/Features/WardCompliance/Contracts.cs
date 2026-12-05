@@ -269,7 +269,9 @@ public sealed record SanctionWardViolationRequest(
     /// khoản 4 Luật XLVPHC lets the amount move with mitigating/aggravating circumstances). Null
     /// applies the configured rate unchanged; any other figure needs <see cref="AmountReason"/>.</summary>
     long? AmountOverride = null,
-    string? AmountReason = null);
+    string? AmountReason = null,
+    /// <summary>Days the decision gives to pay (Điều 73 Luật XLVPHC: at least 10). Null means 10.</summary>
+    int? PaymentDueDays = null);
 
 public sealed record WardViolationListItemDto(
     long ViolationId,

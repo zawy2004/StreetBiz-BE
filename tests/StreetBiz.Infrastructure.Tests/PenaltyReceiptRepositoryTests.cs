@@ -83,7 +83,7 @@ public sealed class PenaltyReceiptRepositoryTests
     {
         using var f = await Create();
         var first = await Repository(f).SubmitAsync(Vendor, VendorUser, Penalty, Receipt, Now.UtcDateTime, default);
-        await Repository(f).SubmitAsync(Vendor, VendorUser, OtherWardPenalty, Receipt, Now.UtcDateTime, default);
+        await Repository(f).SubmitAsync(Vendor, VendorUser, OtherWardPenalty, Receipt with { Reference = "KB-2026-2" }, Now.UtcDateTime, default);
         await Repository(f).DecideAsync(Ward, Officer, first.ReceiptId, false, "Ảnh mờ", Now.UtcDateTime, default);
         var resubmitted = await Repository(f).SubmitAsync(Vendor, VendorUser, Penalty, Receipt, Now.UtcDateTime.AddHours(1), default);
 
@@ -165,5 +165,133 @@ public sealed class PenaltyReceiptRepositoryTests
         // Another ward's fine is not found.
         await Assert.ThrowsAsync<NotFoundException>(() =>
             Repository(f).AnnulPaidPenaltyAsync(Ward, Officer, OtherWardPenalty, "x", Now.UtcDateTime, default));
+    }
+
+    [Fact]
+    public async Task One_Treasury_document_number_cannot_prove_two_fines()
+    {
+        using var f = await Create();
+        await Repository(f).SubmitAsync(Vendor, VendorUser, Penalty, Receipt, Now.UtcDateTime, default);
+
+        // Same number, typed differently: still the same Treasury document.
+        var reused = Receipt with { Reference = " kb-2026-1 " };
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            Repository(f).SubmitAsync(Vendor, VendorUser, OtherWardPenalty, reused, Now.UtcDateTime, default));
+    }
+
+    [Fact]
+    public async Task The_household_sees_the_due_date_the_Treasury_account_and_who_pays()
+    {
+        using var f = await Create();
+        var penalty = await f.Db.Penalties.SingleAsync(p => p.penalty_id == Penalty);
+        penalty.payment_due_date = new DateOnly(2026, 11, 10);
+        penalty.treasury_account_number = "7111";
+        penalty.treasury_account_name = "Kho bạc Nhà nước khu vực XIII";
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var treasury = await Repository(f).GetTreasuryAsync(Vendor, Penalty, default);
+
+        Assert.Equal(new DateOnly(2026, 11, 10), treasury!.DueDate);
+        Assert.Equal("7111", treasury.Treasury!.AccountNumber);
+        Assert.True(treasury.Treasury.IsSet);
+        Assert.Equal("User 7", treasury.PayerName);
+    }
+
+    // ------------------------------------------------------------------ Treasury statements
+
+    private static TreasuryReconciliationRepository Reconciliation(PayeeTestFixture f) => new(f.Db);
+
+    private static TreasuryStatementLineInput Line(int no, string? reference, string? decision, decimal amount = 500_000m) =>
+        new(no, new DateOnly(2026, 11, 2), reference, decision, amount, "NGUYEN VAN A");
+
+    [Fact]
+    public async Task A_waiting_receipt_found_on_the_statement_is_to_be_accepted_and_marked_checked()
+    {
+        using var f = await Create();
+        var receipt = await Repository(f).SubmitAsync(Vendor, VendorUser, Penalty, Receipt, Now.UtcDateTime, default);
+
+        var plan = await Reconciliation(f).ImportAsync(Ward, Officer, "bang-ke.xlsx", [Line(1, "kb 2026-1", null)], Now.UtcDateTime, default);
+
+        var line = Assert.Single(plan.Lines);
+        Assert.Equal(TreasuryMatchResults.ReceiptAccepted, line.Result);
+        Assert.Equal([receipt.ReceiptId], plan.ReceiptsToAccept);
+        Assert.Empty(plan.PaymentsToRecord);
+        var stored = await f.Db.PenaltyPaymentReceipts.AsNoTracking().SingleAsync();
+        Assert.NotNull(stored.treasury_line_id);
+        Assert.Equal(Now.UtcDateTime, stored.treasury_checked_at);
+        var import = await f.Db.TreasuryStatementImports.AsNoTracking().SingleAsync();
+        Assert.Equal(1, import.matched_count);
+        Assert.Equal(new DateOnly(2026, 11, 2), import.period_from);
+    }
+
+    [Fact]
+    public async Task A_fine_paid_without_any_receipt_is_found_by_its_decision_number()
+    {
+        using var f = await Create();
+
+        // "QĐ" typed without accents at the Treasury.
+        var plan = await Reconciliation(f).ImportAsync(Ward, Officer, "bang-ke.xlsx", [Line(1, "FT555", "QDXP-2026/0001")], Now.UtcDateTime, default);
+
+        Assert.Equal(TreasuryMatchResults.PaidWithoutReceipt, Assert.Single(plan.Lines).Result);
+        var payment = Assert.Single(plan.PaymentsToRecord);
+        Assert.Equal(Penalty, payment.PenaltyId);
+        Assert.Equal("FT555", payment.Reference);
+
+        // The same statement again matches nothing new.
+        var penalty = await f.Db.Penalties.SingleAsync(p => p.penalty_id == Penalty);
+        penalty.penalty_status = "PAID";
+        await f.Db.SaveChangesAsync();
+        var again = await Reconciliation(f).ImportAsync(Ward, Officer, "bang-ke.xlsx", [Line(1, "FT555", "QDXP-2026/0001")], Now.UtcDateTime, default);
+        Assert.Equal(TreasuryMatchResults.AlreadyChecked, Assert.Single(again.Lines).Result);
+    }
+
+    [Fact]
+    public async Task Less_money_another_wards_fine_or_an_unknown_number_is_listed_not_matched()
+    {
+        using var f = await Create();
+
+        var plan = await Reconciliation(f).ImportAsync(Ward, Officer, "bang-ke.xlsx",
+            [
+                Line(1, null, "QĐXP-2026/0001", amount: 300_000m),
+                Line(2, null, "QĐXP-2026/0002"),
+                Line(3, "KHONG-CO", null),
+            ],
+            Now.UtcDateTime, default);
+
+        Assert.Equal(
+            [TreasuryMatchResults.AmountMismatch, TreasuryMatchResults.NotFound, TreasuryMatchResults.NotFound],
+            plan.Lines.Select(l => l.Result));
+        Assert.Empty(plan.ReceiptsToAccept);
+        Assert.Empty(plan.PaymentsToRecord);
+        Assert.Equal(0, (await f.Db.TreasuryStatementImports.AsNoTracking().SingleAsync()).matched_count);
+    }
+
+    [Fact]
+    public async Task Accepted_receipts_no_statement_confirmed_are_counted()
+    {
+        using var f = await Create();
+        var receipt = await Repository(f).SubmitAsync(Vendor, VendorUser, Penalty, Receipt, Now.UtcDateTime, default);
+        await Repository(f).DecideAsync(Ward, Officer, receipt.ReceiptId, true, null, Now.UtcDateTime, default);
+
+        Assert.Equal(1, await Reconciliation(f).CountUncheckedAcceptedAsync(Ward, default));
+        var plan = await Reconciliation(f).ImportAsync(Ward, Officer, "bang-ke.xlsx", [Line(1, "KB-2026-1", null)], Now.UtcDateTime, default);
+        Assert.Equal(TreasuryMatchResults.ReceiptConfirmed, Assert.Single(plan.Lines).Result);
+        Assert.Equal(0, await Reconciliation(f).CountUncheckedAcceptedAsync(Ward, default));
+        Assert.Single(await Reconciliation(f).ListImportsAsync(Ward, default));
+        Assert.Empty(await Reconciliation(f).ListImportsAsync(OtherWard, default));
+    }
+
+    [Fact]
+    public async Task The_ward_Treasury_account_is_saved_audited_and_announced()
+    {
+        using var f = await Create();
+
+        await Reconciliation(f).SaveWardAccountAsync(Ward, Officer, new TreasuryAccount("7111", "KBNN khu vực XIII", "BIDV"), Now.UtcDateTime, default);
+
+        var account = await Reconciliation(f).GetWardAccountAsync(Ward, default);
+        Assert.Equal(new TreasuryAccount("7111", "KBNN khu vực XIII", "BIDV"), account);
+        Assert.Equal("WARD_TREASURY_ACCOUNT_SET", (await f.Db.AuditLogs.AsNoTracking().SingleAsync()).action);
+        Assert.DoesNotContain(await f.Db.Notifications.AsNoTracking().ToListAsync(), n => n.user_id == Officer);
     }
 }

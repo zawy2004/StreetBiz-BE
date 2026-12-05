@@ -138,7 +138,9 @@ public sealed class RunTaxSweepCommandHandler(
                 due = [.. cumulative.Where(row => row.Total > policy.RevenueThreshold).Select(row => row.VendorId)];
             }
 
-            var relatedId = taxYear * 1000L + period.No * 10 + stage;
+            // HALF 1 and QUARTER 1 share a number: the half-year notice is keyed apart (5) so neither silences the other.
+            var periodCode = period.Type == TaxPeriodTypes.Half ? 5 : period.No;
+            var relatedId = taxYear * 1000L + periodCode * 10 + stage;
             var (title, body) = stage switch
             {
                 3 => ($"Quá hạn: {period.Label}",

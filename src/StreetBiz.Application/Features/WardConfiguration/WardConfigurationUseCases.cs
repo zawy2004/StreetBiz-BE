@@ -165,6 +165,7 @@ internal static class ZoneRules
         v.RuleFor(x => get(x).SegmentFrom).MaximumLength(150);
         v.RuleFor(x => get(x).SegmentTo).MaximumLength(150);
         v.RuleFor(x => get(x).ChangeReason).MaximumLength(500);
+        v.RuleFor(x => get(x).FeeLegalBasis).MaximumLength(500);
         v.RuleFor(x => get(x).FeeComponents).NotNull().Must(c => c.Count <= 20).WithMessage("Tối đa 20 khoản phụ phí.");
         v.RuleForEach(x => get(x).FeeComponents).ChildRules(c =>
         {
@@ -172,6 +173,7 @@ internal static class ZoneRules
             c.RuleFor(x => x.CalcBasis).Must(b => FeeBases.ComponentBases.Contains(b))
                 .WithMessage("Cách tính phụ phí phải là PER_DAY, PER_TERM, ONE_TIME hoặc DEPOSIT.");
             c.RuleFor(x => x.UnitAmount).GreaterThanOrEqualTo(0);
+            c.RuleFor(x => x.LegalBasis).MaximumLength(300);
         });
     }
 }

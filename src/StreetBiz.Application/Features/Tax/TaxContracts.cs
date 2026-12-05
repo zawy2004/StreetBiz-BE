@@ -29,14 +29,19 @@ public sealed record TaxPolicyDto(
     decimal WarnRatio,
     string? Note,
     DateTime CreatedAt,
-    IReadOnlyList<TaxIndustryRateDto> Rates)
+    IReadOnlyList<TaxIndustryRateDto> Rates,
+    int? MidyearNoticeMonth,
+    int? MidyearNoticeDay,
+    int? PitFinalizationMonth,
+    int? PitFinalizationDay)
 {
     public static TaxPolicyDto From(TaxPolicyRow row, int requestedYear) => new(
         row.PolicyId, row.TaxYear, row.VersionNo, row.TaxYear != requestedYear, row.LegalBasis,
         row.RevenueThreshold, row.EInvoiceThreshold, row.Group2Ceiling, row.Group3Ceiling,
         row.PitDeductsThreshold, row.PitProfitRateG2, row.PitProfitRateG3, row.PitProfitRateG4,
         row.AnnualNoticeMonth, row.AnnualNoticeDay, row.WarnRatio, row.Note, row.CreatedAt,
-        [.. row.Rates.Select(rate => new TaxIndustryRateDto(rate.Code, rate.Name, rate.VatRate, rate.PitRate, rate.Note))]);
+        [.. row.Rates.Select(rate => new TaxIndustryRateDto(rate.Code, rate.Name, rate.VatRate, rate.PitRate, rate.Note))],
+        row.MidyearNoticeMonth, row.MidyearNoticeDay, row.PitFinalizationMonth, row.PitFinalizationDay);
 }
 
 public sealed record CreateTaxPolicyRequest(
@@ -54,7 +59,11 @@ public sealed record CreateTaxPolicyRequest(
     int AnnualNoticeDay,
     decimal WarnRatio,
     string? Note,
-    IReadOnlyList<TaxIndustryRateDto> Rates);
+    IReadOnlyList<TaxIndustryRateDto> Rates,
+    int? MidyearNoticeMonth = null,
+    int? MidyearNoticeDay = null,
+    int? PitFinalizationMonth = null,
+    int? PitFinalizationDay = null);
 
 #endregion
 
@@ -67,13 +76,15 @@ public sealed record TaxProfileDto(
     string IndustryName,
     bool EInvoiceRegistered,
     bool ShareRevenueWithWard,
-    DateTime? ConsentUpdatedAt);
+    DateTime? ConsentUpdatedAt,
+    DateTime? BankAccountsNotifiedAt = null);
 
 public sealed record UpdateTaxProfileRequest(
     string? TaxCode,
     string IndustryCode,
     bool EInvoiceRegistered,
-    bool ShareRevenueWithWard);
+    bool ShareRevenueWithWard,
+    bool? BankAccountsNotified = null);
 
 public sealed record RevenueTotalsDto(decimal Online, decimal Recorded, decimal Total);
 
@@ -180,7 +191,8 @@ public sealed record TaxEstimateDto(
     bool PitDeductsThreshold,
     decimal RevenueThreshold,
     string LegalBasis,
-    string Disclaimer);
+    string Disclaimer,
+    bool RevenueMethodAllowed = true);
 
 #endregion
 
@@ -207,7 +219,8 @@ public sealed record TaxPeriodDto(
     bool Required,
     bool CanFile,
     decimal SystemRevenue,
-    TaxFilingDto? Filing);
+    TaxFilingDto? Filing,
+    bool UnderDeclared = false);
 
 public sealed record TaxDeclarationsDto(
     int TaxYear,

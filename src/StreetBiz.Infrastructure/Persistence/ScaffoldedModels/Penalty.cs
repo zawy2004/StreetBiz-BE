@@ -21,6 +21,18 @@ public partial class Penalty
 
     public string? signer_title { get; set; }
 
+    public DateOnly? payment_due_date { get; set; }
+
+    public string? treasury_account_number { get; set; }
+
+    public string? treasury_account_name { get; set; }
+
+    public string? treasury_bank_name { get; set; }
+
+    public string? relief_decision_number { get; set; }
+
+    public decimal? amount_before_relief { get; set; }
+
     public DateTime created_at { get; set; }
 
     public DateTime? paid_at { get; set; }

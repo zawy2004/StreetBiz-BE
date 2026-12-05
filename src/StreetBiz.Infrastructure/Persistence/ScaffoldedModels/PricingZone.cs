@@ -29,6 +29,8 @@ public partial class PricingZone
 
     public string? regulation_ref { get; set; }
 
+    public string? fee_legal_basis { get; set; }
+
     public string? segment_from { get; set; }
 
     public string? segment_to { get; set; }
