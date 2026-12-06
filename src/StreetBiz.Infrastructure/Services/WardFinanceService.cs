@@ -7,6 +7,7 @@ using StreetBiz.Application.Common.Exceptions;
 using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
+using StreetBiz.Application.Features.PenaltyReceipts;
 using StreetBiz.Application.Features.WardFinance;
 using StreetBiz.Application.Features.WardSlots;
 using StreetBiz.Infrastructure.Persistence;
@@ -61,6 +62,7 @@ public sealed class WardFinanceService(
             .Select(c => new
             {
                 c.contract_id,
+                c.slot_id,
                 SlotCode = c.slot.slot_code,
                 ZoneName = c.slot.zone.zone_name,
                 c.vendor_id,
@@ -88,30 +90,68 @@ public sealed class WardFinanceService(
                 i.amount,
                 i.item_status,
                 i.deposit_amount,
+                i.due_date,
             })
             .ToListAsync(ct);
+        // Only this ward's fines (the same scope as the contract detail), each counted once.
         var penalties = await db.Penalties.AsNoTracking()
             .Where(p => p.penalty_status == PenaltyStatuses.Unpaid
                 && p.violation.vendor_id != null && vendorIds.Contains(p.violation.vendor_id.Value))
-            .Select(p => new { VendorId = p.violation.vendor_id!.Value, p.amount })
+            .Where(p => db.Violations.Where(ViolationInWard(actor.WardId)).Select(v => v.violation_id).Contains(p.violation_id))
+            .Select(p => new
+            {
+                VendorId = p.violation.vendor_id!.Value,
+                p.violation.contract_id,
+                p.violation.slot_id,
+                p.violation.recorded_at,
+                p.amount,
+            })
             .ToListAsync(ct);
         var refunded = (await db.DepositRefunds.AsNoTracking()
             .Where(r => contractIds.Contains(r.contract_id))
             .Select(r => r.contract_id)
             .ToListAsync(ct)).ToHashSet();
 
+        // A fine belongs to the household, but a household may rent several slots: summing a
+        // per-household figure over its contracts counted one fine once per contract. Each fine is
+        // put on exactly one contract instead: the one its violation names, else the one on the
+        // same slot that ran on the day, else that slot's latest, else the household's latest.
+        var fineOwner = new Dictionary<long, decimal>();
+        foreach (var penalty in penalties)
+        {
+            var theirs = contracts.Where(c => c.vendor_id == penalty.VendorId).ToList();
+            var day = BusinessCalendar.Today(penalty.recorded_at);
+            var owner = theirs.FirstOrDefault(c => c.contract_id == penalty.contract_id)
+                ?? theirs.Where(c => c.slot_id == penalty.slot_id)
+                    .OrderByDescending(c => c.start_date <= day && day <= c.end_date)
+                    .ThenByDescending(c => c.start_date)
+                    .FirstOrDefault()
+                ?? theirs.OrderByDescending(c => c.end_date).First();
+            fineOwner[owner.contract_id] = fineOwner.GetValueOrDefault(owner.contract_id) + penalty.amount;
+        }
+
         return contracts.Select(c =>
         {
             var mine = items.Where(i => i.contract_id == c.contract_id).ToList();
             var outstanding = mine.Where(i => i.Open && FeeItemStatuses.IsOutstanding(i.item_status)).ToList();
+            var overdue = outstanding.Where(i => i.item_status == FeeItemStatuses.Overdue).ToList();
+            var next = outstanding
+                .Where(i => i.item_status == FeeItemStatuses.Pending)
+                .OrderBy(i => i.due_date)
+                .FirstOrDefault();
             return new WardFinanceContractListItemDto(
                 c.contract_id, c.SlotCode, c.ZoneName, c.VendorName, c.Phone, c.contract_status,
                 c.start_date, c.end_date,
                 outstanding.Sum(i => i.amount),
-                outstanding.Count(i => i.item_status == FeeItemStatuses.Overdue),
-                penalties.Where(p => p.VendorId == c.vendor_id).Sum(p => p.amount),
+                overdue.Count,
+                fineOwner.GetValueOrDefault(c.contract_id),
                 mine.Where(i => i.item_status == FeeItemStatuses.Paid).Sum(i => Math.Min(i.deposit_amount, i.amount)),
-                refunded.Contains(c.contract_id));
+                refunded.Contains(c.contract_id),
+                overdue.Sum(i => i.amount),
+                next?.due_date,
+                next is null ? 0m : outstanding
+                    .Where(i => i.item_status == FeeItemStatuses.Pending && i.due_date == next.due_date)
+                    .Sum(i => i.amount));
         }).ToList();
     }
 
@@ -181,6 +221,71 @@ public sealed class WardFinanceService(
             items, penalties, depositPaid, refund, blocked is null, blocked,
             contract.slot.price_override,
             pricing.BillsByMonth ? pricing.MonthlyPrice : pricing.PricePerDay);
+    }
+
+    public async Task<IReadOnlyList<WardUnpaidPenaltyDto>> ListUnpaidPenaltiesAsync(WardActor actor, CancellationToken ct)
+    {
+        var inWard = db.Violations.Where(ViolationInWard(actor.WardId)).Select(v => v.violation_id);
+        var fines = await db.Penalties.AsNoTracking()
+            .Where(p => p.penalty_status == PenaltyStatuses.Unpaid && inWard.Contains(p.violation_id))
+            .Select(p => new
+            {
+                p.penalty_id,
+                p.violation_id,
+                ViolationType = p.violation.violation_typeNavigation.description,
+                p.amount,
+                p.decision_number,
+                p.created_at,
+                p.payment_due_date,
+                p.violation.vendor_id,
+                p.violation.contract_id,
+                p.violation.slot_id,
+                p.violation.recorded_at,
+                p.violation.violator_full_name,
+                SlotCode = p.violation.slot != null ? p.violation.slot.slot_code
+                    : p.violation.contract != null ? p.violation.contract.slot.slot_code : null,
+                VendorName = p.violation.vendor != null ? p.violation.vendor.user.full_name : null,
+                Phone = p.violation.vendor != null ? p.violation.vendor.user.phone_number : null,
+                ReceiptWaiting = db.PenaltyPaymentReceipts.Any(r =>
+                    r.penalty_id == p.penalty_id && r.status == PenaltyReceiptStatuses.Submitted),
+            })
+            .ToListAsync(ct);
+        if (fines.Count == 0)
+        {
+            return [];
+        }
+
+        // The contract to open the fine from: the same rule as the contract list, so the fine is
+        // found on the contract that shows it.
+        var vendorIds = fines.Select(f => f.vendor_id).OfType<long>().Distinct().ToList();
+        var contracts = await db.RentalContracts.AsNoTracking()
+            .Where(c => c.slot.zone.ward_unit_id == actor.WardId && vendorIds.Contains(c.vendor_id))
+            .Select(c => new { c.contract_id, c.vendor_id, c.slot_id, c.start_date, c.end_date })
+            .ToListAsync(ct);
+
+        var today = TodayVn;
+        return fines
+            .Select(f =>
+            {
+                var theirs = contracts.Where(c => c.vendor_id == f.vendor_id).ToList();
+                var day = BusinessCalendar.Today(f.recorded_at);
+                var contract = theirs.FirstOrDefault(c => c.contract_id == f.contract_id)
+                    ?? theirs.Where(c => c.slot_id == f.slot_id)
+                        .OrderByDescending(c => c.start_date <= day && day <= c.end_date)
+                        .ThenByDescending(c => c.start_date)
+                        .FirstOrDefault()
+                    ?? theirs.OrderByDescending(c => c.end_date).FirstOrDefault();
+                var late = PenaltyPaymentTerms.Late(f.amount, f.payment_due_date, today);
+                return new WardUnpaidPenaltyDto(
+                    f.penalty_id, f.violation_id, f.ViolationType, f.amount, f.decision_number, f.created_at,
+                    f.payment_due_date, late.DaysLate, late.Amount,
+                    f.violator_full_name ?? f.VendorName, f.Phone, f.SlotCode,
+                    contract?.contract_id, f.ReceiptWaiting);
+            })
+            .OrderByDescending(f => f.DaysLate)
+            .ThenBy(f => f.PaymentDueDate ?? DateOnly.MaxValue)
+            .ThenByDescending(f => f.DecidedAt)
+            .ToList();
     }
 
     private bool HasEnded(RentalContract contract) =>

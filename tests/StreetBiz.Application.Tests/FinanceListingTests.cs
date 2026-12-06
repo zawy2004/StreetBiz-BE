@@ -85,7 +85,8 @@ public sealed class FinanceListingTests
         finance.Setup(x => x.ListPenaltiesAsync(4, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new PenaltyListRow(
                 2, 2, "BLOCK_PEDESTRIAN", "Cản trở lối đi bộ", "NVL-08", 1_000_000m,
-                PenaltyStatuses.Unpaid, new DateTime(2026, 9, 17, 2, 8, 19, DateTimeKind.Utc), null)]);
+                PenaltyStatuses.Unpaid, new DateTime(2026, 9, 17, 2, 8, 19, DateTimeKind.Utc), null,
+                new DateOnly(2026, 9, 27), ReceiptWaiting: true)]);
 
         var penalties = await new ListPenaltiesQueryHandler(VendorContext(), finance.Object)
             .Handle(new ListPenaltiesQuery(null), CancellationToken.None);
@@ -94,6 +95,8 @@ public sealed class FinanceListingTests
         penalties[0].ViolationLabel.Should().Be("Cản trở lối đi bộ");
         penalties[0].PenaltyStatus.Should().Be(PenaltyStatuses.Unpaid);
         penalties[0].IssuedAt.Kind.Should().Be(DateTimeKind.Utc);
+        penalties[0].PaymentDueDate.Should().Be(new DateOnly(2026, 9, 27));
+        penalties[0].ReceiptWaiting.Should().BeTrue();
     }
 
     [Fact]

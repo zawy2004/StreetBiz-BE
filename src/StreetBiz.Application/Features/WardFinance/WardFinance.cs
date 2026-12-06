@@ -19,9 +19,15 @@ public sealed record WardFinanceContractListItemDto(
     DateOnly EndDate,
     decimal Outstanding,
     int OverdueCount,
+    /// <summary>This ward's unpaid fines put on this contract; each fine is on one contract only.</summary>
     decimal UnpaidPenalties,
     decimal DepositPaid,
-    bool DepositRefunded);
+    bool DepositRefunded,
+    /// <summary>The part of <see cref="Outstanding"/> already past its due date.</summary>
+    decimal OverdueAmount = 0m,
+    /// <summary>The earliest instalment not yet due, and what falls due that day.</summary>
+    DateOnly? NextDueDate = null,
+    decimal NextDueAmount = 0m);
 
 public sealed record WardFeeItemDto(
     long FeeItemId,
@@ -50,6 +56,31 @@ public sealed record WardPenaltyItemDto(
     string? ReliefDecisionNumber = null,
     decimal? AmountBeforeRelief = null,
     string? TreasuryAccountNumber = null);
+
+/// <summary>
+/// One unpaid fine of the ward, for the "Tiền phạt & Kho bạc" list: who owes it, by when, how late
+/// and whether a Treasury receipt is waiting for an officer. Fines are paid to the State Treasury,
+/// so this is a follow-up list, not money the ward collects.
+/// </summary>
+public sealed record WardUnpaidPenaltyDto(
+    long PenaltyId,
+    long ViolationId,
+    string ViolationType,
+    decimal Amount,
+    string? DecisionNumber,
+    DateTime DecidedAt,
+    DateOnly? PaymentDueDate,
+    /// <summary>Days past <see cref="PaymentDueDate"/> today; 0 when not due yet or no date.</summary>
+    int DaysLate,
+    /// <summary>0,05% of the fine per day late (Điều 78 Luật XLVPHC), as of today.</summary>
+    decimal LateAmount,
+    string? PayerName,
+    string? PayerPhone,
+    string? SlotCode,
+    /// <summary>A contract of this household in the ward to open the fine from; null when none.</summary>
+    long? ContractId,
+    /// <summary>The household sent a Treasury receipt the ward has not checked yet.</summary>
+    bool ReceiptWaiting);
 
 public sealed record WardDepositRefundDto(
     decimal DepositPaid,
@@ -144,6 +175,8 @@ public interface IWardFinanceService
 {
     Task<IReadOnlyList<WardFinanceContractListItemDto>> ListContractsAsync(WardActor actor, CancellationToken ct);
     Task<WardFinanceContractDetailDto> GetContractAsync(WardActor actor, long contractId, CancellationToken ct);
+    /// <summary>Every unpaid fine of the ward, latest first among those overdue the longest.</summary>
+    Task<IReadOnlyList<WardUnpaidPenaltyDto>> ListUnpaidPenaltiesAsync(WardActor actor, CancellationToken ct);
     Task<WardFinanceActionResultDto> AdjustFeeItemAsync(WardActor actor, long feeItemId, AdjustFeeItemRequest request, CancellationToken ct);
     Task<WardFinanceActionResultDto> WaiveFeeItemAsync(WardActor actor, long feeItemId, string reason, CancellationToken ct);
     Task<WardFinanceActionResultDto> WaivePenaltyAsync(
@@ -163,6 +196,15 @@ public sealed class ListWardFinanceContractsQueryHandler(IWardActorContext actor
 {
     public async Task<IReadOnlyList<WardFinanceContractListItemDto>> Handle(ListWardFinanceContractsQuery request, CancellationToken ct) =>
         await service.ListContractsAsync(await actor.RequireAsync(ct), ct);
+}
+
+public sealed record ListWardUnpaidPenaltiesQuery : IRequest<IReadOnlyList<WardUnpaidPenaltyDto>>;
+
+public sealed class ListWardUnpaidPenaltiesQueryHandler(IWardActorContext actor, IWardFinanceService service)
+    : IRequestHandler<ListWardUnpaidPenaltiesQuery, IReadOnlyList<WardUnpaidPenaltyDto>>
+{
+    public async Task<IReadOnlyList<WardUnpaidPenaltyDto>> Handle(ListWardUnpaidPenaltiesQuery request, CancellationToken ct) =>
+        await service.ListUnpaidPenaltiesAsync(await actor.RequireAsync(ct), ct);
 }
 
 public sealed record GetWardFinanceContractQuery(long ContractId) : IRequest<WardFinanceContractDetailDto>;

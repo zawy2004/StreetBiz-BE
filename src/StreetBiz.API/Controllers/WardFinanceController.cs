@@ -82,6 +82,11 @@ public sealed class WardFinanceController(ISender sender) : ControllerBase
         return Ok(await sender.Send(new ImportTreasuryStatementCommand(file.FileName, buffer.ToArray()), ct));
     }
 
+    /// <summary>Every unpaid fine of this ward, the longest overdue first (a read: fines are paid to the Treasury).</summary>
+    [HttpGet("penalties/unpaid")]
+    public async Task<ActionResult<IReadOnlyList<WardUnpaidPenaltyDto>>> ListUnpaidPenalties(CancellationToken ct) =>
+        Ok(await sender.Send(new ListWardUnpaidPenaltiesQuery(), ct));
+
     /// <summary>Treasury receipts households sent for fines of this ward, waiting ones first.</summary>
     [HttpGet("penalty-receipts")]
     public async Task<ActionResult<IReadOnlyList<WardPenaltyReceiptDto>>> ListPenaltyReceipts(

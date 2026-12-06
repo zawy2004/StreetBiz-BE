@@ -99,7 +99,9 @@ public sealed record PenaltyListRow(
     decimal Amount,
     string PenaltyStatus,
     DateTime IssuedAt,
-    DateTime? PaidAt);
+    DateTime? PaidAt,
+    DateOnly? PaymentDueDate = null,
+    bool ReceiptWaiting = false);
 
 /// <summary>One penalty rate in force in a ward where the vendor has a registration.</summary>
 public sealed record WardPenaltyRateRow(
