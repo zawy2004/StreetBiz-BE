@@ -66,6 +66,20 @@ public sealed record PublicPermitVerificationRow(
     DateOnly EndDate,
     string EffectiveStatus);
 
+/// <summary>ATTP of the business holding a contract, for the public permit check: when the
+/// household signed its food-safety commitment, and its certificates still in date.</summary>
+public sealed record PublicFoodSafetyRow(
+    DateTime? CommitmentAt,
+    IReadOnlyList<PublicFoodSafetyCertificateRow> Certificates);
+
+/// <summary>An approved ATTP certificate: its number, who issued it, its dates and the dishes it covers.</summary>
+public sealed record PublicFoodSafetyCertificateRow(
+    string CertificateNumber,
+    string? IssuedBy,
+    DateOnly IssuedOn,
+    DateOnly ExpiresOn,
+    IReadOnlyList<string> Dishes);
+
 public sealed record PublicPermitScan(
     long? PermitId,
     string QrPayload,

@@ -77,6 +77,10 @@ public abstract class ChatbotHttpModel(HttpClient http, ChatbotSettings settings
             {
                 health.Cooldown(credential, delay); last = new("provider_unavailable", true); continue;
             }
+            // 413: the request is over this provider's size or per-minute token limit (Groq's free tier). Another
+            // key of the same provider has the same limit, but the other provider may take it: transient, no cooldown.
+            if (status == HttpStatusCode.RequestEntityTooLarge)
+                throw new ChatbotProviderException("request_too_large", true);
             // Bad payload/model is not fixed by trying more credentials.
             throw new ChatbotProviderException("provider_configuration", false);
         }
@@ -166,7 +170,8 @@ public sealed class GroqChatbotModel(HttpClient http, IConfiguration config, AiK
             foreach (var reply in exchange.Replies)
                 messages.Add(Obj(new { role = "tool", tool_call_id = reply.Id, content = reply.Json }));
         }
-        var payload = Obj(new { model = Model, messages, max_completion_tokens = Settings.MaxOutputTokens, stream = request.FinalAnswer });
+        // A smaller cap where the caller asks for one: Groq counts the cap against the per-minute token limit.
+        var payload = Obj(new { model = Model, messages, max_completion_tokens = Math.Min(Settings.MaxOutputTokens, request.MaxOutputTokens ?? Settings.MaxOutputTokens), stream = request.FinalAnswer });
         if (!request.FinalAnswer && request.Tools.Count > 0)
         {
             payload["tools"] = JsonSerializer.SerializeToNode(request.Tools.Select(t => new { type = "function", function = new { name = WireName(t.Name), description = t.Description, parameters = t.Parameters } }));

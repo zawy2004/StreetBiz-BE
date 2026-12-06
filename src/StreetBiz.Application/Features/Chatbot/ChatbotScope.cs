@@ -73,6 +73,14 @@ public static class ChatbotScope
         "het han", "gio mo cua", "gio hoat dong", "dien tich", "kich thuoc", "cccd", "giay to", "can cuoc",
         "bien ban", "quyet dinh", "tong quan", "thong ke", "can dong", "phai dong", "phai tra", "con no",
         "khoan nao", "khoan no", "tien no", "sap het han", "tinh hinh", "kiem duyet", "bi bao cao", "danh muc",
+        // debts, queues and the day's work, said the way people ask
+        "dang no", "toi no", "no bao nhieu", "tong no", "no phi", "tra no", "tra truoc", "thanh toan truoc", "dong truoc", "nop truoc",
+        "uu tien", "den han", "sap den han", "khoan phi", "o trong", "con trong", "o chua thue", "lap day", "xu ly gi", "xu ly truoc",
+        "can xu ly", "cho xu ly", "dang cho", "cho lau", "cho duyet", "ton dong", "lam gi truoc", "viec nao truoc", "thu duoc", "da thu",
+        "nop phat", "chua nop", "da chi", "chi bao nhieu", "chi tieu", "tieu bao nhieu", "tong chi", "bao nhieu don",
+        "chi nhieu", "chi it", "chi hon", "don minh", "minh dat", "toi dat", "don cua toi",
+        // tax for household businesses (the accented "thuế" is caught by ChatbotIntent.AsksTax as well)
+        "nop thue", "dong thue", "khai thue", "thue suat", "ma so thue", "nguong", "gtgt", "tncn", "hoa don dien tu", "doanh thu",
         // money
         "phi", "tien", "thanh toan", "hoa don", "cong no", "qua han", "dat coc", "tien coc", "hoan tien",
         "hoan coc", "momo", "zalopay", "bien lai", "giam gia", "khuyen mai", "bang gia", "gia thue",
@@ -110,7 +118,8 @@ public static class ChatbotScope
     /// <param name="hasEarlierTurn">The conversation already holds an answered turn.</param>
     /// <param name="hasAttachment">A photo came with the message.</param>
     /// <param name="hasPageContext">The app told the assistant which screen the user is on.</param>
-    public static bool InScope(string question, bool hasEarlierTurn = false, bool hasAttachment = false, bool hasPageContext = false)
+    /// <param name="role">The signed-in role: a question close to one of that role's curated questions is on topic.</param>
+    public static bool InScope(string question, bool hasEarlierTurn = false, bool hasAttachment = false, bool hasPageContext = false, string? role = null)
     {
         var padded = Pad(question);
         var words = padded.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
@@ -119,7 +128,9 @@ public static class ChatbotScope
 
         var anchored = Mentions(padded, Anchors);
         if (!anchored && Mentions(padded, OffTopic)) return false;
-        if (anchored || Mentions(padded, Terms) || Mentions(padded, DishPhrases.Value)) return true;
+        if (anchored || Mentions(padded, Terms) || Mentions(padded, DishPhrases.Value) || ChatbotIntent.AsksTax(question)) return true;
+        // "Đơn mình đặt sao rồi", "tháng này tôi chi nhiều hơn không": everyday wording of a common question of the role.
+        if (role is not null && ChatbotIntent.Route(role, question) is not null) return true;
         if (DishNames.Value.Contains(padded.Trim())) return true;
 
         if (hasAttachment && words <= CaptionWords) return true;
@@ -127,9 +138,14 @@ public static class ChatbotScope
     }
 
     /// <summary>The fixed reply: what the assistant is for, and what to ask instead. No model, no data.</summary>
-    public static string Refusal(string role)
+    public static string Refusal(string role) =>
+        "Mình là trợ lý của StreetBiz nên chỉ hỗ trợ các nội dung liên quan đến website này, chưa thể trả lời câu hỏi đó.\n\n"
+        + "Bạn có thể hỏi mình về " + Help(role);
+
+    /// <summary>What the assistant helps a role with, as the end of a sentence.</summary>
+    public static string Help(string role)
     {
-        var help = role switch
+        return role switch
         {
             "VENDOR" =>
                 "hồ sơ đăng ký kinh doanh, thuê ô vỉa hè và hợp đồng, giấy phép và mã QR, phí và hóa đơn, tiền phạt, hoặc cách dùng các chức năng của StreetBiz.",
@@ -142,8 +158,6 @@ public static class ChatbotScope
             _ =>
                 "cách đăng ký tài khoản, xem bản đồ người bán, tìm món ăn và cách dùng StreetBiz.",
         };
-        return "Mình là trợ lý của StreetBiz nên chỉ hỗ trợ các nội dung liên quan đến website này, chưa thể trả lời câu hỏi đó.\n\n"
-            + "Bạn có thể hỏi mình về " + help;
     }
 
     private static bool Mentions(string padded, IEnumerable<string> terms) =>

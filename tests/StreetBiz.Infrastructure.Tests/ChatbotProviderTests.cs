@@ -50,6 +50,25 @@ public sealed class ChatbotProviderTests
     }
 
     [Fact]
+    public async Task Request_over_the_per_minute_token_limit_is_transient_so_the_next_provider_answers()
+    {
+        var config = Config(); var handler = new Handler("request too large", HttpStatusCode.RequestEntityTooLarge);
+        var model = new GroqChatbotModel(new(handler), config, new(config), new(), new(TimeProvider.System));
+        var error = await Assert.ThrowsAsync<ChatbotProviderException>(() => model.GenerateAsync(Request(), (_, _) => Task.CompletedTask, default));
+        Assert.Equal("request_too_large", error.Category); Assert.True(error.Transient);
+    }
+
+    [Fact]
+    public async Task Groq_asks_for_no_more_output_than_the_caller_needs()
+    {
+        var wire = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        var config = Config(); var handler = new Handler(wire);
+        var model = new GroqChatbotModel(new(handler), config, new(config), new(), new(TimeProvider.System));
+        await model.GenerateAsync(Request() with { MaxOutputTokens = 1500 }, (_, _) => Task.CompletedTask, default);
+        Assert.Equal(1500, JsonDocument.Parse(handler.Body!).RootElement.GetProperty("max_completion_tokens").GetInt32());
+    }
+
+    [Fact]
     public async Task Gemini_preserves_thought_signatures_and_native_call_ids()
     {
         var config = Config();

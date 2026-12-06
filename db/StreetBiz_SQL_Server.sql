@@ -382,7 +382,7 @@ CREATE TABLE RegistrationEvidence (
     retention_expires_at    DATETIME2             NULL,  -- PRI-06 retention policy
     CONSTRAINT CK_RegistrationEvidence_Type
         -- IDENTITY_DOCUMENT is the CCCD front (kept so older rows stay valid); the back
-        -- and a portrait selfie are captured for two-sided OCR and face match.
+        -- and a portrait selfie are captured for two-sided OCR and the liveness check.
         CHECK (evidence_type IN ('IDENTITY_DOCUMENT','IDENTITY_DOCUMENT_BACK','PORTRAIT_SELFIE',
                                  'BUSINESS_LICENSE','ADDRESS_PROOF','OTHER')),
     CONSTRAINT FK_RegistrationEvidence_Registration
@@ -405,7 +405,7 @@ CREATE TABLE BusinessRegistrationHouseholdMembers (
         CONSTRAINT DF_HouseholdMembers_CreatedAt DEFAULT (SYSUTCDATETIME())
 );
 
--- REG-02 eKYC: server-recorded outcome of each AI check (CCCD OCR, face match). The score
+-- REG-02 eKYC: server-recorded outcome of each AI check (CCCD OCR, liveness). The score
 -- is written where it is computed and read back by the ward officer's screen -- never
 -- round-tripped through the client. Decision support only (BR-41): these rows never
 -- approve, reject or change any state. registration_id is NULL until the wizard creates
@@ -416,17 +416,17 @@ CREATE TABLE KycVerificationResults (
         CONSTRAINT FK_KycVerificationResults_User REFERENCES UserAccounts(user_id),
     registration_id      BIGINT         NULL
         CONSTRAINT FK_KycVerificationResults_Registration REFERENCES BusinessRegistrations(registration_id),
-    check_type           NVARCHAR(30)   NOT NULL,   -- 'ID_CARD_OCR' | 'FACE_MATCH'
-    provider             NVARCHAR(30)   NOT NULL,   -- 'FPT.AI'
-    is_match             BIT            NULL,       -- FACE_MATCH only
-    similarity_percent   DECIMAL(5,2)   NULL,       -- FACE_MATCH only
+    check_type           NVARCHAR(30)   NOT NULL,   -- 'ID_CARD_OCR' | 'LIVENESS' | 'FACE_MATCH' (legacy rows only)
+    provider             NVARCHAR(30)   NOT NULL,   -- who answered: 'VNPT eKYC' | 'Gemini Vision'
+    is_match             BIT            NULL,       -- LIVENESS: a live person; FACE_MATCH (legacy): faces match
+    similarity_percent   DECIMAL(5,2)   NULL,       -- LIVENESS: VNPT's raw liveness_prob x100, for the record only (high on failures too; never shown as a score); FACE_MATCH (legacy): similarity
     confidence_percent   INT            NULL,       -- ID_CARD_OCR only
     extracted_id_number  NVARCHAR(12)   NULL,
     warnings             NVARCHAR(1000) NULL,
     created_at           DATETIME2      NOT NULL
         CONSTRAINT DF_KycVerificationResults_CreatedAt DEFAULT (SYSUTCDATETIME()),
     CONSTRAINT CK_KycVerificationResults_CheckType
-        CHECK (check_type IN ('ID_CARD_OCR', 'FACE_MATCH'))
+        CHECK (check_type IN ('ID_CARD_OCR', 'LIVENESS', 'FACE_MATCH'))
 );
 CREATE INDEX IX_KycVerificationResults_User_Created
     ON KycVerificationResults (user_id, created_at DESC);

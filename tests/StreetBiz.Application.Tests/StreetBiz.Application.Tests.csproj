@@ -26,6 +26,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Copy of docs_system/features/chatbot-v3-eval/cases.jsonl (master prompt §10); keep both in step. -->
+    <None Include="TestData\chatbot-eval-cases.jsonl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

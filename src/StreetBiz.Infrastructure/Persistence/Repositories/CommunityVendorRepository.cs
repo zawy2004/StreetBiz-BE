@@ -4,6 +4,7 @@ using StreetBiz.Application.Common.Exceptions;
 using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
+using StreetBiz.Application.Features.FoodSafety;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
 
 namespace StreetBiz.Infrastructure.Persistence.Repositories;
@@ -397,6 +398,54 @@ public sealed class CommunityVendorRepository(
             dbContext,
             dbContext.Storefronts.Where(storefront => registrationIds.Contains(storefront.registration_id)),
             cancellationToken);
+    }
+
+    /// <summary>
+    /// The ATTP of the household business holding <paramref name="contractId"/>: the commitment it
+    /// signed at registration, and its storefront's approved certificates that have not expired
+    /// today (Vietnam time), as <see cref="FoodSafetyCoverage"/> counts them.
+    /// </summary>
+    public async Task<PublicFoodSafetyRow> GetFoodSafetyByContractAsync(
+        long contractId,
+        CancellationToken cancellationToken)
+    {
+        var registration = await dbContext.RentalContracts.AsNoTracking()
+            .Where(contract => contract.contract_id == contractId)
+            .Select(contract => new
+            {
+                contract.application.registration_id,
+                contract.application.registration.food_safety_commitment_at,
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (registration is null)
+        {
+            return new PublicFoodSafetyRow(null, []);
+        }
+
+        var today = BusinessCalendar.Today(clock);
+        var certificates = await dbContext.FoodSafetyApplications.AsNoTracking()
+            .Where(application => application.storefront.registration_id == registration.registration_id
+                && application.application_status == FoodSafetyStatuses.Approved
+                && application.expires_on >= today)
+            .OrderBy(application => application.expires_on)
+            .ThenBy(application => application.application_id)
+            .Select(application => new
+            {
+                application.certificate_number,
+                application.department_name,
+                application.issued_on,
+                application.expires_on,
+                Dishes = application.FoodSafetyApplicationItems
+                    .OrderBy(item => item.menu_item.item_name)
+                    .Select(item => item.menu_item.item_name)
+                    .ToList(),
+            })
+            .ToListAsync(cancellationToken);
+
+        return new PublicFoodSafetyRow(
+            registration.food_safety_commitment_at,
+            certificates.Select(c => new PublicFoodSafetyCertificateRow(
+                c.certificate_number!, c.department_name, c.issued_on!.Value, c.expires_on!.Value, c.Dishes)).ToList());
     }
 
     public async Task<IReadOnlyList<MyVendorReportRow>> ListMyReportsAsync(

@@ -262,7 +262,7 @@ public sealed class ControllerEndpointContractTests
         "POST /api/vendor/registrations/{registrationId}/withdraw",
         "DELETE /api/vendor/registrations/{registrationId}/evidence/{evidenceId}",
         "POST /api/vendor/kyc/id-card",
-        "POST /api/vendor/kyc/face-match",
+        "POST /api/vendor/kyc/liveness",
         "POST /api/vendor/registrations/assist/turn",
         "POST /api/vendor/registrations/assist/live",
         "POST /api/vendor/registrations/{registrationId}/assist/confirm",

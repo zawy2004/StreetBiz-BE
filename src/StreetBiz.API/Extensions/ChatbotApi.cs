@@ -50,7 +50,7 @@ public static class ChatbotApi
                 maxQuestionCharacters = settings.MaxQuestionCharacters, retentionDays = settings.RetentionDays,
                 actions = ChatbotNavigation.ForRole(actor.Role), knowledgeVersion = ChatbotKnowledge.Version }, context);
         }).AllowAnonymous().RequireRateLimiting("ChatbotStorage");
-        group.MapPost("/guest/messages", (ChatbotGuestRequest request, ChatbotService service, HttpContext context) => Ok(service.Guest(request), context))
+        group.MapPost("/guest/messages", async (ChatbotGuestRequest request, ChatbotService service, HttpContext context, CancellationToken ct) => Ok(await service.GuestAsync(request, ct), context))
             .AllowAnonymous().RequireRateLimiting("ChatbotAi");
         var account = group.MapGroup("").RequireAuthorization();
         account.MapPost("/attachments", async (ChatbotUploadRequest request, IChatbotActorResolver actors, IChatbotAttachments attachments, HttpContext context, CancellationToken ct) =>
