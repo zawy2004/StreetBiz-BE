@@ -476,6 +476,11 @@ CREATE TABLE PricingZones (
     rental_mode          NVARCHAR(10)   NOT NULL DEFAULT 'STANDARD',
     event_start_date     DATE           NULL,
     event_end_date       DATE           NULL,
+    -- How far either side of a street centre line (ZoneStreetSegments) the zone's area reaches:
+    -- a slot may only be placed inside it. Wide boulevards need more than a narrow street.
+    area_half_width_meters DECIMAL(4,1) NOT NULL DEFAULT 15,
+    CONSTRAINT CK_PricingZones_AreaHalfWidth
+        CHECK (area_half_width_meters BETWEEN 5 AND 40),
     CONSTRAINT UQ_PricingZones_NamePerWard
         UNIQUE (ward_unit_id, zone_name),
     CONSTRAINT CK_PricingZones_PriceDisplayUnit
@@ -2083,7 +2088,9 @@ CREATE TABLE FoodSafetyApplicationItems (
 );
 CREATE INDEX IX_FoodSafetyApplicationItems_MenuItem ON FoodSafetyApplicationItems(menu_item_id);
 
--- Private evidence files (same /api/uploads/evidence channel as REG-02).
+-- Private evidence files (same /api/uploads/evidence channel as REG-02). Dossier per Điều 36
+-- NĐ 15/2018/NĐ-CP (sửa bởi NĐ 155/2018): APPLICATION_FORM, BUSINESS_REGISTRATION,
+-- PREMISES_DESCRIPTION, HEALTH_CHECK and TRAINING are required (FoodSafetyEvidenceTypes.Required).
 CREATE TABLE FoodSafetyEvidence (
     evidence_id      BIGINT IDENTITY(1,1)  PRIMARY KEY,
     application_id   BIGINT                NOT NULL,
@@ -2091,7 +2098,8 @@ CREATE TABLE FoodSafetyEvidence (
     file_url         NVARCHAR(500)         NOT NULL,
     uploaded_at      DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
     CONSTRAINT CK_FoodSafetyEvidence_Type
-        CHECK (evidence_type IN ('CERTIFICATE','HEALTH_CHECK','TRAINING','PREMISES_PHOTO','OTHER')),
+        CHECK (evidence_type IN ('APPLICATION_FORM','BUSINESS_REGISTRATION','PREMISES_DESCRIPTION',
+                                 'HEALTH_CHECK','TRAINING','PREMISES_PHOTO','CERTIFICATE','OTHER')),
     CONSTRAINT FK_FoodSafetyEvidence_Application
         FOREIGN KEY (application_id) REFERENCES FoodSafetyApplications(application_id) ON DELETE CASCADE
 );

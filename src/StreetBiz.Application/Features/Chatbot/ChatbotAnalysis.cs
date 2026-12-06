@@ -149,6 +149,7 @@ public static class ChatbotAnalysis
             "advice" => "Đây là câu hỏi xin lời khuyên. Nêu lựa chọn nên làm trước kèm lý do lấy từ dữ liệu (quá hạn, hạn gần, tiền chậm nộp, quy tắc). Danh sách có trường \"order\" là thứ tự nên trả hệ thống đã xếp: khuyên theo đúng thứ tự đó. Người dùng tự quyết định; không hứa kết quả.",
             "calculation" => "Đây là câu hỏi cần tính toán. Ghi rõ phép tính với số liệu lấy từ dữ liệu, ví dụ \"1.000.000 × 0,05% × 10 ngày = 5.000 VND\".",
             "multiple" => "Câu hỏi có nhiều ý. Trả lời lần lượt từng ý, mỗi ý một gạch đầu dòng; thiếu dữ liệu ý nào thì gọi công cụ cho ý đó.",
+            "followup" => "Đây là câu hỏi nối tiếp câu trước trong cùng cuộc trò chuyện, hỏi thêm một chi tiết của kết quả vừa tra (khoản nào, cái nào, bao nhiêu, khi nào, lâu nhất…). Trả lời đúng chi tiết đó, chỉ ra đúng bản ghi bằng tên/mã/ngày trong dữ liệu; không nhắc lại toàn bộ phần tổng quan đã nói ở câu trước.",
             _ => "Trả lời đúng trọng tâm câu hỏi.",
         };
         return $"""
@@ -170,6 +171,7 @@ public static class ChatbotAnalysis
             6. Tối đa khoảng 150 từ. In đậm con số hoặc kết luận chính. Từ 3 ý trở lên thì dùng gạch đầu dòng "- ".
                Không dùng bảng, tiêu đề, liên kết, emoji, không nêu tên trường kỹ thuật (netSpent, payables, facts…). Không viết dòng "Dữ liệu phản ánh thời điểm tra cứu" (máy chủ tự thêm).
             7. {voice} Không chào hỏi; vào thẳng câu trả lời.
+            8. {ChatbotKnowledge.NextStepRule}
             Hôm nay là {today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)} (giờ Việt Nam). Chỉ trả về câu trả lời.
             """;
     }

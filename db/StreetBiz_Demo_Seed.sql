@@ -213,7 +213,8 @@ BEGIN
         (zone_id, ward_unit_id, zone_name, price_per_day, price_display_unit, price_per_month,
          quarter_discount_percent, rental_mode, event_start_date, event_end_date,
          available_from, available_to, created_by, zone_code, regulation_ref,
-         segment_from, segment_to, application_deadline, fee_legal_basis)
+         segment_from, segment_to, application_deadline, fee_legal_basis,
+         area_half_width_meters)
     VALUES
         -- STANDARD zones rent fixed locations by the month. Zone 1 is priced per month
         -- (900 000/tháng) with 10% off a 3/6/12-month term; its price_per_day of 30 000 is the
@@ -221,22 +222,22 @@ BEGIN
         (1, 10, N'Đường Bạch Đằng', 30000, 'MONTH', 900000, 10.00, 'STANDARD', NULL, NULL,
             '05:00', '22:00', 2, N'HC1-BD', N'QĐ 1247/QĐ-UBND',
             N'Đầu cầu Sông Hàn', N'Hướng cầu Thuận Phước',
-            DATEADD(DAY, 60, CAST(SYSUTCDATETIME() AS DATE)), N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố'),
+            DATEADD(DAY, 60, CAST(SYSUTCDATETIME() AS DATE)), N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 15.0),
         (2, 10, N'Đường Hoàng Diệu',      25000, 'DAY', NULL, NULL, 'STANDARD', NULL, NULL,
             '06:00', '21:00', 2, N'HC1-HD',  N'QĐ 1247/QĐ-UBND',
             N'Nút giao Nguyễn Văn Linh', N'Chợ Hàn',
-            DATEADD(DAY, 45, CAST(SYSUTCDATETIME() AS DATE)), N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố'),
+            DATEADD(DAY, 45, CAST(SYSUTCDATETIME() AS DATE)), N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 15.0),
         (4, 12, N'Đường Ngô Quyền',       22000, 'DAY', NULL, NULL, 'STANDARD', NULL, NULL,
             '06:00', '22:00', 4, N'AHB-NQ',  N'QĐ 0771/QĐ-UBND',
             N'Cầu sông Hàn', N'Nút giao Phạm Văn Đồng',
-            DATEADD(DAY, 30, CAST(SYSUTCDATETIME() AS DATE)), N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố'),
+            DATEADD(DAY, 30, CAST(SYSUTCDATETIME() AS DATE)), N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 25.0),
         -- Zone 5 is the EVENT model: a pop-up night market rented day by day, open only
         -- between its own start and end dates (no monthly price, no quarterly discount).
         (5, 10, N'Phố đi bộ Bạch Đằng - Chợ đêm lễ hội', 60000, 'DAY', NULL, NULL, 'EVENT',
             CAST(SYSUTCDATETIME() AS DATE), DATEADD(DAY, 20, CAST(SYSUTCDATETIME() AS DATE)),
             '17:00', '23:00', 2, N'HC1-BD-EV', N'QĐ 1302/QĐ-UBND',
             N'Cầu Rồng', N'Cầu Sông Hàn',
-            DATEADD(DAY, 10, CAST(SYSUTCDATETIME() AS DATE)), N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố');
+            DATEADD(DAY, 10, CAST(SYSUTCDATETIME() AS DATE)), N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 15.0);
     SET IDENTITY_INSERT PricingZones OFF;
 END;
 GO
@@ -1742,12 +1743,12 @@ BEGIN
     SET IDENTITY_INSERT PenaltyFeeSchedules OFF;
 
     SET IDENTITY_INSERT PricingZones ON;
-    INSERT INTO PricingZones (zone_id, ward_unit_id, zone_name, price_per_day, available_from, available_to, created_by, created_at, zone_code, regulation_ref, segment_from, segment_to, application_deadline, price_display_unit, price_per_month, quarter_discount_percent, rental_mode, event_start_date, event_end_date, fee_legal_basis) VALUES
-        (6, 14, N'Đường Nam Kỳ Khởi Nghĩa (đoạn FPT Complex)', 25000, '05:30:00', '22:00:00', 11, DATEADD(SECOND, -81658, SYSUTCDATETIME()), N'NHS-NKKN', N'QĐ 2215/QĐ-UBND', N'Ngã ba Võ Chí Công', N'Cổng FPT Complex', CAST(DATEADD(DAY, 89, SYSUTCDATETIME()) AS DATE), N'MONTH', 750000, 10.0, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố'),
-        (7, 14, N'Đường Văn Tiến Dũng (cổng Đại học FPT)', 20000, '05:30:00', '22:30:00', 11, DATEADD(SECOND, -81658, SYSUTCDATETIME()), N'NHS-VTD', N'QĐ 2215/QĐ-UBND', N'Nam Kỳ Khởi Nghĩa', N'Cổng Đại học FPT Đà Nẵng', CAST(DATEADD(DAY, 89, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố'),
-        (8, 10, N'Đường Trần Phú', 30000, '05:30:00', '22:30:00', 2, DATEADD(SECOND, -73084, SYSUTCDATETIME()), N'HC-TP', N'QĐ 1870/QĐ-UBND', N'Lê Duẩn', N'Hướng Hùng Vương', CAST(DATEADD(DAY, 89, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố'),
-        (9, 11, N'Đường Hàm Nghi', 23333, '05:30:00', '22:30:00', 3, DATEADD(SECOND, -73084, SYSUTCDATETIME()), N'TK-HN', N'QĐ 1871/QĐ-UBND', N'Lý Thái Tổ', N'Hùng Vương', CAST(DATEADD(DAY, 89, SYSUTCDATETIME()) AS DATE), N'MONTH', 700000, 10.0, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố'),
-        (10, 107, N'Đường Cách Mạng Tháng Tám', 20000, '05:00:00', '22:00:00', 25, DATEADD(SECOND, -73084, SYSUTCDATETIME()), N'CL-CMT8', N'QĐ 1872/QĐ-UBND', N'Đầu tuyến', N'Cuối tuyến', CAST(DATEADD(DAY, 89, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố');
+    INSERT INTO PricingZones (zone_id, ward_unit_id, zone_name, price_per_day, available_from, available_to, created_by, created_at, zone_code, regulation_ref, segment_from, segment_to, application_deadline, price_display_unit, price_per_month, quarter_discount_percent, rental_mode, event_start_date, event_end_date, fee_legal_basis, area_half_width_meters) VALUES
+        (6, 14, N'Đường Nam Kỳ Khởi Nghĩa (đoạn FPT Complex)', 25000, '05:30:00', '22:00:00', 11, DATEADD(SECOND, -81658, SYSUTCDATETIME()), N'NHS-NKKN', N'QĐ 2215/QĐ-UBND', N'Ngã ba Võ Chí Công', N'Cổng FPT Complex', CAST(DATEADD(DAY, 89, SYSUTCDATETIME()) AS DATE), N'MONTH', 750000, 10.0, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 15.0),
+        (7, 14, N'Đường Văn Tiến Dũng (cổng Đại học FPT)', 20000, '05:30:00', '22:30:00', 11, DATEADD(SECOND, -81658, SYSUTCDATETIME()), N'NHS-VTD', N'QĐ 2215/QĐ-UBND', N'Nam Kỳ Khởi Nghĩa', N'Cổng Đại học FPT Đà Nẵng', CAST(DATEADD(DAY, 89, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 17.0),
+        (8, 10, N'Đường Trần Phú', 30000, '05:30:00', '22:30:00', 2, DATEADD(SECOND, -73084, SYSUTCDATETIME()), N'HC-TP', N'QĐ 1870/QĐ-UBND', N'Lê Duẩn', N'Hướng Hùng Vương', CAST(DATEADD(DAY, 89, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 15.0),
+        (9, 11, N'Đường Hàm Nghi', 23333, '05:30:00', '22:30:00', 3, DATEADD(SECOND, -73084, SYSUTCDATETIME()), N'TK-HN', N'QĐ 1871/QĐ-UBND', N'Lý Thái Tổ', N'Hùng Vương', CAST(DATEADD(DAY, 89, SYSUTCDATETIME()) AS DATE), N'MONTH', 700000, 10.0, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 15.0),
+        (10, 107, N'Đường Cách Mạng Tháng Tám', 20000, '05:00:00', '22:00:00', 25, DATEADD(SECOND, -73084, SYSUTCDATETIME()), N'CL-CMT8', N'QĐ 1872/QĐ-UBND', N'Đầu tuyến', N'Cuối tuyến', CAST(DATEADD(DAY, 89, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 15.0);
     SET IDENTITY_INSERT PricingZones OFF;
 
     SET IDENTITY_INSERT ZoneFeeComponents ON;
@@ -3283,6 +3284,20 @@ BEGIN
 END;
 GO
 
+-- The open ATTP file (application 3, vendor 1) carries the full dossier of Điều 36
+-- NĐ 15/2018/NĐ-CP, so the ward can forward it in the demo. Kept apart from the blocks above
+-- because those insert evidence ids explicitly.
+IF EXISTS (SELECT 1 FROM FoodSafetyApplications WHERE application_id = 3 AND vendor_id = 1)
+   AND NOT EXISTS (SELECT 1 FROM FoodSafetyEvidence WHERE application_id = 3 AND evidence_type = 'APPLICATION_FORM')
+BEGIN
+    INSERT INTO FoodSafetyEvidence (application_id, evidence_type, file_url, uploaded_at) VALUES
+        (3, 'APPLICATION_FORM',      '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME())),
+        (3, 'BUSINESS_REGISTRATION', '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME())),
+        (3, 'PREMISES_DESCRIPTION',  '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME())),
+        (3, 'TRAINING',              '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME()));
+END;
+GO
+
 
 /* ============================================================
    16. MORE STREETS THAT SUIT SIDEWALK VENDING, AND EVERY ZONE'S SLOT PLAN
@@ -3300,10 +3315,10 @@ BEGIN
     BEGIN TRAN;
 
     SET IDENTITY_INSERT PricingZones ON;
-    INSERT INTO PricingZones (zone_id, ward_unit_id, zone_name, price_per_day, available_from, available_to, created_by, zone_code, regulation_ref, segment_from, segment_to, application_deadline, price_display_unit, price_per_month, quarter_discount_percent, rental_mode, event_start_date, event_end_date, fee_legal_basis) VALUES
-        (11, 12, N'Đường Trần Hưng Đạo', 30000, '06:00:00', '22:00:00', 4, N'AH-THD', N'QĐ 0790/QĐ-UBND', N'Hướng cầu Rồng', N'Đầu cầu Sông Hàn (bờ đông)', CAST(DATEADD(DAY, 60, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố'),
-        (12, 12, N'Đường Phạm Văn Đồng', 35000, '06:00:00', '23:00:00', 4, N'AH-PVD', N'QĐ 0790/QĐ-UBND', N'Đầu cầu Sông Hàn (bờ đông)', N'Hướng biển', CAST(DATEADD(DAY, 60, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố'),
-        (13, 14, N'Đường Võ Nguyên Giáp (ven biển)', 40000, '05:00:00', '22:00:00', 11, N'NHS-VNG', N'QĐ 2216/QĐ-UBND', N'Đầu tuyến phía nam', N'Hướng bắc', CAST(DATEADD(DAY, 60, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố');
+    INSERT INTO PricingZones (zone_id, ward_unit_id, zone_name, price_per_day, available_from, available_to, created_by, zone_code, regulation_ref, segment_from, segment_to, application_deadline, price_display_unit, price_per_month, quarter_discount_percent, rental_mode, event_start_date, event_end_date, fee_legal_basis, area_half_width_meters) VALUES
+        (11, 12, N'Đường Trần Hưng Đạo', 30000, '06:00:00', '22:00:00', 4, N'AH-THD', N'QĐ 0790/QĐ-UBND', N'Hướng cầu Rồng', N'Đầu cầu Sông Hàn (bờ đông)', CAST(DATEADD(DAY, 60, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 15.0),
+        (12, 12, N'Đường Phạm Văn Đồng', 35000, '06:00:00', '23:00:00', 4, N'AH-PVD', N'QĐ 0790/QĐ-UBND', N'Đầu cầu Sông Hàn (bờ đông)', N'Hướng biển', CAST(DATEADD(DAY, 60, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 22.0),
+        (13, 14, N'Đường Võ Nguyên Giáp (ven biển)', 40000, '05:00:00', '22:00:00', 11, N'NHS-VNG', N'QĐ 2216/QĐ-UBND', N'Đầu tuyến phía nam', N'Hướng bắc', CAST(DATEADD(DAY, 60, SYSUTCDATETIME()) AS DATE), N'DAY', NULL, NULL, N'STANDARD', NULL, NULL, N'Dữ liệu demo: Nghị quyết của HĐND thành phố quy định mức thu phí sử dụng tạm thời lòng đường, hè phố', 15.0);
     SET IDENTITY_INSERT PricingZones OFF;
 
     SET IDENTITY_INSERT ZoneFeeComponents ON;

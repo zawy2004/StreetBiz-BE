@@ -54,4 +54,42 @@ public sealed class GeoMathTests
 
         distance.Should().BeGreaterThan(radiusMeters);
     }
+
+    // An eastbound centre line ~107 m long at Đà Nẵng's latitude (0.001° of longitude).
+    private const double LineLat = 16.06, LineStartLon = 108.22, LineEndLon = 108.221;
+
+    [Fact]
+    public void StretchOffset_reads_a_point_along_and_across_an_eastbound_line()
+    {
+        var mid = GeoMath.StretchOffset(LineLat, LineStartLon, LineLat, LineEndLon, LineLat, 108.2205);
+        mid.LengthMeters.Should().BeApproximately(107, 0.5);
+        mid.AlongMeters.Should().BeApproximately(53.5, 0.5);
+        mid.CrossMeters.Should().BeApproximately(0, 0.01);
+
+        // 10 m north of an eastbound line is on its left: side A of the slot plan.
+        var north = GeoMath.StretchOffset(LineLat, LineStartLon, LineLat, LineEndLon, LineLat + 10 / 110_540d, 108.2205);
+        north.CrossMeters.Should().BeApproximately(10, 0.01);
+        north.Within(15).Should().BeTrue();
+        north.Within(9).Should().BeFalse();
+    }
+
+    [Fact]
+    public void StretchOffset_puts_a_point_past_the_end_outside_the_rectangle()
+    {
+        var past = GeoMath.StretchOffset(LineLat, LineStartLon, LineLat, LineEndLon, LineLat, 108.2212);
+        past.AlongMeters.Should().BeGreaterThan(past.LengthMeters + 10);
+        past.Within(15).Should().BeFalse();
+
+        var before = GeoMath.StretchOffset(LineLat, LineStartLon, LineLat, LineEndLon, LineLat, 108.2199);
+        before.AlongMeters.Should().BeNegative();
+        before.Within(15).Should().BeFalse();
+    }
+
+    [Fact]
+    public void StretchOffset_on_a_northbound_line_puts_the_west_on_the_left()
+    {
+        var west = GeoMath.StretchOffset(16.06, 108.22, 16.061, 108.22, 16.0605, 108.22 - 0.0001);
+        west.AlongMeters.Should().BeApproximately(55.3, 0.5);
+        west.CrossMeters.Should().BeGreaterThan(0);
+    }
 }
