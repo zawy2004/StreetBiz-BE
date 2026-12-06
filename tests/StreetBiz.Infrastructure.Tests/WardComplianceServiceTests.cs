@@ -812,6 +812,45 @@ public sealed class WardComplianceServiceTests
         Assert.Contains("CCCD mặt trước", ex.Message);
     }
 
+    [Fact]
+    public async Task Approving_a_household_registered_by_several_members_needs_their_documents()
+    {
+        using var f = await Fixture.Create();
+        await GiveRequiredEvidence(f, registrationId: 2);
+        using (var db = f.NewDb())
+        {
+            db.BusinessRegistrationHouseholdMembers.Add(new BusinessRegistrationHouseholdMember
+            {
+                registration_id = 2, full_name = "Thành viên", id_number = "048090001234", created_at = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var service = f.NewService();
+        await service.ConfirmIdentityAsync(f.Actor, 2, new ConfirmEnrollmentIdentity("Đã đối chiếu CCCD"), default);
+
+        var ex = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
+            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
+        Assert.Contains("Biên bản họp thành viên hộ gia đình", ex.Message);
+
+        using (var db = f.NewDb())
+        {
+            foreach (var type in new[] { "HOUSEHOLD_MEMBER_ID", "HOUSEHOLD_MEETING_MINUTES", "HOUSEHOLD_AUTHORIZATION" })
+            {
+                db.RegistrationEvidences.Add(new RegistrationEvidence
+                {
+                    registration_id = 2, evidence_type = type, file_url = $"/uploads/2-{type}.pdf", uploaded_at = DateTime.UtcNow,
+                });
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var approved = await f.NewService().DecideEnrollmentAsync(f.Actor, 2,
+            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
+        Assert.Equal("APPROVED", approved.Status);
+    }
+
     [Theory]
     [InlineData("WITHDRAWN")]
     [InlineData("REJECTED")]

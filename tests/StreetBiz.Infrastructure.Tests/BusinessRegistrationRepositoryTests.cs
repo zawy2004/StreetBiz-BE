@@ -211,16 +211,20 @@ public sealed class BusinessRegistrationRepositoryTests
         Assert.False(await repo.IsEvidenceFileUsedAsync("/api/uploads/evidence/12/old.jpg", default));
     }
 
-    [Fact]
-    public async Task Free_form_documents_of_type_other_pile_up_instead_of_replacing_each_other()
+    [Theory]
+    [InlineData(EvidenceTypes.Other, 2)]
+    [InlineData(EvidenceTypes.HouseholdMemberId, 2)] // one per member
+    [InlineData(EvidenceTypes.HouseholdMeetingMinutes, 1)]
+    [InlineData(EvidenceTypes.HouseholdAuthorization, 1)]
+    public async Task Free_form_documents_and_member_ids_pile_up_while_other_types_replace_each_other(string type, int kept)
     {
         var (db, repo, id) = await Draft();
         using var _ = db;
 
-        await repo.AddEvidenceAsync(id, new NewRegistrationEvidence(EvidenceTypes.Other, "/api/uploads/evidence/12/o1.jpg", null), default);
-        await repo.AddEvidenceAsync(id, new NewRegistrationEvidence(EvidenceTypes.Other, "/api/uploads/evidence/12/o2.jpg", null), default);
+        await repo.AddEvidenceAsync(id, new NewRegistrationEvidence(type, "/api/uploads/evidence/12/o1.jpg", null), default);
+        await repo.AddEvidenceAsync(id, new NewRegistrationEvidence(type, "/api/uploads/evidence/12/o2.jpg", null), default);
 
-        Assert.Equal(2, (await repo.ListEvidenceAsync(id, default)).Count);
+        Assert.Equal(kept, (await repo.ListEvidenceAsync(id, default)).Count);
     }
 
     [Fact]

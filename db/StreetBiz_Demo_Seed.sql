@@ -446,6 +446,16 @@ BEGIN
             DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
         (1, 'BUSINESS_LICENSE',  '/api/uploads/evidence/5/0000000000000000000000000000ab02.pdf',
             DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
+        -- Registration 1 has two household members (below), so it also carries their IDs, the
+        -- members' meeting minutes and the authorisation of the household head (BR-07).
+        (1, 'HOUSEHOLD_MEMBER_ID', '/api/uploads/evidence/5/0000000000000000000000000000ab01.jpg',
+            DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
+        (1, 'HOUSEHOLD_MEMBER_ID', '/api/uploads/evidence/5/0000000000000000000000000000ab01.jpg',
+            DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
+        (1, 'HOUSEHOLD_MEETING_MINUTES', '/api/uploads/evidence/5/0000000000000000000000000000ab02.pdf',
+            DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
+        (1, 'HOUSEHOLD_AUTHORIZATION', '/api/uploads/evidence/5/0000000000000000000000000000ab02.pdf',
+            DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
         (2, 'IDENTITY_DOCUMENT', '/api/uploads/evidence/6/0000000000000000000000000000ab04.jpg',
             DATEADD(DAY, -3, SYSUTCDATETIME()),  DATEADD(DAY, 727, SYSUTCDATETIME())),
         (4, 'IDENTITY_DOCUMENT', '/api/uploads/evidence/8/0000000000000000000000000000ab05.jpg',

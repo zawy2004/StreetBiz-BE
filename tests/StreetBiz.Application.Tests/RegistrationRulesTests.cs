@@ -150,16 +150,82 @@ public sealed class FileRegistrationTests
     }
 
     [Fact]
-    public async Task A_fixed_storefront_also_needs_its_business_licence()
+    public async Task A_fixed_storefront_is_filed_without_a_business_licence()
     {
+        // The household business certificate is what this procedure issues; it cannot be an input.
         vendorContext.Setup(v => v.RequireOwnedRegistrationAsync(5, default)).ReturnsAsync(Draft(VendorTypes.FixedStorefront));
+        repository.Setup(r => r.ListEvidenceAsync(5, default)).ReturnsAsync(
+            [Evidence(EvidenceTypes.IdentityDocument), Evidence(EvidenceTypes.IdentityDocumentBack)]);
+        repository.Setup(r => r.TryTransitionAsync(5, RegistrationStatuses.Submitted, default)).ReturnsAsync(true);
+        repository.Setup(r => r.GetByIdAsync(5, default))
+            .ReturnsAsync(Draft(VendorTypes.FixedStorefront) with { RegistrationStatus = RegistrationStatuses.Submitted });
+
+        var result = await Handler().Handle(
+            new StreetBiz.Application.Features.VendorRegistration.FileRegistration.FileRegistrationCommand(5), default);
+
+        result.RegistrationStatus.Should().Be(RegistrationStatuses.Submitted);
+    }
+
+    private static readonly StreetBiz.Application.Common.Models.BizHouseholdMember[] TwoMembers =
+    [
+        new(1, "Phạm Văn Hùng", null, "048083000011", "Chồng", null),
+        new(2, "Phạm Thị Bích", null, "048303000012", "Con", null),
+    ];
+
+    [Fact]
+    public async Task Members_registering_together_need_their_ids_the_meeting_minutes_and_the_authorisation()
+    {
+        vendorContext.Setup(v => v.RequireOwnedRegistrationAsync(5, default))
+            .ReturnsAsync(Draft() with { HouseholdMembers = TwoMembers });
         repository.Setup(r => r.ListEvidenceAsync(5, default)).ReturnsAsync(
             [Evidence(EvidenceTypes.IdentityDocument), Evidence(EvidenceTypes.IdentityDocumentBack)]);
 
         var act = () => Handler().Handle(
             new StreetBiz.Application.Features.VendorRegistration.FileRegistration.FileRegistrationCommand(5), default);
 
-        (await act.Should().ThrowAsync<DomainRuleException>()).Which.Message.Should().Contain("Giấy phép kinh doanh");
+        var message = (await act.Should().ThrowAsync<DomainRuleException>()).Which.Message;
+        message.Should().Contain("Giấy tờ pháp lý của thành viên hộ gia đình")
+            .And.Contain("Biên bản họp thành viên hộ gia đình")
+            .And.Contain("Văn bản ủy quyền làm chủ hộ kinh doanh");
+        repository.Verify(r => r.TryTransitionAsync(It.IsAny<long>(), It.IsAny<string>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task Every_member_needs_an_id_on_file()
+    {
+        vendorContext.Setup(v => v.RequireOwnedRegistrationAsync(5, default))
+            .ReturnsAsync(Draft() with { HouseholdMembers = TwoMembers });
+        repository.Setup(r => r.ListEvidenceAsync(5, default)).ReturnsAsync(
+        [
+            Evidence(EvidenceTypes.IdentityDocument), Evidence(EvidenceTypes.IdentityDocumentBack),
+            Evidence(EvidenceTypes.HouseholdMemberId),
+            Evidence(EvidenceTypes.HouseholdMeetingMinutes), Evidence(EvidenceTypes.HouseholdAuthorization),
+        ]);
+
+        var act = () => Handler().Handle(
+            new StreetBiz.Application.Features.VendorRegistration.FileRegistration.FileRegistrationCommand(5), default);
+
+        (await act.Should().ThrowAsync<DomainRuleException>()).Which.Message.Should().Contain("mới có 1/2 thành viên");
+    }
+
+    [Fact]
+    public async Task A_household_with_every_document_is_filed()
+    {
+        vendorContext.Setup(v => v.RequireOwnedRegistrationAsync(5, default))
+            .ReturnsAsync(Draft() with { HouseholdMembers = TwoMembers });
+        repository.Setup(r => r.ListEvidenceAsync(5, default)).ReturnsAsync(
+        [
+            Evidence(EvidenceTypes.IdentityDocument), Evidence(EvidenceTypes.IdentityDocumentBack),
+            Evidence(EvidenceTypes.HouseholdMemberId), Evidence(EvidenceTypes.HouseholdMemberId),
+            Evidence(EvidenceTypes.HouseholdMeetingMinutes), Evidence(EvidenceTypes.HouseholdAuthorization),
+        ]);
+        repository.Setup(r => r.TryTransitionAsync(5, RegistrationStatuses.Submitted, default)).ReturnsAsync(true);
+        repository.Setup(r => r.GetByIdAsync(5, default)).ReturnsAsync(Draft() with { RegistrationStatus = RegistrationStatuses.Submitted });
+
+        var result = await Handler().Handle(
+            new StreetBiz.Application.Features.VendorRegistration.FileRegistration.FileRegistrationCommand(5), default);
+
+        result.RegistrationStatus.Should().Be(RegistrationStatuses.Submitted);
     }
 
     [Fact]
