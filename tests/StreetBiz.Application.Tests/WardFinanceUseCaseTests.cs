@@ -241,6 +241,18 @@ public sealed class WardFinanceUseCaseTests
     }
 
     [Fact]
+    public async Task The_unpaid_fines_are_read_for_the_resolved_officers_ward()
+    {
+        IReadOnlyList<WardUnpaidPenaltyDto> fines = [];
+        service.Setup(s => s.ListUnpaidPenaltiesAsync(Officer, Ct)).ReturnsAsync(fines);
+
+        var listed = await new ListWardUnpaidPenaltiesQueryHandler(actor.Object, service.Object)
+            .Handle(new ListWardUnpaidPenaltiesQuery(), Ct);
+
+        listed.Should().BeSameAs(fines);
+    }
+
+    [Fact]
     public async Task An_account_that_is_not_a_ward_officer_never_reaches_the_service()
     {
         actor.Setup(a => a.RequireAsync(It.IsAny<CancellationToken>()))
