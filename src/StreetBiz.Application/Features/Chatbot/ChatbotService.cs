@@ -97,13 +97,18 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
             body.Append(text); pending.Append(text);
             await Flush(token);
         }
-        async Task<ChatbotEvidence> Execute(string tool, string args, bool publish = true)
+        ChatbotFollowUp.Thread? thread = null;
+        async Task<ChatbotEvidence> Execute(string tool, string args, bool publish = true, string? asked = null)
         {
+            // A slot search the model starts mid-conversation keeps the ward and conditions already given.
+            if (tool == "vendor.available_slots" && thread is { Tool: "vendor.available_slots" } slotThread && !args.Contains("\"earlier\"", StringComparison.Ordinal))
+                args = ChatbotJson.Serialize(new { earlier = slotThread.Question });
             await EnsureAccess(ct);
             await Emit("status", new { code = "RETRIEVING", label = "Đang tra cứu dữ liệu được phép xem…" }, ct);
             try
             {
-                var result = await tools.ExecuteAsync(actor, tool, args, request.Content, ct, request.Location);
+                // A follow-up passes the conversation's words, so filters read from them ("đang chờ xử lý") still hold.
+                var result = await tools.ExecuteAsync(actor, tool, args, asked ?? request.Content, ct, request.Location);
                 evidence.Add(result);
                 await store.AuditToolAsync(actor, message.Id, tool, "SUCCESS", ct);
                 // Cards first, while the lead is still being written: everything shown so far, so a client
@@ -130,6 +135,12 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
             await Emit("started", started.Messages, ct);
             var earlier = await store.HistoryAsync(actor, conversationId, message.Ordinal - 1, ct);
             var answeredBefore = earlier.Items.Any(m => m.Status == "COMPLETED" && m.Sender == "ASSISTANT");
+            // The lookup this conversation is on, when this turn continues it ("còn ô nào rẻ hơn không").
+            thread = request.AttachmentIds is { Length: > 0 } ? null : ChatbotFollowUp.Last(actor.Role, earlier.Items);
+            var follow = ChatbotFollowUp.For(actor.Role, request.Content, thread);
+            // "Còn hồ sơ kinh doanh thì sao" after "đơn thuê nào đang chờ xử lý": the same question about
+            // another lookup, so the earlier words (the "đang chờ" filter) go with it.
+            var carried = thread is not null && ChatbotFollowUp.Leans(request.Content) ? thread.Question : null;
             if (request.AttachmentIds is not { Length: > 0 })
                 need = ChatbotNeeds.Parse(request.Content, Now, Turns(earlier.Items));
             if (ChatbotIntent.WeatherTalk(need, request.Content, actor.Role) is { } weather)
@@ -200,8 +211,10 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
                 }
                 else if (ChatbotIntent.SlotPermit(actor.Role, request.Content) is { } slotCode)
                     await Execute("ward.slot_permit", ChatbotJson.Serialize(new { slotCode }));
-                else if (ChatbotIntent.WantsAvailableSlot(actor.Role, request.Content))
-                    await Execute("vendor.available_slots", "{}");
+                else if (ChatbotIntent.WantsAvailableSlot(actor.Role, request.Content) || follow?.Tool == "vendor.available_slots")
+                    // A follow-up keeps the ward and conditions already given; this turn's words win where they differ.
+                    await Execute("vendor.available_slots", follow?.Tool == "vendor.available_slots"
+                        ? ChatbotJson.Serialize(new { earlier = follow.Question }) : "{}");
                 else if (ChatbotIntent.WantsOwnPermit(actor.Role, request.Content))
                 {
                     // BR-39: each active contract's permit is checked live; the contract list only finds them.
@@ -234,7 +247,15 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
                 {
                     // A comparison of periods looks up each period; anything else, the one lookup.
                     foreach (var arguments in ChatbotIntent.ArgumentSets(intent, request.Content, DateOnly.FromDateTime(Now.DateTime)))
-                        await Execute(intent, arguments);
+                        await Execute(intent, arguments,
+                            asked: follow?.Tool == intent ? ChatbotFollowUp.Join(follow.Question, request.Content)
+                                : carried is not null ? ChatbotFollowUp.Join(carried, request.Content) : null);
+                }
+                else if (follow is { } on)
+                {
+                    // "Còn tháng trước thì sao": the lookup the conversation is on, with this turn's details.
+                    foreach (var arguments in ChatbotIntent.ArgumentSets(on.Tool, request.Content, DateOnly.FromDateTime(Now.DateTime)))
+                        await Execute(on.Tool, arguments, asked: ChatbotFollowUp.Join(on.Question, request.Content));
                 }
                 else if (recall.Tool is { } learnedTool)
                 {
@@ -261,7 +282,10 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
             // every figure checked by ChatbotAnswerGuard; a miss falls through to the reviewed answer below.
             var specific = images.Count == 0 && !acted && !legalOnly && ordinal is null && !need.IsFood && settings.AnalysisEnabled && models.Length > 0
                 && !evidence.Any(e => e.Food is not null || e.Tool is "public.food" or "public.food_suggest" or "public.store" or "vendor.available_slots")
-                ? ChatbotIntent.Specific(actor.Role, request.Content) : null;
+                ? ChatbotFollowUp.Kind(ChatbotIntent.Specific(actor.Role, request.Content), request.Content, thread)
+                    // "Cái nào quá hạn lâu nhất" after a lookup: one detail of what was shown, read from the data.
+                    ?? (follow is not null && ChatbotFollowUp.Pointed(request.Content) ? "followup" : null)
+                : null;
             var analysis = specific is { } kind ? await Analyze(kind, history, models) : null;
             if (legalOnly)
             {
@@ -991,8 +1015,10 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
     {
         var live = evidence.Where(e => e.Source.Kind == "LIVE_DATA").ToArray();
         var cards = live.SelectMany(e => e.Cards).ToArray();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        string Tip(IReadOnlyList<ChatbotEvidence> some) => ChatbotSummaries.NextStep(some, today) is { } tip ? "\n\n**Gợi ý:** " + tip : "";
         if (live.FirstOrDefault(e => e.Tool == "vendor.available_slots") is { } suggestions)
-            return suggestions.Source.Title;
+            return suggestions.Source.Title + Tip([suggestions]);
         if (live.All(e => e.Tool == "public.food"))
         {
             var stalls = cards.Select(c => c.Title).Distinct().Count();
@@ -1031,7 +1057,7 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
             : live.Any(e => e.Tool.StartsWith("admin.", StringComparison.Ordinal))
                 ? "Mở mục tương ứng để xem xét trong phạm vi vận hành nền tảng. Quản trị nền tảng không thay cán bộ phường quyết định tuân thủ vỉa hè."
             : "Mở mục tương ứng để xem thông tin chi tiết và thực hiện bước tiếp theo.";
-        return summary + (style == "detailed" ? "\n\n" + next : style == "steps" ? "\n\nBạn có thể theo checklist bên dưới để tiếp tục. Đây là hướng dẫn đối chiếu, chưa xác nhận việc nào đã hoàn tất." : "")
+        return summary + Tip(live) + (style == "detailed" ? "\n\n" + next : style == "steps" ? "\n\nBạn có thể theo checklist bên dưới để tiếp tục. Đây là hướng dẫn đối chiếu, chưa xác nhận việc nào đã hoàn tất." : "")
             + "\n\nDữ liệu phản ánh thời điểm tra cứu.";
     }
 }
