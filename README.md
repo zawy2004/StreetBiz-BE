@@ -219,7 +219,7 @@ dotnet test StreetBiz.Backend.sln -c Release
 | `StreetBiz.Infrastructure.Tests` | Repositories on SQLite, adapters (SpeedSMS, payOS, AI) with fake HTTP |
 | `StreetBiz.API.Tests` | HTTP endpoints through `WebApplicationFactory` |
 
-The suite has about 2,500 tests and needs no SQL Server: data access runs on SQLite in memory.
+The suite has about 4,000 tests and needs no SQL Server: data access runs on SQLite in memory.
 CI runs it and builds the Docker image on every pull request. The browser journeys in
 [StreetBiz-FE](https://github.com/zawy2004/StreetBiz-FE/tree/develop/e2e) run against this API with a
 real SQL Server. Manual test scripts and a Postman collection are in [docs/testing/](docs/testing/).
