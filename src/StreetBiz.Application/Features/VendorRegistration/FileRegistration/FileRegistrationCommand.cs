@@ -30,14 +30,16 @@ public sealed class FileRegistrationCommandHandler(
             throw new ConflictException(RegMessages.DuplicatePending);
         }
 
-        // BR-07: the documents the vendor type requires must be on file before it can be filed.
+        // One household business per person: no CCCD on this file may already stand in another account's.
+        if (await repository.HasHouseholdIdentityConflictAsync(request.RegistrationId, null, cancellationToken))
+        {
+            throw new ConflictException(RegMessages.OneHouseholdPerPerson);
+        }
+
+        // BR-07: the required documents (more when household members register together) must be on file.
         var attached = (await repository.ListEvidenceAsync(request.RegistrationId, cancellationToken))
-            .Select(e => e.EvidenceType)
-            .ToHashSet();
-        var missing = EvidenceTypes.RequiredFor(registration.VendorType)
-            .Where(type => !attached.Contains(type))
-            .Select(EvidenceTypes.Label)
-            .ToList();
+            .Select(e => e.EvidenceType);
+        var missing = EvidenceTypes.Missing(registration.HouseholdMembersOrEmpty.Count, attached);
         if (missing.Count > 0)
         {
             throw new DomainRuleException(

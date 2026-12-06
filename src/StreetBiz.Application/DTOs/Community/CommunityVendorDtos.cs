@@ -60,7 +60,25 @@ public sealed record PermitVerificationDto(
     decimal? Longitude,
     DateOnly? ValidFrom,
     DateOnly? ValidUntil,
-    PublicPriceBoardDto? PriceBoard = null);
+    PublicPriceBoardDto? PriceBoard = null,
+    PublicFoodSafetyDto? FoodSafety = null);
+
+/// <summary>What a buyer can know about the stall's food safety (ATTP), only for a VALID permit.</summary>
+/// <param name="CommitmentAt">When the household signed its ATTP commitment (cam kết bảo đảm ATTP),
+/// at registration; null when it has not.</param>
+/// <param name="Certificates">Approved certificates still in date, the soonest to expire first.</param>
+public sealed record PublicFoodSafetyDto(
+    DateTime? CommitmentAt,
+    IReadOnlyList<PublicFoodSafetyCertificateDto> Certificates);
+
+/// <param name="IssuedBy">The food-safety authority that issued it, as the ward recorded it.</param>
+/// <param name="Dishes">The dishes of the stall it covers.</param>
+public sealed record PublicFoodSafetyCertificateDto(
+    string CertificateNumber,
+    string? IssuedBy,
+    DateOnly IssuedOn,
+    DateOnly ExpiresOn,
+    IReadOnlyList<string> Dishes);
 
 /// <param name="Version">"Bản số N": grows by one with every change to the board.</param>
 /// <param name="PrintedVersionIsCurrent">Whether the paper board scanned (its <c>?v=</c>) is this

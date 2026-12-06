@@ -10,21 +10,48 @@ public static class ChatbotSuggestions
 {
     private const int Max = 3;
 
-    public static IReadOnlyList<string> For(string role, string question, IReadOnlyList<ChatbotEvidence> evidence, string? guideId = null)
+    /// <param name="memory">What the role's users found helpful: among the general chips (not the ones
+    /// read from this turn's data) the questions answered well most often come first.</param>
+    public static IReadOnlyList<string> For(string role, string question, IReadOnlyList<ChatbotEvidence> evidence, string? guideId = null,
+        IReadOnlyList<ChatbotLearnedRoute>? memory = null)
     {
         var picks = new List<string>();
         foreach (var live in evidence.Where(e => e.Source.Kind == "LIVE_DATA"))
             picks.AddRange(FromData(role, live));
-        if (guideId is not null) picks.AddRange(FromGuide(role, guideId));
-        picks.AddRange(Starters(role));
+        var general = (guideId is null ? Enumerable.Empty<string>() : FromGuide(role, guideId)).Concat(Starters(role)).ToArray();
+        if (memory is { Count: > 0 })
+            general = general.Select((chip, order) => (chip, order))
+                .OrderByDescending(x => ChatbotLearning.Popularity(role, x.chip, memory)).ThenBy(x => x.order)
+                .Select(x => x.chip).ToArray();
+        picks.AddRange(general);
 
         var asked = ChatbotScope.Pad(question).Trim();
         // A chip that would run the same lookup again is the same question in other words.
         var looked = evidence.Where(e => e.Source.Kind == "LIVE_DATA").Select(e => e.Tool).ToHashSet();
-        var askedTool = ChatbotIntent.Tool(role, question);
+        var askedTool = ChatbotIntent.RoutedTool(role, question);
         return picks.Where(p => ChatbotScope.Pad(p).Trim() != asked)
-            .Where(p => ChatbotIntent.Tool(role, p) is not { } tool || (!looked.Contains(tool) && tool != askedTool))
+            .Where(p => ChatbotIntent.RoutedTool(role, p) is not { } tool || (!looked.Contains(tool) && tool != askedTool))
             .Distinct().Take(Max).ToArray();
+    }
+
+    /// <summary>
+    /// After a food answer: change one condition the person has not set yet (a budget, no chilli,
+    /// near me) or see other dishes. Each chip is a short follow-up that <see cref="ChatbotNeeds.Parse"/>
+    /// merges with the need just answered.
+    /// </summary>
+    public static IReadOnlyList<string> ForFood(ChatbotNeed need, ChatbotFoodOutcome outcome, IReadOnlyList<ChatbotCard> cards)
+    {
+        var en = need.Language == "en";
+        var picks = new List<string>();
+        var request = outcome.Request;
+        if (request.BudgetMax is null) picks.Add(en ? "Under 30k" : "Món dưới 30.000đ");
+        else if (outcome.Count > 0 && request.BudgetMax > 15_000) picks.Add(en ? "Cheaper" : "Rẻ hơn");
+        if (!request.Avoid.Contains("spicy") && cards.Any(c => c.Kind == "dish" && ChatbotDishProfiles.Read(c.Title, null).Flags.Contains("spicy")))
+            picks.Add(en ? "Not spicy" : "Món không cay");
+        if (!outcome.Located || !request.Near) picks.Add(en ? "Only places near me" : "Chỉ quán gần tôi");
+        if (outcome.Count > 0) picks.Add(en ? "Other dishes" : "Món khác");
+        if (outcome.Count == 0) picks.Add(en ? "What can I eat now?" : "Gợi ý món đang bán lúc này");
+        return picks.Distinct().Take(Max).ToArray();
     }
 
     private static IEnumerable<string> FromData(string role, ChatbotEvidence live)
@@ -36,9 +63,10 @@ public static class ChatbotSuggestions
         switch (live.Tool)
         {
             case "vendor.finance":
-                if (int.TryParse(Value("Số khoản quá hạn"), out var overdue) && overdue > 0) yield return "Khoản phí nào của tôi đã quá hạn?";
+                // The answer already ranks what is overdue first; offer what it does not cover.
                 yield return "Tôi có những khoản phạt nào?";
                 yield return "Xem lịch sử giao dịch của tôi";
+                yield return "Mức thuế của tôi như thế nào?";
                 break;
             case "vendor.fees" or "vendor.invoices" or "vendor.payments":
                 yield return "Tổng số tiền tôi còn phải trả là bao nhiêu?";
@@ -94,6 +122,7 @@ public static class ChatbotSuggestions
                 yield return "Làm sao kiểm tra giấy phép của quầy?";
                 break;
             case "ward.dashboard":
+                if (ChatbotSummaries.Amount(Value("Công nợ")) > 0) yield return "Ai đang nợ phí quá hạn?";
                 yield return "Hồ sơ nào đang chờ xử lý?";
                 yield return "Đơn thuê nào đang chờ xử lý?";
                 yield return "Giải thích báo cáo thu của phường";
@@ -108,6 +137,7 @@ public static class ChatbotSuggestions
                 yield return "Tóm tắt tình hình phường";
                 break;
             case "ward.collection":
+                if (ChatbotSummaries.Amount(Value("Phí quá hạn")) > 0) yield return "Ai đang nợ phí quá hạn?";
                 yield return "Tóm tắt tình hình phường";
                 yield return "Hồ sơ nào đang chờ xử lý?";
                 yield return "Đơn thuê nào đang chờ xử lý?";
@@ -129,6 +159,47 @@ public static class ChatbotSuggestions
                 yield return role == "VENDOR" ? "Tôi cần đóng khoản phí nào?" : "Hồ sơ nào đang chờ xử lý?";
                 yield return role == "VENDOR" ? "Hồ sơ kinh doanh của tôi đang ở bước nào?" : "Giải thích báo cáo thu của phường";
                 yield return role == "VENDOR" ? "Đơn nào đang chờ tôi xử lý?" : "Đơn thuê nào đang chờ xử lý?";
+                break;
+            case "customer.reports":
+                yield return "Tôi muốn gửi phản ánh về một quầy";
+                yield return "Đơn hàng của tôi đang thế nào?";
+                break;
+            case "vendor.menu":
+                if (cards.Any(c => c.Badges?.Contains("Chưa có ảnh") == true)) yield return "Cách thêm ảnh cho món";
+                if (cards.Any(c => c.Badges?.Any(b => b.Contains("ATTP")) == true)) yield return "Cách nộp hồ sơ an toàn thực phẩm cho món";
+                yield return "Đơn nào đang chờ tôi xử lý?";
+                yield return "Doanh số hôm nay của tôi";
+                break;
+            case "ward.debtors":
+                yield return "Giải thích báo cáo thu của phường";
+                yield return "Khu nào hay vi phạm?";
+                yield return "Tóm tắt tình hình phường";
+                break;
+            case "ward.reports":
+                yield return "Ai đang nợ phí quá hạn?";
+                yield return "Hồ sơ nào đang chờ xử lý?";
+                yield return "Khu nào hay vi phạm?";
+                break;
+            case "ward.hotspots":
+                yield return "Vi phạm gần đây trong phường";
+                yield return "Có phản ánh mới không?";
+                yield return "Hồ sơ nào cần xem kỹ?";
+                break;
+            case "ward.violations":
+                yield return "Khu nào hay vi phạm?";
+                yield return "Có phản ánh mới không?";
+                break;
+            case "ward.risk_queue":
+                yield return "Hồ sơ nào đang chờ xử lý?";
+                yield return "Khu nào hay vi phạm?";
+                break;
+            case "admin.accounts":
+                yield return "Có khiếu nại nào chờ xử lý?";
+                yield return "Nội dung nào đang chờ kiểm duyệt?";
+                break;
+            case "admin.complaints":
+                yield return "Bao nhiêu tài khoản đang bị tạm khóa?";
+                yield return "Nội dung nào đang chờ kiểm duyệt?";
                 break;
             case "account.notifications":
                 foreach (var s in Starters(role)) yield return s;

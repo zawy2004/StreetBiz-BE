@@ -382,9 +382,12 @@ CREATE TABLE RegistrationEvidence (
     retention_expires_at    DATETIME2             NULL,  -- PRI-06 retention policy
     CONSTRAINT CK_RegistrationEvidence_Type
         -- IDENTITY_DOCUMENT is the CCCD front (kept so older rows stay valid); the back
-        -- and a portrait selfie are captured for two-sided OCR and face match.
+        -- and a portrait selfie are captured for two-sided OCR and the liveness check.
+        -- HOUSEHOLD_*: required when household members register the business together
+        -- (each member's ID, the members' meeting minutes, the household head's authorisation).
         CHECK (evidence_type IN ('IDENTITY_DOCUMENT','IDENTITY_DOCUMENT_BACK','PORTRAIT_SELFIE',
-                                 'BUSINESS_LICENSE','ADDRESS_PROOF','OTHER')),
+                                 'BUSINESS_LICENSE','ADDRESS_PROOF','OTHER',
+                                 'HOUSEHOLD_MEMBER_ID','HOUSEHOLD_MEETING_MINUTES','HOUSEHOLD_AUTHORIZATION')),
     CONSTRAINT FK_RegistrationEvidence_Registration
         FOREIGN KEY (registration_id) REFERENCES BusinessRegistrations(registration_id)
 );
@@ -405,7 +408,7 @@ CREATE TABLE BusinessRegistrationHouseholdMembers (
         CONSTRAINT DF_HouseholdMembers_CreatedAt DEFAULT (SYSUTCDATETIME())
 );
 
--- REG-02 eKYC: server-recorded outcome of each AI check (CCCD OCR, face match). The score
+-- REG-02 eKYC: server-recorded outcome of each AI check (CCCD OCR, liveness). The score
 -- is written where it is computed and read back by the ward officer's screen -- never
 -- round-tripped through the client. Decision support only (BR-41): these rows never
 -- approve, reject or change any state. registration_id is NULL until the wizard creates
@@ -416,17 +419,17 @@ CREATE TABLE KycVerificationResults (
         CONSTRAINT FK_KycVerificationResults_User REFERENCES UserAccounts(user_id),
     registration_id      BIGINT         NULL
         CONSTRAINT FK_KycVerificationResults_Registration REFERENCES BusinessRegistrations(registration_id),
-    check_type           NVARCHAR(30)   NOT NULL,   -- 'ID_CARD_OCR' | 'FACE_MATCH'
-    provider             NVARCHAR(30)   NOT NULL,   -- 'FPT.AI'
-    is_match             BIT            NULL,       -- FACE_MATCH only
-    similarity_percent   DECIMAL(5,2)   NULL,       -- FACE_MATCH only
+    check_type           NVARCHAR(30)   NOT NULL,   -- 'ID_CARD_OCR' | 'LIVENESS' | 'FACE_MATCH' (legacy rows only)
+    provider             NVARCHAR(30)   NOT NULL,   -- who answered: 'VNPT eKYC' | 'Gemini Vision'
+    is_match             BIT            NULL,       -- LIVENESS: a live person; FACE_MATCH (legacy): faces match
+    similarity_percent   DECIMAL(5,2)   NULL,       -- LIVENESS: VNPT's raw liveness_prob x100, for the record only (high on failures too; never shown as a score); FACE_MATCH (legacy): similarity
     confidence_percent   INT            NULL,       -- ID_CARD_OCR only
     extracted_id_number  NVARCHAR(12)   NULL,
     warnings             NVARCHAR(1000) NULL,
     created_at           DATETIME2      NOT NULL
         CONSTRAINT DF_KycVerificationResults_CreatedAt DEFAULT (SYSUTCDATETIME()),
     CONSTRAINT CK_KycVerificationResults_CheckType
-        CHECK (check_type IN ('ID_CARD_OCR', 'FACE_MATCH'))
+        CHECK (check_type IN ('ID_CARD_OCR', 'LIVENESS', 'FACE_MATCH'))
 );
 CREATE INDEX IX_KycVerificationResults_User_Created
     ON KycVerificationResults (user_id, created_at DESC);
@@ -2736,6 +2739,43 @@ CREATE INDEX IX_ChatbotAudits_Message ON ChatbotAudits(message_id, timestamp);
 -- voice_session rows since the start of the Vietnamese day.
 CREATE INDEX IX_ChatbotAudits_ActorOperation ON ChatbotAudits(actor_id, operation, timestamp) INCLUDE (outcome);
 GO
+-- What the assistant has learned from use, per role: a question reduced to its sorted StreetBiz
+-- words (question_key: no user, no free text, no numbers), the read-only route that answered it
+-- ('tool:vendor.fees' or 'guide:rental'), how often, and how people rated it. It steers which
+-- permitted lookup or guide to use next time; it never holds answers or anyone's data, so it
+-- outlives conversation retention. Rows nobody rated well are swept after 180 idle days.
+CREATE TABLE ChatbotLearnedRoutes (
+    learned_route_id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    role NVARCHAR(30) NOT NULL,
+    question_key NVARCHAR(200) NOT NULL,
+    route NVARCHAR(80) NOT NULL,
+    uses INT NOT NULL DEFAULT 0,
+    helpful INT NOT NULL DEFAULT 0,
+    unhelpful INT NOT NULL DEFAULT 0,
+    created_at DATETIME2 NOT NULL,
+    updated_at DATETIME2 NOT NULL,
+    CONSTRAINT UQ_ChatbotLearnedRoutes_Route UNIQUE (role, question_key, route),
+    CONSTRAINT CK_ChatbotLearnedRoutes_Counts CHECK (uses >= 0 AND helpful >= 0 AND unhelpful >= 0)
+);
+CREATE INDEX IX_ChatbotLearnedRoutes_Role ON ChatbotLearnedRoutes(role, helpful, updated_at);
+GO
+-- RAG vector store: the embedding of each reviewed passage the assistant may retrieve (guides and
+-- the documents in src/StreetBiz.Application/Features/Chatbot/Knowledge). The text lives in code;
+-- this table only spares re-embedding unchanged passages after a restart (content_hash changes
+-- with the words). float32 vectors as VARBINARY: similarity is computed in the API, in memory.
+-- Never holds conversations or user data.
+CREATE TABLE ChatbotKnowledgeChunks (
+    chunk_id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    content_hash NVARCHAR(64) NOT NULL,
+    embedding_model NVARCHAR(80) NOT NULL,
+    passage_id NVARCHAR(120) NOT NULL,
+    section NVARCHAR(200) NOT NULL,
+    dimensions INT NOT NULL,
+    embedding VARBINARY(MAX) NOT NULL,
+    created_at DATETIME2 NOT NULL,
+    CONSTRAINT UQ_ChatbotKnowledgeChunks_Hash UNIQUE (content_hash, embedding_model)
+);
+GO
 
 
 /* ============================================================
@@ -3045,14 +3085,15 @@ GO
                                       OrderStatusHistory, Reviews, Complaints,
                                       RefundTransactions, ChatConversations,
                                       ChatMessages, ReportedContent)
-   11 Assistant Persistence ...... 3  (ChatbotConversations, ChatbotMessages,
-                                      ChatbotAudits)
+   11 Assistant Persistence ...... 5  (ChatbotConversations, ChatbotMessages,
+                                      ChatbotAudits, ChatbotLearnedRoutes,
+                                      ChatbotKnowledgeChunks)
    12 Household Tax Support ...... 7  (TaxPolicies, TaxIndustryRates,
                                       VendorTaxProfiles, RevenueEntries,
                                       TaxDeclarations, TaxReferrals,
                                       TaxAnnouncements)
    ------------------------------------------------------------
-   TOTAL: 73 tables (plus __EFMigrationsHistory), 6 triggers, 2 views
+   TOTAL: 75 tables (plus __EFMigrationsHistory), 6 triggers, 2 views
 
    Use-case coverage: the 70 Core and 31 Phase 2 use cases of the actor
    specification. AIAssistanceLogs backs AIC-01 (document check), AIC-02

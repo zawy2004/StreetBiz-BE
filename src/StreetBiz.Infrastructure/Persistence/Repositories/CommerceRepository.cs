@@ -1058,7 +1058,9 @@ public sealed partial class CommerceRepository(
                 item.category.category_name,
                 item.FoodSafetyApplicationItems.Any(covered =>
                     covered.application.application_status == FoodSafetyStatuses.Approved
-                    && covered.application.expires_on >= today)));
+                    && covered.application.expires_on >= today),
+                item.price_unit,
+                item.item_name_en));
     }
 
     private async Task<CommerceCartRow?> BuildCartAsync(

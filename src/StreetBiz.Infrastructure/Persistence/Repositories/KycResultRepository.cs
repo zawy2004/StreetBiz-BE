@@ -9,8 +9,6 @@ public sealed class KycResultRepository(
     StreetBizDbContext dbContext,
     IDateTimeProvider clock) : IKycResultRepository
 {
-    private const string Provider = "FPT.AI";
-
     /// <summary>A failed/unconfigured provider call is not a check result -- recording it would
     /// show the officer a meaningless 0%.</summary>
     public async Task RecordIdCardCheckAsync(long userId, KycIdCardExtraction extraction, CancellationToken ct)
@@ -24,7 +22,7 @@ public sealed class KycResultRepository(
         {
             user_id = userId,
             check_type = KycCheckTypes.IdCardOcr,
-            provider = Provider,
+            provider = ProviderOf(extraction.Provider),
             confidence_percent = extraction.ConfidencePercent,
             extracted_id_number = ValidIdNumber(extraction.IdNumber),
             warnings = Join(extraction.Warnings),
@@ -34,7 +32,9 @@ public sealed class KycResultRepository(
         await dbContext.SaveChangesAsync(ct);
     }
 
-    public async Task RecordFaceMatchAsync(long userId, KycFaceMatchResult result, CancellationToken ct)
+    /// <summary>is_match holds "a live person" and similarity_percent the liveness score (see the
+    /// column comments in db/StreetBiz_SQL_Server.sql).</summary>
+    public async Task RecordLivenessAsync(long userId, KycLivenessResult result, CancellationToken ct)
     {
         if (!result.IsAiGenerated)
         {
@@ -44,10 +44,10 @@ public sealed class KycResultRepository(
         dbContext.KycVerificationResults.Add(new KycVerificationResult
         {
             user_id = userId,
-            check_type = KycCheckTypes.FaceMatch,
-            provider = Provider,
-            is_match = result.IsMatch,
-            similarity_percent = (decimal)result.SimilarityPercent,
+            check_type = KycCheckTypes.Liveness,
+            provider = ProviderOf(result.Provider),
+            is_match = result.IsLive,
+            similarity_percent = result.ScorePercent is { } score ? Math.Round((decimal)score, 2) : null,
             warnings = Join(result.Warnings),
             created_at = clock.UtcNow,
         });
@@ -117,6 +117,13 @@ public sealed class KycResultRepository(
     {
         var trimmed = idNumber?.Trim();
         return trimmed is { Length: 12 } && trimmed.All(char.IsDigit) ? trimmed : null;
+    }
+
+    /// <summary>The provider that really answered; the column is NVARCHAR(30) and NOT NULL.</summary>
+    private static string ProviderOf(string? provider)
+    {
+        var name = string.IsNullOrWhiteSpace(provider) ? "AI" : provider.Trim();
+        return name.Length <= 30 ? name : name[..30];
     }
 
     private static string? Join(IReadOnlyList<string> warnings)

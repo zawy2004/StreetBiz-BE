@@ -80,7 +80,7 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
             }));
 
-    // REG-02 eKYC: each call spends FPT.AI credits on a paid quota, and a legitimate
+    // REG-02 eKYC: each call spends VNPT eKYC requests from a paid quota, and a legitimate
     // applicant only ever needs a handful of scans (front, back, portrait, plus retries).
     options.AddPolicy("VendorKycAi", context =>
         System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(

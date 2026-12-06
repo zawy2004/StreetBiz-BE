@@ -122,4 +122,18 @@ public sealed class RegistrationDocumentGeneratorTests
         Assert.StartsWith("%PDF", raw);
         Assert.Contains("Identity-H", raw);
     }
+
+    [Fact]
+    public async Task The_pdf_embeds_the_bundled_fonts_rather_than_asking_the_host_for_any()
+    {
+        // The production container has no system fonts: a PDF that needs one fails to render
+        // ("No Fonts installed on this device!"). Both faces come from this assembly instead.
+        var (content, _) = await new RegistrationDocumentGenerator().GenerateAsync(Filed(), "pdf", default);
+
+        var raw = System.Text.Encoding.Latin1.GetString(content);
+        // PDF names write a space as #20: "/BaseFont /ABCDEF+Be#20Vietnam#20Pro#20Regular".
+        Assert.Contains("Be#20Vietnam#20Pro#20Regular", raw);
+        Assert.Contains("Be#20Vietnam#20Pro,Bold", raw);
+        Assert.DoesNotContain("Times", raw);
+    }
 }

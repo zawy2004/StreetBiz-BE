@@ -13,7 +13,14 @@ namespace StreetBiz.Infrastructure.Services.Documents;
 /// </summary>
 public static class OfficialPdfBuilder
 {
-    private const string BodyFont = "Times New Roman";
+    // Resolved by EmbeddedFontResolver to the faces shipped in this assembly: the production
+    // container has no system fonts, so asking the host for Times New Roman failed every render.
+    private const string BodyFont = "Be Vietnam Pro";
+
+    static OfficialPdfBuilder()
+    {
+        PdfSharpCore.Fonts.GlobalFontSettings.FontResolver = new EmbeddedFontResolver();
+    }
 
     public static Document NewDocument()
     {

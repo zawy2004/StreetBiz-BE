@@ -30,3 +30,20 @@ FE chỉ hiển thị các ảnh này khi quán/món chưa có ảnh riêng (`im
 
 ## Tối ưu 2026-10-10
 Các ảnh được thu nhỏ còn cạnh dài tối đa 880px và nén lại (JPEG chất lượng 76, progressive) để tải nhanh hơn trên di động; giấy phép và ghi công không đổi. Bản gốc lưu ở `docs_system/ui-redesign/backup/food-originals/`.
+
+## Bổ sung 2026-12-05 (chatbot v3 — món Đà Nẵng)
+Cùng cách xử lý: thu nhỏ cạnh dài tối đa 880px, JPEG chất lượng 76 progressive, không chỉnh sửa nội dung. Dùng cho thẻ món của trợ lý và các màn khám phá khi món chưa có ảnh riêng.
+
+| File | Tác giả | Giấy phép | Nguồn |
+|---|---|---|---|
+| mi-quang.jpg | Jpatokal | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Mi_Quang_1A_Danang.jpg |
+| bun-cha-ca.jpg | Phương Huy | Public domain | https://commons.wikimedia.org/wiki/File:B%C3%BAn_ch%E1%BA%A3_c%C3%A1,_th%C3%A1ng_8_n%C4%83m_2018.JPG |
+| com-ga.jpg | Phương Huy | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:C%C6%A1m_g%C3%A0_ki%E1%BB%83u_Vi%E1%BB%87t_Nam_(c%C6%A1m_chi%C3%AAn_g%C3%A0_r%C3%A1n)_eHy_th%C3%A1ng_6_n%C4%83m_2018.jpg |
+| banh-canh.jpg | SauceSupreme | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:B%C3%A1nh_canh_cua.jpg |
+| banh-trang-cuon.jpg | Lê Huỳnh Bộ | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:B%C3%A1nh_tr%C3%A1ng_cu%E1%BB%91n_th%E1%BB%8Bt_heo.jpg |
+| oc.jpg | Phương Huy | Public domain | https://commons.wikimedia.org/wiki/File:M%C3%B3n_%E1%BB%91c_x%C3%A0o_%E1%BB%9F_qu%C3%A1n_%E1%BB%90c_La_C%C3%A0.JPG |
+| tra-sua.jpg | Baoothersks | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Bubble_tea_by_Johnny.jpg |
+| nuoc-mia.jpg | Phương Huy | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:N%C6%B0%E1%BB%9Bc_m%C3%ADa_Vi%E1%BB%87t_Nam_si%C3%AAu_to_kh%E1%BB%95ng_l%E1%BB%93_20201201.jpg |
+| banh-bao.jpg | Baoothersks | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:B%C3%A1nh_bao.jpg |
+
+Bún cá / bún cá ngừ dùng chung `bun-cha-ca.jpg`.
