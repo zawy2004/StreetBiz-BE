@@ -41,6 +41,18 @@ public interface IBusinessRegistrationRepository
     Task<bool> HasApprovedRegistrationAsync(long vendorId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// One household business per person: true when the owner's CCCD on this registration, or the
+    /// CCCD of one of its household members, already stands on a live (filed, in review, awaiting
+    /// information or approved) registration of ANOTHER vendor account. The same account's other
+    /// registrations never count (BR-06). <paramref name="memberIdNumbers"/> replaces the stored
+    /// members' numbers when the caller is about to save new ones.
+    /// </summary>
+    Task<bool> HasHouseholdIdentityConflictAsync(
+        long registrationId,
+        IReadOnlyCollection<string?>? memberIdNumbers,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Separate, explicit consent to run AI-OCR on the registration's uploaded ID photo
     /// (biometric data). Luat Bao ve du lieu ca nhan 2025 / Nghi dinh 356/2025/ND-CP requires
     /// this to be its own affirmative action, not folded into a general terms checkbox.

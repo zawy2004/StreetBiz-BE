@@ -85,6 +85,41 @@ public sealed class VendorRegistrationHandlerTests
     }
 
     [Fact]
+    public async Task Resubmitting_with_a_member_who_stands_in_another_accounts_household_is_refused()
+    {
+        Owns(RegistrationStatuses.MoreInformationRequired);
+        registrations.Setup(r => r.HasHouseholdIdentityConflictAsync(
+                RegistrationId,
+                It.Is<IReadOnlyCollection<string?>>(ids => ids.SequenceEqual(new[] { "048090001234" })),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object);
+        var command = new UpdateRegistrationCommand(RegistrationId, VendorTypes.Itinerant, "Banh mi", null, null, null, WardId,
+            HouseholdMembers: [new NewHouseholdMember("Nguyen Van B", null, "048090001234", "Chong", null)]);
+
+        await FluentActions.Awaiting(() => handler.Handle(command, CancellationToken.None))
+            .Should().ThrowAsync<ConflictException>().WithMessage(RegMessages.OneHouseholdPerPerson);
+
+        registrations.Verify(r => r.UpdateAndResubmitAsync(It.IsAny<long>(), It.IsAny<NewBizRegistration>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Editing_a_draft_leaves_the_household_check_to_filing()
+    {
+        Owns(RegistrationStatuses.Draft);
+        registrations.Setup(r => r.GetByIdAsync(RegistrationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Registration(RegistrationStatuses.Draft));
+        registrations.Setup(r => r.HasHouseholdIdentityConflictAsync(It.IsAny<long>(), It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object);
+        var command = new UpdateRegistrationCommand(RegistrationId, VendorTypes.Itinerant, "Banh mi", null, null, null, WardId);
+
+        await handler.Handle(command, CancellationToken.None);
+
+        registrations.Verify(r => r.UpdateAndResubmitAsync(RegistrationId, It.IsAny<NewBizRegistration>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task Cards_scanned_while_editing_are_linked_to_the_registration_being_edited()
     {
         Owns(RegistrationStatuses.MoreInformationRequired);

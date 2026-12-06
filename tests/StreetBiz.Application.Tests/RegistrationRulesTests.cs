@@ -201,4 +201,17 @@ public sealed class FileRegistrationTests
 
         await act.Should().ThrowAsync<ConflictException>();
     }
+
+    [Fact]
+    public async Task A_person_already_standing_in_another_accounts_household_cannot_file_again()
+    {
+        vendorContext.Setup(v => v.RequireOwnedRegistrationAsync(5, default)).ReturnsAsync(Draft());
+        repository.Setup(r => r.HasHouseholdIdentityConflictAsync(5, null, default)).ReturnsAsync(true);
+
+        var act = () => Handler().Handle(
+            new StreetBiz.Application.Features.VendorRegistration.FileRegistration.FileRegistrationCommand(5), default);
+
+        (await act.Should().ThrowAsync<ConflictException>()).Which.Message.Should().Be(RegMessages.OneHouseholdPerPerson);
+        repository.Verify(r => r.TryTransitionAsync(It.IsAny<long>(), It.IsAny<string>(), default), Times.Never);
+    }
 }

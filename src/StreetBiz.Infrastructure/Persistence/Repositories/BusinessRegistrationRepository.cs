@@ -322,6 +322,27 @@ public sealed class BusinessRegistrationRepository(
         dbContext.BusinessRegistrations.AsNoTracking()
             .AnyAsync(r => r.vendor_id == vendorId && r.registration_status == RegistrationStatuses.Approved, cancellationToken);
 
+    public async Task<bool> HasHouseholdIdentityConflictAsync(
+        long registrationId,
+        IReadOnlyCollection<string?>? memberIdNumbers,
+        CancellationToken cancellationToken)
+    {
+        var registration = await HouseholdIdentityConflicts.IdentitiesOfAsync(dbContext, registrationId, cancellationToken);
+        if (registration is null)
+        {
+            return false;
+        }
+
+        // The owner's number is always the stored one: it comes from the eKYC scan, not the form.
+        var idNumbers = memberIdNumbers is null
+            ? registration.All
+            : memberIdNumbers.Prepend(registration.OwnerIdNumber);
+
+        var conflicts = await HouseholdIdentityConflicts.FindAsync(
+            dbContext, registration.VendorId, idNumbers, HouseholdIdentityConflicts.Live, cancellationToken);
+        return conflicts.Count > 0;
+    }
+
     public async Task RecordBiometricConsentAsync(long registrationId, CancellationToken cancellationToken)
     {
         var e = await dbContext.BusinessRegistrations
@@ -357,7 +378,8 @@ public sealed class BusinessRegistrationRepository(
     {
         full_name = m.FullName,
         date_of_birth = m.DateOfBirth,
-        id_number = m.IdNumber,
+        // Stored trimmed so the one-household-per-person check matches it exactly.
+        id_number = string.IsNullOrWhiteSpace(m.IdNumber) ? null : m.IdNumber.Trim(),
         relationship_to_owner = m.RelationshipToOwner,
         capital_contribution = m.CapitalContribution,
     };
