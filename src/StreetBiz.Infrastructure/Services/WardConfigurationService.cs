@@ -261,7 +261,9 @@ public sealed class WardConfigurationService(
                 created_at = Now,
             };
             ApplyZoneFields(zone, request);
-            zone.regulation_ref = ZoneRegulationText.Compose(request.RegulationNumber!, request.RegulationIssuedOn!.Value, request.RegulationIssuer!);
+            // The permitting document is optional for now (validated as all-or-nothing).
+            if (request.RegulationNumber is not null)
+                zone.regulation_ref = ZoneRegulationText.Compose(request.RegulationNumber, request.RegulationIssuedOn!.Value, request.RegulationIssuer!);
             db.PricingZones.Add(zone);
             await db.SaveChangesAsync(ct);
             AddFeeComponents(zone.zone_id, request.FeeComponents);
@@ -297,8 +299,6 @@ public sealed class WardConfigurationService(
             ApplyZoneFields(zone, request);
             if (request.RegulationNumber is not null)
                 zone.regulation_ref = ZoneRegulationText.Compose(request.RegulationNumber, request.RegulationIssuedOn!.Value, request.RegulationIssuer!);
-            if (string.IsNullOrWhiteSpace(zone.regulation_ref))
-                throw new WardException(400, "regulation_required", "Khu vực chưa có văn bản cho phép: nhập đủ số hiệu, ngày và cơ quan ban hành.");
 
             db.ZoneFeeComponents.RemoveRange(zone.ZoneFeeComponents);
             AddFeeComponents(zone.zone_id, request.FeeComponents);
@@ -351,6 +351,7 @@ public sealed class WardConfigurationService(
             if (zone.ZoneStreetSegments.Count >= MaxStreetSegments)
                 throw new WardException(400, "street_segments_full", $"Mỗi khu có tối đa {MaxStreetSegments} đoạn đường.");
             EnsureStreetAxis(actor, request.Axis);
+            EnsureInsideZone(zone, request.Axis, redrawnSegmentId: null);
 
             var segment = new ZoneStreetSegment
             {
@@ -369,6 +370,61 @@ public sealed class WardConfigurationService(
         return await GetZoneAsync(actor, zoneId, ct);
     }
 
+    /// <summary>
+    /// The pieces of one picked line, saved together. A zone with no stretch yet takes the whole line
+    /// wherever it runs in the ward, as long as the pieces follow on from each other; a zone that has
+    /// an area takes them only inside it, as one stretch at a time.
+    /// </summary>
+    public async Task<WardZoneDto> AddZoneStreetSegmentsAsync(
+        WardActor actor, int zoneId, AddZoneStreetSegmentsRequest request, CancellationToken ct)
+    {
+        await Write(async () =>
+        {
+            var zone = await ZoneForSegmentsAsync(actor, zoneId, request.VersionToken, ct);
+            if (zone.ZoneStreetSegments.Count + request.Axes.Count > MaxStreetSegments)
+                throw new WardException(400, "street_segments_full", $"Mỗi khu có tối đa {MaxStreetSegments} đoạn đường.");
+            foreach (var axis in request.Axes) EnsureStreetAxis(actor, axis);
+            if (zone.ZoneStreetSegments.Count == 0)
+                EnsureOneLine(request.Axes);
+            else
+                foreach (var axis in request.Axes) EnsureInsideZone(zone, axis, redrawnSegmentId: null);
+
+            var order = zone.ZoneStreetSegments.Select(s => s.sort_order).DefaultIfEmpty(0).Max();
+            var added = request.Axes.Select(axis => new ZoneStreetSegment
+            {
+                zone_id = zone.zone_id,
+                start_latitude = axis.StartLatitude,
+                start_longitude = axis.StartLongitude,
+                end_latitude = axis.EndLatitude,
+                end_longitude = axis.EndLongitude,
+                sort_order = ++order,
+            }).ToList();
+            db.ZoneStreetSegments.AddRange(added);
+            await db.SaveChangesAsync(ct);
+            foreach (var segment in added)
+                Audit(actor, "ZONE_STREET_SEGMENT_ADDED", ZoneEntity, zone.zone_id,
+                    new { before = (object?)null, after = SegmentOf(segment) });
+        }, ct);
+        return await GetZoneAsync(actor, zoneId, ct);
+    }
+
+    /// <summary>How far apart one piece's end and the next one's start may be and still be one line.</summary>
+    private const double LineJoinMeters = 1;
+
+    /// <summary>The pieces of a new zone's line must follow on from each other: each starts where the last ended.</summary>
+    private static void EnsureOneLine(IReadOnlyList<ZoneStreetAxisDto> axes)
+    {
+        for (var i = 1; i < axes.Count; i++)
+        {
+            var gap = GeoMath.DistanceMeters(
+                (double)axes[i - 1].EndLatitude, (double)axes[i - 1].EndLongitude,
+                (double)axes[i].StartLatitude, (double)axes[i].StartLongitude);
+            if (gap > LineJoinMeters)
+                throw new WardException(400, "street_axes_not_one_line",
+                    "Các đoạn của khu mới phải nối liền nhau: mỗi đoạn bắt đầu ở cuối đoạn trước.");
+        }
+    }
+
     public async Task<WardZoneDto> UpdateZoneStreetSegmentAsync(
         WardActor actor, int zoneId, int segmentId, UpdateZoneStreetSegmentRequest request, CancellationToken ct)
     {
@@ -377,7 +433,11 @@ public sealed class WardConfigurationService(
             var zone = await ZoneForSegmentsAsync(actor, zoneId, request.VersionToken, ct);
             var segment = zone.ZoneStreetSegments.SingleOrDefault(s => s.segment_id == segmentId) ?? throw SegmentNotFound();
             var before = SegmentOf(segment);
-            if (!SegmentOf(segment).Axis.Equals(request.Axis)) EnsureStreetAxis(actor, request.Axis);
+            if (!SegmentOf(segment).Axis.Equals(request.Axis))
+            {
+                EnsureStreetAxis(actor, request.Axis);
+                EnsureInsideZone(zone, request.Axis, segmentId);
+            }
 
             segment.start_latitude = request.Axis.StartLatitude;
             segment.start_longitude = request.Axis.StartLongitude;
@@ -432,6 +492,37 @@ public sealed class WardConfigurationService(
             {
                 // No boundary configured for this ward: nothing to check against.
             }
+        }
+    }
+
+    /// <summary>Spacing of the points checked along a new stretch.</summary>
+    private const double InsideStepMeters = 5;
+
+    /// <summary>
+    /// A zone's new (or redrawn) stretch must lie inside the zone's area as it is: every point of it
+    /// within the rectangle of one of the zone's stretches (the one being redrawn counts with its
+    /// old line). A zone with no other stretch has no area yet, so its first stretch, or a redraw of
+    /// its only one, goes anywhere in the ward.
+    /// </summary>
+    private static void EnsureInsideZone(PricingZone zone, ZoneStreetAxisDto axis, int? redrawnSegmentId)
+    {
+        var stretches = zone.ZoneStreetSegments.ToList();
+        if (stretches.All(s => s.segment_id == redrawnSegmentId)) return;
+        var halfWidth = (double)zone.area_half_width_meters;
+        double startLat = (double)axis.StartLatitude, startLng = (double)axis.StartLongitude;
+        double endLat = (double)axis.EndLatitude, endLng = (double)axis.EndLongitude;
+        var steps = Math.Max(1, (int)Math.Ceiling(GeoMath.DistanceMeters(startLat, startLng, endLat, endLng) / InsideStepMeters));
+        for (var i = 0; i <= steps; i++)
+        {
+            var t = (double)i / steps;
+            double lat = startLat + (endLat - startLat) * t, lng = startLng + (endLng - startLng) * t;
+            var inside = stretches.Any(s => GeoMath.StretchOffset(
+                (double)s.start_latitude, (double)s.start_longitude, (double)s.end_latitude, (double)s.end_longitude,
+                lat, lng).Within(halfWidth));
+            if (!inside)
+                throw new WardException(400, "street_axis_outside_zone_area",
+                    $"Đoạn phải nằm trọn trong vùng của khu {zone.zone_name} (hình chữ nhật trên bản đồ, " +
+                    $"cách tim đường tối đa {halfWidth:0.#} m). Muốn mở rộng khu, tăng bề rộng vùng hoặc vẽ lại đoạn.");
         }
     }
 
@@ -555,7 +646,7 @@ public sealed class WardConfigurationService(
                 components.Select(c => new ZoneFeeComponentView(c.component_id, c.component_name, c.calc_basis, c.unit_amount, c.sort_order, c.legal_basis)).ToList(),
                 ZoneToken(z, components),
                 z.price_display_unit, z.price_per_month, z.rental_mode, z.event_start_date, z.event_end_date,
-                z.quarter_discount_percent, SegmentsOf(z), z.fee_legal_basis);
+                z.quarter_discount_percent, SegmentsOf(z), z.fee_legal_basis, z.area_half_width_meters);
         }).ToList();
     }
 
@@ -606,6 +697,10 @@ public sealed class WardConfigurationService(
         zone.quarter_discount_percent = r.RentalMode == RentalModes.Standard && r.QuarterDiscountPercent is { } discount
             ? decimal.Round(discount, 2, MidpointRounding.AwayFromZero)
             : null;
+        if (r.AreaHalfWidthMeters is { } halfWidth)
+            zone.area_half_width_meters = halfWidth;
+        else if (zone.area_half_width_meters == 0)
+            zone.area_half_width_meters = ZoneLimits.DefaultAreaHalfWidthMeters;
     }
 
     /// <summary>An EVENT term or a part-month term is still billed by the day, so a monthly price
@@ -760,6 +855,7 @@ public sealed class WardConfigurationService(
         eventEndDate = z.event_end_date,
         quarterDiscountPercent = z.quarter_discount_percent,
         feeLegalBasis = z.fee_legal_basis,
+        areaHalfWidthMeters = z.area_half_width_meters,
         feeComponents = components,
     };
 
@@ -771,6 +867,7 @@ public sealed class WardConfigurationService(
             z.zone_name, z.zone_code, z.price_per_day, z.available_from, z.available_to, z.regulation_ref,
             z.segment_from, z.segment_to, z.application_deadline, z.price_per_month, z.quarter_discount_percent,
             z.price_display_unit, z.rental_mode, z.event_start_date, z.event_end_date, z.fee_legal_basis,
+            z.area_half_width_meters,
             string.Join(";", z.ZoneStreetSegments.OrderBy(s => s.sort_order).ThenBy(s => s.segment_id)
                 .Select(s => VersionToken.Compute(s.segment_id, s.start_latitude, s.start_longitude,
                     s.end_latitude, s.end_longitude, s.planned_slots_a, s.planned_slots_b))),
@@ -803,7 +900,13 @@ public sealed class WardConfigurationService(
     {
         await RequireZoneAsync(actor, input.ZoneId, ct);
         var context = await LoadPlacementContextAsync(actor, ct);
-        return Evaluate(actor, input, ignoreSlotId, context);
+        var standing = ignoreSlotId is { } id
+            ? await db.SidewalkSlots.AsNoTracking().Where(s => s.slot_id == id)
+                .Select(s => new { s.zone_id, s.latitude, s.longitude }).SingleOrDefaultAsync(ct)
+            : null;
+        var moved = standing is null || standing.zone_id != input.ZoneId
+                    || standing.latitude != input.Latitude || standing.longitude != input.Longitude;
+        return Evaluate(actor, input, ignoreSlotId, context, checkZoneArea: moved);
     }
 
     public async Task<SlotMutationResultDto> CreateSlotAsync(WardActor actor, CreateSlotRequest request, CancellationToken ct)
@@ -881,9 +984,12 @@ public sealed class WardConfigurationService(
             if (geometryChanged)
             {
                 await RequireZoneAsync(actor, request.ZoneId, ct);
+                // An old slot outside its zone's area may still be renamed, resized or turned.
+                var moved = slot.zone_id != request.ZoneId || slot.latitude != request.Latitude
+                            || slot.longitude != request.Longitude;
                 check = Evaluate(actor,
                     new SlotPlacementInput(request.ZoneId, request.Latitude, request.Longitude, request.WidthMeters, request.LengthMeters),
-                    slot.slot_id, await LoadPlacementContextAsync(actor, ct));
+                    slot.slot_id, await LoadPlacementContextAsync(actor, ct), checkZoneArea: moved);
                 EnsurePlacementAccepted(check, request.AcknowledgeWarnings);
                 if (slot.slot_code != request.SlotCode.Trim())
                     slot.slot_code = await RequireFreeSlotCodeAsync(request.SlotCode.Trim(), slot.slot_id, ct);
@@ -1246,7 +1352,10 @@ public sealed class WardConfigurationService(
 
     private sealed record PlacedSlot(long SlotId, string Code, double Latitude, double Longitude, double Radius, double HalfDiagonal);
 
-    private sealed record PlacementContext(List<PlacedSlot> Slots, List<StreetFeature> Features);
+    private sealed record PlacementContext(List<PlacedSlot> Slots, List<StreetFeature> Features, Dictionary<int, ZoneArea> Areas);
+
+    /// <summary>A zone's area: a rectangle along each of its centre lines, HalfWidth either side.</summary>
+    private sealed record ZoneArea(string ZoneName, double HalfWidth, List<ZoneStreetSegment> Stretches);
 
     private async Task<PlacementContext> LoadPlacementContextAsync(WardActor actor, CancellationToken ct)
     {
@@ -1256,6 +1365,10 @@ public sealed class WardConfigurationService(
         var features = await db.StreetFeatures.AsNoTracking()
             .Where(f => f.zone.ward_unit_id == actor.WardId)
             .ToListAsync(ct);
+        var zones = await db.PricingZones.AsNoTracking()
+            .Where(z => z.ward_unit_id == actor.WardId)
+            .Select(z => new { z.zone_id, z.zone_name, z.area_half_width_meters, z.ZoneStreetSegments })
+            .ToListAsync(ct);
         return new PlacementContext(
             slots.Select(s =>
             {
@@ -1264,7 +1377,9 @@ public sealed class WardConfigurationService(
                 return new PlacedSlot(s.slot_id, s.slot_code, (double)s.latitude, (double)s.longitude,
                     Math.Max(w, l) / 2, Math.Sqrt(w * w + l * l) / 2);
             }).ToList(),
-            features);
+            features,
+            zones.ToDictionary(z => z.zone_id,
+                z => new ZoneArea(z.zone_name, (double)z.area_half_width_meters, z.ZoneStreetSegments.ToList())));
     }
 
     /// <summary>
@@ -1272,7 +1387,8 @@ public sealed class WardConfigurationService(
     /// approximated by circles: the half-diagonal (conservative) for features, and half the longer
     /// side for slot-to-slot overlap so a normal row of slots is not flagged.
     /// </summary>
-    private PlacementCheckDto Evaluate(WardActor actor, SlotPlacementInput input, long? ignoreSlotId, PlacementContext context)
+    private PlacementCheckDto Evaluate(WardActor actor, SlotPlacementInput input, long? ignoreSlotId, PlacementContext context,
+        bool checkZoneArea = true)
     {
         var issues = new List<PlacementIssue>();
         var lat = (double)input.Latitude;
@@ -1293,6 +1409,9 @@ public sealed class WardConfigurationService(
         {
             boundaryVerified = false;
         }
+
+        if (checkZoneArea && ZoneAreaIssue(context, input.ZoneId, lat, lng) is { } outside)
+            issues.Add(outside);
 
         foreach (var feature in context.Features)
             issues.AddRange(FeatureIssue(feature, lat, lng, halfDiagonal));
@@ -1330,6 +1449,29 @@ public sealed class WardConfigurationService(
                 $"Cách {feature.label} khoảng {Math.Max(0, d - halfDiagonal):0.0} m, dưới khoảng cách cấu hình {clearance:0.#} m.",
                 feature.feature_id, null, rounded);
         }
+    }
+
+    /// <summary>
+    /// A slot stands inside its zone's area: within the rectangle of one of the zone's centre
+    /// lines, the zone's half width either side. A zone with no centre line has no area yet.
+    /// </summary>
+    private static PlacementIssue? ZoneAreaIssue(PlacementContext context, int zoneId, double lat, double lng)
+    {
+        if (!context.Areas.TryGetValue(zoneId, out var area))
+            return null; // RequireZoneAsync has already refused a zone of another ward
+        if (area.Stretches.Count == 0)
+            return new PlacementIssue(PlacementSeverities.Block, "zone_without_stretch",
+                $"Khu {area.ZoneName} chưa có đoạn đường: chọn đoạn vỉa hè trên bản đồ và thêm vào khu trước khi đặt ô.",
+                null, null, null);
+        var inside = area.Stretches.Any(s => GeoMath.StretchOffset(
+                (double)s.start_latitude, (double)s.start_longitude, (double)s.end_latitude, (double)s.end_longitude, lat, lng)
+            .Within(area.HalfWidth));
+        return inside
+            ? null
+            : new PlacementIssue(PlacementSeverities.Block, "outside_zone_area",
+                $"Vị trí nằm ngoài vùng của khu {area.ZoneName}: chỉ đặt ô trong hình chữ nhật của khu trên bản đồ " +
+                $"(cách tim đường tối đa {area.HalfWidth:0.#} m, trong hai đầu đoạn).",
+                null, null, null);
     }
 
     private static bool IsBlock(PlacementIssue issue) => issue.Severity == PlacementSeverities.Block;

@@ -476,6 +476,11 @@ CREATE TABLE PricingZones (
     rental_mode          NVARCHAR(10)   NOT NULL DEFAULT 'STANDARD',
     event_start_date     DATE           NULL,
     event_end_date       DATE           NULL,
+    -- How far either side of a street centre line (ZoneStreetSegments) the zone's area reaches:
+    -- a slot may only be placed inside it. Wide boulevards need more than a narrow street.
+    area_half_width_meters DECIMAL(4,1) NOT NULL DEFAULT 15,
+    CONSTRAINT CK_PricingZones_AreaHalfWidth
+        CHECK (area_half_width_meters BETWEEN 5 AND 40),
     CONSTRAINT UQ_PricingZones_NamePerWard
         UNIQUE (ward_unit_id, zone_name),
     CONSTRAINT CK_PricingZones_PriceDisplayUnit

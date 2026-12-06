@@ -128,6 +128,11 @@ public static class ZoneLimits
     /// <summary>An event zone's first to last day, both counted.</summary>
     public const int MaxEventDays = 90;
     public const int MinOpenMinutes = 60;
+    /// <summary>How far either side of a zone's centre lines its area reaches: a slot may only be
+    /// placed inside it. 15 m covers both sidewalks of an ordinary street; a boulevard needs more.</summary>
+    public const decimal DefaultAreaHalfWidthMeters = 15m;
+    public const decimal MinAreaHalfWidthMeters = 5m;
+    public const decimal MaxAreaHalfWidthMeters = 40m;
 
     /// <summary>How long the selling window is open, overnight windows included.</summary>
     public static int OpenMinutes(TimeOnly from, TimeOnly to) => (int)(to - from).TotalMinutes;
@@ -165,6 +170,12 @@ internal static class ZoneRules
             .GreaterThan(0m).LessThanOrEqualTo(ZoneLimits.MaxQuarterDiscountPercent)
             .WithMessage("Mức giảm khi thuê theo quý phải lớn hơn 0% và không quá 50%.")
             .When(x => get(x).QuarterDiscountPercent is not null);
+        v.RuleFor(x => get(x).AreaHalfWidthMeters)
+            .InclusiveBetween(ZoneLimits.MinAreaHalfWidthMeters, ZoneLimits.MaxAreaHalfWidthMeters)
+            .WithMessage("Bề rộng vùng khu phải từ 5 m đến 40 m mỗi bên tim đường.")
+            .Must(w => w is null || decimal.Round(w.Value, 1) == w.Value)
+            .WithMessage("Bề rộng vùng khu lấy tối đa 1 chữ số thập phân.")
+            .When(x => get(x).AreaHalfWidthMeters is not null);
         // An event rents day by day, so it has no quarter to discount.
         v.RuleFor(x => get(x).QuarterDiscountPercent).Null()
             .WithMessage("Khu vực sự kiện không áp dụng khuyến mãi thuê theo quý.")
@@ -239,8 +250,6 @@ public sealed class CreateWardZoneCommandValidator : AbstractValidator<CreateWar
         RuleFor(x => x.Request.ApplicationDeadline)
             .Must(d => d is null || d.Value >= BusinessCalendar.Today(clock))
             .WithMessage("Hạn nhận đơn không được ở quá khứ.");
-        RuleFor(x => x.Request.RegulationNumber).NotEmpty()
-            .WithMessage("Khu vực chỉ được mở khi có văn bản cho phép: nhập số hiệu văn bản.");
     }
 }
 
@@ -298,6 +307,26 @@ public sealed class AddWardZoneStreetSegmentCommandHandler(IWardActorContext act
 {
     public async Task<WardZoneDto> Handle(AddWardZoneStreetSegmentCommand request, CancellationToken ct) =>
         await service.AddZoneStreetSegmentAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
+}
+
+public sealed record AddWardZoneStreetSegmentsCommand(int ZoneId, AddZoneStreetSegmentsRequest Request) : IRequest<WardZoneDto>;
+
+public sealed class AddWardZoneStreetSegmentsCommandValidator : AbstractValidator<AddWardZoneStreetSegmentsCommand>
+{
+    public AddWardZoneStreetSegmentsCommandValidator()
+    {
+        RuleFor(x => x.ZoneId).GreaterThan(0);
+        RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
+        RuleFor(x => x.Request.Axes).NotEmpty().WithMessage("Thiếu đoạn đường.");
+        RuleForEach(x => x.Request.Axes).ChildRules(axis => StreetAxisRules.Apply(axis, a => a));
+    }
+}
+
+public sealed class AddWardZoneStreetSegmentsCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<AddWardZoneStreetSegmentsCommand, WardZoneDto>
+{
+    public async Task<WardZoneDto> Handle(AddWardZoneStreetSegmentsCommand request, CancellationToken ct) =>
+        await service.AddZoneStreetSegmentsAsync(await actorContext.RequireAsync(ct), request.ZoneId, request.Request, ct);
 }
 
 public sealed record UpdateWardZoneStreetSegmentCommand(int ZoneId, int SegmentId, UpdateZoneStreetSegmentRequest Request)
