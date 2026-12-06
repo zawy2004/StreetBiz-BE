@@ -23,7 +23,8 @@ public sealed class FoodSafetyService(
     IFileStorage storage,
     TimeProvider clock) : IFoodSafetyService
 {
-    private const int MaxEvidence = 10;
+    // Five required documents plus one health and one training paper per food handler.
+    private const int MaxEvidence = 20;
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
     private DateOnly Today => DateOnly.FromDateTime(Now.AddHours(7));
 
@@ -159,6 +160,13 @@ public sealed class FoodSafetyService(
                 case FoodSafetyDecisions.Forward:
                     var department = input.DepartmentName?.Trim() ?? "";
                     if (department.Length is 0 or > 200) throw new DomainRuleException("Nhập tên cơ quan kiểm tra ATTP (tối đa 200 ký tự).");
+                    // Files sent before the full dossier was required may lack documents: the
+                    // department would bounce them, so the ward asks the vendor first.
+                    var attached = await db.FoodSafetyEvidences.Where(x => x.application_id == id)
+                        .Select(x => x.evidence_type).ToListAsync(ct);
+                    if (FoodSafetyEvidenceTypes.Missing(attached) is { Count: > 0 } lacking)
+                        throw new DomainRuleException(
+                            $"Hồ sơ còn thiếu: {string.Join("; ", lacking)}. Yêu cầu hộ kinh doanh bổ sung trước khi chuyển cơ quan kiểm tra.");
                     Review(row, actor, reason, FoodSafetyStatuses.Forwarded);
                     row.forwarded_at = Now;
                     row.department_name = department;
@@ -256,7 +264,10 @@ public sealed class FoodSafetyService(
             });
     }
 
-    /// <summary>Shape checks that need no lock: note length, evidence type and ownership of each file.</summary>
+    /// <summary>
+    /// Shape checks that need no lock: note length, the full ATTP dossier (Điều 36 NĐ 15/2018),
+    /// evidence type and ownership of each file.
+    /// </summary>
     private async Task ValidateInput(long vendor, FoodSafetySubmitInput input, CancellationToken ct)
     {
         if (input.MenuItemIds is not { Length: > 0 })
@@ -264,6 +275,8 @@ public sealed class FoodSafetyService(
         if (input.Note?.Length > 500) throw new DomainRuleException("Ghi chú tối đa 500 ký tự.");
         if (input.Evidence is not { Length: > 0 and <= MaxEvidence })
             throw new DomainRuleException($"Đính kèm từ 1 đến {MaxEvidence} giấy tờ ATTP.");
+        if (FoodSafetyEvidenceTypes.Missing(input.Evidence.Select(x => x.EvidenceType)) is { Count: > 0 } missing)
+            throw new DomainRuleException($"Hồ sơ ATTP còn thiếu: {string.Join("; ", missing)}.");
         var ownerUserId = await db.Vendors.Where(x => x.vendor_id == vendor).Select(x => x.user_id).SingleAsync(ct);
         foreach (var evidence in input.Evidence)
         {
