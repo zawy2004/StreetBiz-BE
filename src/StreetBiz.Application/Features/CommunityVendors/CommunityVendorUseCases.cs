@@ -125,9 +125,10 @@ public sealed class VerifyPublicPermitCommandValidator : AbstractValidator<Verif
 
 /// <summary>
 /// BUY-02 / BUY-06. Every answer is a live lookup (BR-39): the signature first, then
-/// vw_PermitValidity, then the price board, each read now; nothing is cached and every scan is
-/// logged. The price board is shown only for a VALID permit, whatever the storefront's own
-/// open/paused/closed state: posting prices is a legal duty, not a marketplace feature.
+/// vw_PermitValidity, then the price board and the stall's food safety (ATTP), each read now;
+/// nothing is cached and every scan is logged. The price board and ATTP are shown only for a
+/// VALID permit, whatever the storefront's own open/paused/closed state: posting prices is a
+/// legal duty, not a marketplace feature.
 /// </summary>
 public sealed class VerifyPublicPermitCommandHandler(
     ICommunityVendorRepository vendors,
@@ -176,6 +177,15 @@ public sealed class VerifyPublicPermitCommandHandler(
                 row.Items.Select(item => item.ToDto()).ToArray());
         }
 
+        PublicFoodSafetyDto? foodSafety = null;
+        if (isValid && await vendors.GetFoodSafetyByContractAsync(permit.ContractId, cancellationToken) is { } attp)
+        {
+            foodSafety = new PublicFoodSafetyDto(
+                attp.CommitmentAt is { } signed ? DateTime.SpecifyKind(signed, DateTimeKind.Utc) : null,
+                attp.Certificates.Select(c => new PublicFoodSafetyCertificateDto(
+                    c.CertificateNumber, c.IssuedBy, c.IssuedOn, c.ExpiresOn, c.Dishes)).ToArray());
+        }
+
         return new(
             isValid,
             permit.EffectiveStatus,
@@ -188,7 +198,8 @@ public sealed class VerifyPublicPermitCommandHandler(
             permit.Longitude,
             permit.StartDate,
             permit.EndDate,
-            board);
+            board,
+            foodSafety);
     }
 }
 

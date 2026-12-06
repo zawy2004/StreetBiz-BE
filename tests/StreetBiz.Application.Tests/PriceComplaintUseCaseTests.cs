@@ -90,8 +90,48 @@ public sealed class PriceComplaintUseCaseTests
         result.IsValid.Should().BeFalse();
         result.Status.Should().Be(status);
         result.PriceBoard.Should().BeNull();
+        result.FoodSafety.Should().BeNull();
         repository.Verify(x => x.GetPriceBoardByContractAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(x => x.GetFoodSafetyByContractAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
         repository.Verify(x => x.AddPermitScanAsync(It.IsAny<PublicPermitScan>(), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task A_valid_permit_shows_the_food_safety_commitment_and_certificates_in_force()
+    {
+        Permit(PermitEffectiveStatuses.Valid);
+        Board(version: 5);
+        var signed = new DateTime(2026, 3, 2, 1, 30, 0, DateTimeKind.Unspecified);
+        repository.Setup(x => x.GetFoodSafetyByContractAsync(ContractId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PublicFoodSafetyRow(signed,
+                [new PublicFoodSafetyCertificateRow("ATTP-2026-014", "Ban Quản lý ATTP Đà Nẵng",
+                    new DateOnly(2026, 4, 1), new DateOnly(2027, 3, 31), ["Bún chả", "Nem rán"])]));
+
+        var result = await Verify(Token);
+
+        result.FoodSafety.Should().NotBeNull();
+        result.FoodSafety!.CommitmentAt.Should().Be(new DateTime(2026, 3, 2, 1, 30, 0, DateTimeKind.Utc));
+        result.FoodSafety.CommitmentAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        var certificate = result.FoodSafety.Certificates.Should().ContainSingle().Subject;
+        certificate.CertificateNumber.Should().Be("ATTP-2026-014");
+        certificate.IssuedBy.Should().Be("Ban Quản lý ATTP Đà Nẵng");
+        certificate.ExpiresOn.Should().Be(new DateOnly(2027, 3, 31));
+        certificate.Dishes.Should().Equal("Bún chả", "Nem rán");
+    }
+
+    [Fact]
+    public async Task A_valid_permit_without_food_safety_records_shows_an_empty_section()
+    {
+        Permit(PermitEffectiveStatuses.Valid);
+        Board(version: 5);
+        repository.Setup(x => x.GetFoodSafetyByContractAsync(ContractId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PublicFoodSafetyRow(null, []));
+
+        var result = await Verify(Token);
+
+        result.FoodSafety.Should().NotBeNull();
+        result.FoodSafety!.CommitmentAt.Should().BeNull();
+        result.FoodSafety.Certificates.Should().BeEmpty();
     }
 
     [Fact]

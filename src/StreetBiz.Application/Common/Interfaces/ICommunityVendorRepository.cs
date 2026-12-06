@@ -75,6 +75,12 @@ public interface ICommunityVendorRepository
         long contractId,
         CancellationToken cancellationToken);
 
+    /// <summary>The ATTP of the business on this contract, read live: its commitment and the
+    /// approved certificates still in date today.</summary>
+    Task<PublicFoodSafetyRow> GetFoodSafetyByContractAsync(
+        long contractId,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<MyVendorReportRow>> ListMyReportsAsync(
         long reporterUserId,
         int page,
