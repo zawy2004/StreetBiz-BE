@@ -63,25 +63,70 @@ public static class EvidenceTypes
     /// <summary>Ảnh chân dung chụp trực tiếp, dùng kiểm tra người thật (VNPT eKYC liveness); cán bộ phường so với ảnh CCCD bằng mắt.</summary>
     public const string PortraitSelfie = "PORTRAIT_SELFIE";
 
+    /// <summary>
+    /// A sub-licence for a conditional business line, offered but never required: the household
+    /// business certificate is what this procedure issues, so it cannot be an input to it.
+    /// </summary>
     public const string BusinessLicense = "BUSINESS_LICENSE";
     public const string AddressProof = "ADDRESS_PROOF";
     public const string Other = "OTHER";
 
+    // ---- When household members register the business together (hồ sơ đăng ký hộ kinh doanh, items ii-iv) ----
+
+    /// <summary>Copy of a household member's legal ID (CCCD/passport): one file per member.</summary>
+    public const string HouseholdMemberId = "HOUSEHOLD_MEMBER_ID";
+
+    /// <summary>Copy of the household members' meeting minutes on founding the business.</summary>
+    public const string HouseholdMeetingMinutes = "HOUSEHOLD_MEETING_MINUTES";
+
+    /// <summary>Copy of the members' authorisation of one member as the household head.</summary>
+    public const string HouseholdAuthorization = "HOUSEHOLD_AUTHORIZATION";
+
     public static readonly string[] All =
-        [IdentityDocument, IdentityDocumentBack, PortraitSelfie, BusinessLicense, AddressProof, Other];
+    [
+        IdentityDocument, IdentityDocumentBack, PortraitSelfie, BusinessLicense, AddressProof, Other,
+        HouseholdMemberId, HouseholdMeetingMinutes, HouseholdAuthorization,
+    ];
+
+    /// <summary>Types that hold several files; every other type keeps one file (a new upload replaces it).</summary>
+    public static bool AllowsSeveral(string evidenceType) =>
+        evidenceType is Other or HouseholdMemberId;
 
     /// <summary>
-    /// BR-07: a fixed storefront must also prove its business licence. Both sides of the
-    /// CCCD are required regardless of vendor type -- dân tộc/ngày cấp/nơi cấp only exist
-    /// on the back (see VnptEkycService). Mirrors `requiredEvidence()` in the SPA wizard so
-    /// the rule is enforced server-side too (CR-04), not just in the browser. The portrait
-    /// is offered but never required: failing a third-party liveness call must never be
-    /// what blocks a citizen from filing their registration.
+    /// BR-07: documents that must be on file before a registration is filed or approved.
+    /// Both sides of the owner's CCCD, for every vendor type -- dân tộc/ngày cấp/nơi cấp only
+    /// exist on the back (see VnptEkycService). When household members register the business
+    /// together, also each member's ID, the members' meeting minutes and the authorisation of
+    /// the household head. Mirrors `requiredEvidence()` in the web and app wizards so the rule
+    /// is enforced server-side too (CR-04). The portrait is offered but never required: failing
+    /// a third-party liveness call must never be what blocks a citizen from filing.
     /// </summary>
-    public static string[] RequiredFor(string vendorType) =>
-        vendorType == VendorTypes.FixedStorefront
-            ? [IdentityDocument, IdentityDocumentBack, BusinessLicense]
+    public static string[] RequiredFor(int householdMemberCount) =>
+        householdMemberCount > 0
+            ? [IdentityDocument, IdentityDocumentBack, HouseholdMemberId, HouseholdMeetingMinutes, HouseholdAuthorization]
             : [IdentityDocument, IdentityDocumentBack];
+
+    /// <summary>
+    /// Vietnamese names of the required documents not yet on file; empty when complete.
+    /// <paramref name="attached"/> lists one entry per file, so a household of three members
+    /// needs three member-ID files.
+    /// </summary>
+    public static IReadOnlyList<string> Missing(int householdMemberCount, IEnumerable<string> attached)
+    {
+        var files = attached.ToList();
+        var missing = RequiredFor(householdMemberCount)
+            .Where(type => !files.Contains(type))
+            .Select(Label)
+            .ToList();
+
+        var memberIds = files.Count(type => type == HouseholdMemberId);
+        if (memberIds > 0 && memberIds < householdMemberCount)
+        {
+            missing.Add($"{Label(HouseholdMemberId)} (mới có {memberIds}/{householdMemberCount} thành viên)");
+        }
+
+        return missing;
+    }
 
     /// <summary>Vietnamese labels, matching EVIDENCE_LABELS in the SPA.</summary>
     public static string Label(string evidenceType) => evidenceType switch
@@ -89,8 +134,11 @@ public static class EvidenceTypes
         IdentityDocument => "CCCD mặt trước",
         IdentityDocumentBack => "CCCD mặt sau",
         PortraitSelfie => "Ảnh chân dung",
-        BusinessLicense => "Giấy phép kinh doanh",
+        BusinessLicense => "Giấy phép kinh doanh (ngành có điều kiện)",
         AddressProof => "Giấy tờ địa chỉ",
+        HouseholdMemberId => "Giấy tờ pháp lý của thành viên hộ gia đình",
+        HouseholdMeetingMinutes => "Biên bản họp thành viên hộ gia đình",
+        HouseholdAuthorization => "Văn bản ủy quyền làm chủ hộ kinh doanh",
         _ => "Giấy tờ khác",
     };
 }

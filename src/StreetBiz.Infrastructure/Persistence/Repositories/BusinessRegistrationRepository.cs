@@ -247,9 +247,9 @@ public sealed class BusinessRegistrationRepository(
         };
 
         // One slot per document type: a new CCCD front replaces the earlier one instead of sitting next
-        // to it, otherwise the officer and the AI check could read the superseded photo. "OTHER" is the
-        // free-form slot and may hold several files.
-        if (evidence.EvidenceType != EvidenceTypes.Other)
+        // to it, otherwise the officer and the AI check could read the superseded photo. "OTHER" (free
+        // form) and the household members' IDs (one per member) may hold several files.
+        if (!EvidenceTypes.AllowsSeveral(evidence.EvidenceType))
         {
             var superseded = await dbContext.RegistrationEvidences
                 .Where(e => e.registration_id == registrationId && e.evidence_type == evidence.EvidenceType)
