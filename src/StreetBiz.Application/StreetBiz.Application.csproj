@@ -22,6 +22,8 @@
     <EmbeddedResource Include="Features\Chatbot\dish-profiles.json" LogicalName="StreetBiz.Chatbot.DishProfiles.json" />
     <EmbeddedResource Include="Features\Chatbot\need-lexicon.json" LogicalName="StreetBiz.Chatbot.NeedLexicon.json" />
     <EmbeddedResource Include="Features\Chatbot\question-bank.json" LogicalName="StreetBiz.Chatbot.QuestionBank.json" />
+    <!-- Reviewed documents the assistant retrieves (RAG). One resource per file: StreetBiz.Chatbot.Knowledge.<file>.md -->
+    <EmbeddedResource Include="Features\Chatbot\Knowledge\*.md" LogicalName="StreetBiz.Chatbot.Knowledge.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

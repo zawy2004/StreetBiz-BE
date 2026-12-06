@@ -139,7 +139,8 @@ public sealed record ChatbotMessage(string Id, string ConversationId, string Cli
     bool HasAttachments = false, IReadOnlyList<ChatbotChecklistItem>? Checklist = null, string? ResponseStyle = null,
     string? Channel = null, IReadOnlyList<string>? Suggestions = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Layout = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChatbotUnderstood? Understood = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChatbotUnderstood? Understood = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChatbotLearningTag? Learning = null);
 public sealed record ChatbotConversation(string Id, string Title, DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt, string? ActiveMessageId);
 public sealed record ChatbotPage<T>(IReadOnlyList<T> Items, string? NextCursor);
@@ -199,7 +200,8 @@ public interface IChatbotStore
         ChatbotUsage usage, CancellationToken ct);
     Task CancelAsync(ChatbotActor actor, string id, string messageId, CancellationToken ct);
     Task DeleteAsync(ChatbotActor actor, string id, CancellationToken ct);
-    Task FeedbackAsync(ChatbotActor actor, string id, string messageId, bool helpful, string? reason, CancellationToken ct);
+    /// <summary>Saves a rating and returns the one it replaced (null when first rated).</summary>
+    Task<bool?> FeedbackAsync(ChatbotActor actor, string id, string messageId, bool helpful, string? reason, CancellationToken ct);
     Task AuditToolAsync(ChatbotActor actor, string messageId, string tool, string outcome, CancellationToken ct);
     /// <summary>Spoken seconds already used today (Asia/Ho_Chi_Minh), shared by every API instance.</summary>
     Task<int> VoiceSecondsTodayAsync(long userId, CancellationToken ct);

@@ -111,6 +111,9 @@ public static class ChatbotScope
     private static readonly Lazy<string[]> DishPhrases = new(() =>
         DishNames.Value.Where(n => n.Contains(' ') || n.Length >= 5).ToArray());
 
+    /// <summary>Every on-topic word and phrase (accents removed): the words a learned question is reduced to.</summary>
+    internal static IEnumerable<string> Vocabulary => Terms.Concat(Anchors).Concat(DishNames.Value);
+
     /// <param name="question">What the user typed or said.</param>
     /// <param name="hasEarlierTurn">The conversation already holds an answered turn.</param>
     /// <param name="hasAttachment">A photo came with the message.</param>

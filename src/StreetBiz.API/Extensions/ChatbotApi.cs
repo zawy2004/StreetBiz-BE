@@ -32,6 +32,12 @@ public static class ChatbotApi
         return services;
     }
 
+    private static async Task RequireAdmin(IChatbotActorResolver actors, CancellationToken ct)
+    {
+        if ((await actors.RequireAsync(ct)).Role != "PLATFORM_ADMIN")
+            throw new ChatbotException(403, "forbidden", "Chỉ quản trị nền tảng được xem và chỉnh những gì trợ lý đã học.");
+    }
+
     public static void MapChatbotApi(this WebApplication app)
     {
         var group = app.MapGroup("/api/chatbot").WithTags("Chatbot");
@@ -88,10 +94,48 @@ public static class ChatbotApi
             if (conversation.ActiveMessageId is { } active) runtime.Cancel(active);
             return Ok(new { deleted = true }, context);
         }).RequireRateLimiting("ChatbotStorage");
-        account.MapPost("/conversations/{id}/messages/{messageId}/feedback", async (string id, string messageId, ChatbotFeedbackRequest request, IChatbotActorResolver actors, IChatbotStore store, HttpContext context, CancellationToken ct) =>
+        account.MapPost("/conversations/{id}/messages/{messageId}/feedback", async (string id, string messageId, ChatbotFeedbackRequest request, ChatbotService service, HttpContext context, CancellationToken ct) =>
         {
-            await store.FeedbackAsync(await actors.RequireAsync(ct), id, messageId, request.Helpful, request.Reason, ct);
+            await service.FeedbackAsync(id, messageId, request.Helpful, request.Reason, ct);
             return Ok(new { saved = true }, context);
+        }).RequireRateLimiting("ChatbotStorage");
+        // What the assistant has learned, for the platform admin to review and correct. Holds no user or answer data.
+        account.MapGet("/learning", async (string? role, IChatbotActorResolver actors, IChatbotLearning learning, HttpContext context, CancellationToken ct) =>
+        {
+            await RequireAdmin(actors, ct);
+            var rows = await learning.ListAsync(string.IsNullOrWhiteSpace(role) ? null : role.Trim().ToUpperInvariant(), 300, ct);
+            return Ok(rows.Select(r => new
+            {
+                r.Id, r.Role, r.Key, r.Route, description = ChatbotLearning.Describe(r.Role, r.Route), r.Uses, r.Helpful, r.Unhelpful,
+                trusted = ChatbotLearning.Good(r) && !ChatbotLearning.Bad(r), avoided = ChatbotLearning.Bad(r), r.UpdatedAt,
+            }), context);
+        }).RequireRateLimiting("ChatbotStorage");
+        // RAG index status and rebuild, for the platform admin. Lists documents and sections, never user data.
+        account.MapGet("/knowledge", async (IChatbotActorResolver actors, ChatbotRetriever retriever, HttpContext context, CancellationToken ct) =>
+        {
+            await RequireAdmin(actors, ct);
+            return Ok(new
+            {
+                retriever.Enabled, semanticReady = retriever.SemanticReady, model = retriever.Model,
+                passages = retriever.PassageCount, vectors = retriever.VectorCount, retriever.IndexedAt, retriever.LastError,
+                documents = retriever.Corpus.GroupBy(p => p.Document).Select(g => new
+                {
+                    document = g.Key, sections = g.Count(), roles = g.SelectMany(p => p.Roles).Distinct().ToArray(),
+                    version = g.Select(p => p.Version).Max(),
+                }),
+            }, context);
+        }).RequireRateLimiting("ChatbotStorage");
+        account.MapPost("/knowledge/reindex", async (IChatbotActorResolver actors, ChatbotRetriever retriever, HttpContext context, CancellationToken ct) =>
+        {
+            await RequireAdmin(actors, ct);
+            try { return Ok(new { embedded = await retriever.RebuildAsync(ct), vectors = retriever.VectorCount }, context); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            { throw new ChatbotException(503, "knowledge_index_unavailable", "Chưa dựng được chỉ mục tài liệu (thiếu khóa AI, hết hạn mức hoặc cơ sở dữ liệu chưa có bảng). Trợ lý vẫn tra cứu theo từ khóa."); }
+        }).RequireRateLimiting("ChatbotStorage");
+        account.MapDelete("/learning/{learnedId:long}", async (long learnedId, IChatbotActorResolver actors, IChatbotLearning learning, HttpContext context, CancellationToken ct) =>
+        {
+            await RequireAdmin(actors, ct);
+            return Ok(new { deleted = await learning.ForgetAsync(learnedId, ct) }, context);
         }).RequireRateLimiting("ChatbotStorage");
         app.MapChatbotVoiceApi(account);
         app.MapHub<ChatbotHub>("/hubs/chatbot", options => options.CloseOnAuthenticationExpiration = true);

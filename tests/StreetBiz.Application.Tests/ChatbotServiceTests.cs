@@ -327,6 +327,9 @@ public sealed class ChatbotServiceTests
         public readonly Mock<ISender> Sender = new();
         public readonly Mock<IChatbotPublicImages> PublicImages = new();
         public readonly Mock<IChatbotEvents> Events = new();
+        public readonly Mock<IChatbotLearning> Learning = new();
+        public IReadOnlyList<ChatbotLearnedRoute> Memory = [];
+        public ChatbotRetriever? Retriever;
         public readonly ChatbotSettings Settings = new(); public readonly ChatbotRuntime Runtime;
         public readonly ChatbotSendRequest Request = new(Guid.NewGuid().ToString(), "Giải thích cách sử dụng StreetBiz");
         public readonly ChatbotMessage User; public ChatbotMessage Saved;
@@ -344,13 +347,14 @@ public sealed class ChatbotServiceTests
             Store.Setup(s => s.SaveAsync(It.IsAny<ChatbotActor>(), It.IsAny<ChatbotMessage>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<ChatbotUsage>(), It.IsAny<CancellationToken>()))
                 .Callback((ChatbotActor _, ChatbotMessage m, string? _, string? _, ChatbotUsage _, CancellationToken _) => Saved = m).Returns(Task.CompletedTask);
             Store.Setup(s => s.MessageAsync(It.IsAny<ChatbotActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Saved);
+            Learning.Setup(l => l.RecallAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Memory);
         }
         public ChatbotService Service(params IChatbotModel[] models)
         {
             var attachments = new Mock<IChatbotAttachments>();
             attachments.Setup(a => a.ReadAsync(It.IsAny<ChatbotActor>(), It.IsAny<string[]>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Images);
             return new(Actors.Object, Store.Object, new(Sender.Object, Actors.Object, new(), TimeProvider.System, Lists.Object, Commerce), new(), models,
-                Events.Object, Runtime, Settings, TimeProvider.System, attachments.Object, PublicImages.Object);
+                Events.Object, Runtime, Settings, TimeProvider.System, attachments.Object, PublicImages.Object, Learning.Object, Retriever);
         }
         public StreetBiz.Application.Features.Commerce.ICommerceManagement? Commerce;
         public void Dispose() => Runtime.Dispose();

@@ -7,7 +7,7 @@ namespace StreetBiz.Application.Features.Chatbot;
 public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore store, ChatbotTools tools,
     ChatbotKnowledge knowledge, IEnumerable<IChatbotModel> providers, IChatbotEvents events,
     ChatbotRuntime runtime, ChatbotSettings settings, TimeProvider clock, IChatbotAttachments attachments,
-    IChatbotPublicImages? publicImages = null)
+    IChatbotPublicImages? publicImages = null, IChatbotLearning? learning = null, ChatbotRetriever? retriever = null)
 {
     private DateTimeOffset Now => clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7));
 
@@ -48,6 +48,15 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
         var exchanges = new List<ChatbotToolExchange>();
         IReadOnlyList<ChatbotImage> images = [];
         string? providerName = null, modelId = null;
+        // Learning from earlier answers (ChatbotLearning): what memory suggests, and what this turn did.
+        IReadOnlyList<ChatbotLearnedRoute> memory = [];
+        var recall = ChatbotRecall.None;
+        var experience = "";
+        string? answeredGuide = null;
+        var recalled = false;
+        var learnable = true;
+        // Retrieved reviewed passages (RAG) and the rule that comes with them; empty when there are none.
+        var ragRule = "";
         var need = ChatbotNeed.None;
         string? smallTalk = null;
         int? ordinal = null;
@@ -141,11 +150,19 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
             {
                 // Not about StreetBiz: a fixed reply, with no model call and no data lookup.
                 ChatbotTelemetry.OutOfScope.Add(1, new KeyValuePair<string, object?>("role", actor.Role));
+                learnable = false;
                 await Delta(ChatbotScope.Refusal(actor.Role), ct);
                 return await Finish();
             }
             evidence.Add(knowledge.Evidence(actor.Role, request.Content));
             images = await attachments.ReadAsync(actor, request.AttachmentIds ?? [], ct);
+            if (images.Count == 0 && request.Channel != "VOICE")
+            {
+                memory = await Memory(actor.Role, ct);
+                recall = ChatbotLearning.Recall(actor.Role, request.Content, memory);
+                experience = recall.Hint is null ? "" : "\n" + recall.Hint;
+            }
+            else learnable = false;
             if (images.Count > 0) evidence.Clear();
             // An image question must not be short-circuited by a text-only intent or page context.
             if (images.Count == 0)
@@ -219,6 +236,12 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
                     foreach (var arguments in ChatbotIntent.ArgumentSets(intent, request.Content, DateOnly.FromDateTime(Now.DateTime)))
                         await Execute(intent, arguments);
                 }
+                else if (recall.Tool is { } learnedTool)
+                {
+                    // A lookup people found right for questions like this one, run with this caller's own scope.
+                    try { await Execute(learnedTool, "{}"); recalled = true; }
+                    catch (ChatbotException ex) when (ex.Code == "resource_unavailable") { /* not available to this account now: let the model choose */ }
+                }
             }
             var history = earlier.Items
                 .Where(m => m.Status == "COMPLETED")
@@ -274,15 +297,32 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
                     factual = footer < 0 ? factual + "\n\n" + permitNote : factual.Insert(footer, "\n\n" + permitNote);
                 await Delta(factual, ct);
             }
+            else if (images.Count == 0 && request.ResponseStyle != "detailed" && recall.Guide is { } learnedGuide)
+            {
+                // The guide people rated as the answer to questions like this one.
+                answeredGuide = learnedGuide.Id; recalled = true;
+                await Delta(GuideAnswer(learnedGuide, null, request.ResponseStyle), ct);
+            }
             else if (images.Count == 0 && request.ResponseStyle != "detailed" && knowledge.Confident(actor.Role, request.Content) is { } sure)
-                await Delta(GuideAnswer(sure.Guide, sure.Next, request.ResponseStyle), ct);
+            {
+                if (recall.AvoidGuides.Contains(sure.Guide.Id))
+                    // People said this guide missed the point: ask what they need, from reviewed guides only.
+                    await Delta(ClarifyAnswer(knowledge.Search(actor.Role, request.Content, 3)), ct);
+                else
+                {
+                    answeredGuide = sure.Guide.Id;
+                    await Delta(GuideAnswer(sure.Guide, sure.Next, request.ResponseStyle), ct);
+                }
+            }
             else if (models.Length == 0)
             {
                 if (images.Count > 0) throw new ChatbotException(503, "image_unavailable", "Chưa có dịch vụ xử lý ảnh. Hãy mô tả vấn đề bằng văn bản.");
+                answeredGuide = knowledge.Search(actor.Role, request.Content, 1)[0].Id;
                 await Delta(BasicAnswer(actor, request.Content, evidence, request.ResponseStyle), ct);
             }
             else
             {
+                await AddPassages();
                 var complete = false;
                 var calls = evidence.Count(e => e.Source.Kind == "LIVE_DATA");
                 var steps = 0;
@@ -302,7 +342,7 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
                         while (availableTools.Length > 0 && steps < settings.MaxModelSteps - 1)
                         {
                             await EnsureAccess(ct);
-                            var input = new ChatbotProviderRequest(ChatbotKnowledge.SystemPrompt(actor) + "\n" + ChatbotPresentation.Instruction(request.ResponseStyle), history, request.Content,
+                            var input = new ChatbotProviderRequest(ChatbotKnowledge.SystemPrompt(actor) + "\n" + ChatbotPresentation.Instruction(request.ResponseStyle) + experience + ragRule, history, request.Content,
                                 availableTools, evidence, exchanges, false, complex, images);
                             input = Reserve(input);
                             var selection = await Generate(model, input, (_, _) => Task.CompletedTask);
@@ -373,7 +413,7 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
                         {
                             if (steps >= settings.MaxModelSteps) throw new ChatbotException(422, "model_budget", "Hãy chia câu hỏi thành các phần ngắn hơn.");
                             await Emit("status", new { code = "GENERATING", label = "Đang soạn câu trả lời…" }, ct);
-                            var input = new ChatbotProviderRequest(ChatbotKnowledge.SystemPrompt(actor) + "\n" + ChatbotPresentation.Instruction(request.ResponseStyle), history, request.Content,
+                            var input = new ChatbotProviderRequest(ChatbotKnowledge.SystemPrompt(actor) + "\n" + ChatbotPresentation.Instruction(request.ResponseStyle) + experience + ragRule, history, request.Content,
                                 [], evidence, exchanges, true, complex, images);
                             input = Reserve(input);
                             var result = await Generate(model, input, Delta);
@@ -452,11 +492,37 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
                 Suggestions = smallTalk is { } talk ? ChatbotReplies.WeatherSuggestions(talk, actor.Role, need.Language)
                     : evidence.LastOrDefault(e => e.Food is not null) is { Food: { } outcome } shownFood ? ChatbotSuggestions.ForFood(need, outcome, shownFood.Cards)
                     : ChatbotSuggestions.For(actor.Role, request.Content, evidence,
-                        evidence.Any(e => e.Tool == "help.search") ? knowledge.Search(actor.Role, request.Content, 1)[0].Id : null) };
+                        evidence.Any(e => e.Tool == "help.search") ? knowledge.Search(actor.Role, request.Content, 1)[0].Id : null, memory),
+                Learning = Tag() };
             await store.SaveAsync(actor, message, providerName, modelId, usage, ct);
+            // A route memory chose is not fresh evidence for itself; only ratings move it further.
+            if (message.Learning is { Recalled: false } tag) await Learn(actor.Role, tag, 1, 0, 0, ct);
             var saved = await store.MessageAsync(actor, conversationId, message.Id, ct);
             await Emit(saved.Status == "COMPLETED" ? "completed" : "cancelled", saved, ct);
             return new(started.Messages.UserMessage, saved);
+        }
+
+        // Only for a turn the model will answer: the deterministic answers above need no retrieval.
+        async Task AddPassages()
+        {
+            if (retriever is null || images.Count > 0) return;
+            try
+            {
+                var shown = knowledge.Search(actor.Role, request.Content).Select(g => "guide:" + g.Id).ToHashSet();
+                var hits = (await retriever.SearchAsync(actor.Role, request.Content, ct: ct))
+                    .Where(h => !shown.Contains(h.Passage.Id)).ToArray();
+                if (hits.Length == 0) return;
+                evidence.Add(ChatbotRetriever.Evidence(hits));
+                ragRule = "\n" + ChatbotRetriever.PromptRule;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { /* retrieval only helps; answer without it */ }
+        }
+
+        ChatbotLearningTag? Tag()
+        {
+            if (!learnable || ChatbotLearning.RouteOf(actor.Role, evidence, answeredGuide) is not { } route
+                || ChatbotLearning.Key(request.Content) is not { } key) return null;
+            return new(key, route, recalled);
         }
 
         // §5.3: a warmer first sentence for food suggestions, written by the text model from the top
@@ -697,6 +763,36 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
         }
     }
 
+    /// <summary>
+    /// Saves a 👍/👎 and teaches it to memory: the rating is credited to the route that produced the
+    /// answer, for questions with the same words from the same role. Changing a rating moves it.
+    /// </summary>
+    public async Task FeedbackAsync(string id, string messageId, bool helpful, string? reason, CancellationToken ct)
+    {
+        var actor = await actors.RequireAsync(ct);
+        var previous = await store.FeedbackAsync(actor, id, messageId, helpful, reason, ct);
+        if (learning is null || previous == helpful) return;
+        var message = await store.MessageAsync(actor, id, messageId, ct);
+        if (message.Learning is not { } tag || !ChatbotLearning.Replayable(actor.Role, tag.Route)) return;
+        await Learn(actor.Role, tag, 0, helpful ? 1 : previous == true ? -1 : 0, helpful ? (previous == false ? -1 : 0) : 1, ct);
+    }
+
+    private async Task<IReadOnlyList<ChatbotLearnedRoute>> Memory(string role, CancellationToken ct)
+    {
+        if (learning is null) return [];
+        // Memory only helps: if it cannot be read (an older database), answer as before.
+        try { return await learning.RecallAsync(role, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return []; }
+    }
+
+    private async Task Learn(string role, ChatbotLearningTag tag, int uses, int helpful, int unhelpful, CancellationToken ct)
+    {
+        if (learning is null) return;
+        // A lesson that cannot be saved must never fail the answer it came from.
+        try { await learning.RecordAsync(role, tag.Key, tag.Route, uses, helpful, unhelpful, ct); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { }
+    }
+
     private static bool IsFood(ChatbotEvidence evidence) => evidence.Tool is "public.food" or "public.food_suggest";
 
     /// <summary>Earlier questions with the dishes their answers showed, oldest first, for follow-ups like "rẻ hơn".</summary>
@@ -848,6 +944,15 @@ public sealed class ChatbotService(IChatbotActorResolver actors, IChatbotStore s
             : guide.Text;
         return $"**{guide.Title}**\n\n{text}" + (next is null ? "" : $"\n\nCó thể bạn cũng quan tâm: **{next.Title}**.");
     }
+
+    /// <summary>
+    /// For a question whose usual guide was rated as not answering it: the related reviewed guides in
+    /// one line each, and a request to say which part is needed. No model, so nothing is invented.
+    /// </summary>
+    private static string ClarifyAnswer(IReadOnlyList<ChatbotGuide> guides) =>
+        "Câu hỏi này có thể thuộc vài phần khác nhau; mình muốn trả lời đúng điều bạn cần:\n\n"
+        + string.Join("\n", guides.Select(g => $"- **{g.Title}**: {g.Text.Split(". ", 2)[0].TrimEnd('.')}."))
+        + "\n\nBạn đang cần phần nào, hoặc đang gặp tình huống cụ thể gì (đang ở màn hình nào, đã làm đến bước nào)?";
 
     /// <summary>What an empty result means for the newer role lookups, said plainly instead of "no matching record".</summary>
     private static string? Empty(string tool) => tool switch

@@ -49,3 +49,30 @@ public sealed class ChatbotAuditRecord
     public long actor_id { get; set; }
     public DateTime timestamp { get; set; }
 }
+
+/// <summary>One learned route: which permitted lookup or guide answered questions with these words, and how it was rated.</summary>
+public sealed class ChatbotLearnedRouteRecord
+{
+    public long learned_route_id { get; set; }
+    public string role { get; set; } = "";
+    public string question_key { get; set; } = "";
+    public string route { get; set; } = "";
+    public int uses { get; set; }
+    public int helpful { get; set; }
+    public int unhelpful { get; set; }
+    public DateTime created_at { get; set; }
+    public DateTime updated_at { get; set; }
+}
+
+/// <summary>The stored embedding of one reviewed passage (RAG). The text itself lives in the code's corpus.</summary>
+public sealed class ChatbotKnowledgeChunkRecord
+{
+    public long chunk_id { get; set; }
+    public string content_hash { get; set; } = "";
+    public string embedding_model { get; set; } = "";
+    public string passage_id { get; set; } = "";
+    public string section { get; set; } = "";
+    public int dimensions { get; set; }
+    public byte[] embedding { get; set; } = [];
+    public DateTime created_at { get; set; }
+}
