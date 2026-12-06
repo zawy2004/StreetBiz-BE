@@ -1191,7 +1191,7 @@ GO
 UPDATE BusinessRegistrations SET
     id_type = 'CCCD', id_number = '048185000001', id_issued_date = '2021-05-20',
     id_issued_place = N'Cục Cảnh sát QLHC về TTXH', owner_date_of_birth = '1985-03-12',
-    owner_gender = N'Nữ', owner_ethnicity = N'Kinh',
+    owner_gender = N'FEMALE', owner_ethnicity = N'Kinh',
     permanent_address = N'123 Bạch Đằng, Phường Hải Châu, Đà Nẵng',
     contact_address = N'123 Bạch Đằng, Phường Hải Châu, Đà Nẵng',
     business_line = N'Bán lẻ bánh mì, xôi ăn sáng', business_line_code = '5610',
@@ -1205,7 +1205,7 @@ WHERE registration_id = 1 AND id_number IS NULL;
 UPDATE BusinessRegistrations SET
     id_type = 'CCCD', id_number = '048185000001', id_issued_date = '2021-05-20',
     id_issued_place = N'Cục Cảnh sát QLHC về TTXH', owner_date_of_birth = '1985-03-12',
-    owner_gender = N'Nữ', owner_ethnicity = N'Kinh',
+    owner_gender = N'FEMALE', owner_ethnicity = N'Kinh',
     permanent_address = N'123 Bạch Đằng, Phường Hải Châu, Đà Nẵng',
     contact_address = N'45 Bạch Đằng, Phường Hải Châu, Đà Nẵng',
     business_line = N'Bún chả, nem cua bể', business_line_code = '5610',
@@ -1219,7 +1219,7 @@ WHERE registration_id = 9 AND id_number IS NULL;
 UPDATE BusinessRegistrations SET
     id_type = 'CCCD', id_number = '048079000002', id_issued_date = '2022-01-15',
     id_issued_place = N'Cục Cảnh sát QLHC về TTXH', owner_date_of_birth = '1979-11-02',
-    owner_gender = N'Nam', owner_ethnicity = N'Kinh',
+    owner_gender = N'MALE', owner_ethnicity = N'Kinh',
     permanent_address = N'56 Lê Duẩn, Phường Hải Châu, Đà Nẵng',
     contact_address = N'56 Lê Duẩn, Phường Hải Châu, Đà Nẵng',
     business_line = N'Bán nước mía, nước ép trái cây', business_line_code = '5630',
@@ -1231,7 +1231,7 @@ WHERE registration_id = 2 AND id_number IS NULL;
 UPDATE BusinessRegistrations SET
     id_type = 'CCCD', id_number = '048079000002', id_issued_date = '2022-01-15',
     id_issued_place = N'Cục Cảnh sát QLHC về TTXH', owner_date_of_birth = '1979-11-02',
-    owner_gender = N'Nam', owner_ethnicity = N'Kinh',
+    owner_gender = N'MALE', owner_ethnicity = N'Kinh',
     permanent_address = N'56 Lê Duẩn, Phường Hải Châu, Đà Nẵng',
     contact_address = N'56 Lê Duẩn, Phường Hải Châu, Đà Nẵng',
     business_line = N'Bán nước ép trái cây lưu động', business_line_code = '5630',
@@ -1245,7 +1245,7 @@ WHERE registration_id = 10 AND id_number IS NULL;
 UPDATE BusinessRegistrations SET
     id_type = 'CCCD', id_number = '048079000002', id_issued_date = '2021-09-09',
     id_issued_place = N'Cục Cảnh sát QLHC về TTXH', owner_date_of_birth = '1990-07-25',
-    owner_gender = N'Nam', owner_ethnicity = N'Kinh',
+    owner_gender = N'MALE', owner_ethnicity = N'Kinh',
     permanent_address = N'9 Trần Phú, Phường Hải Châu, Đà Nẵng',
     contact_address = N'9 Trần Phú, Phường Hải Châu, Đà Nẵng',
     business_line = N'Bán bún, phở gánh', business_line_code = '5610',
