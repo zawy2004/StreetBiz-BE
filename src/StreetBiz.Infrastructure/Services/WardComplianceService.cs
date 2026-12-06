@@ -21,6 +21,7 @@ using StreetBiz.Application.Features.WardCompliance;
 using StreetBiz.Application.Features.WardConfiguration;
 using StreetBiz.Application.Features.WardSlots;
 using StreetBiz.Infrastructure.Persistence;
+using StreetBiz.Infrastructure.Persistence.Repositories;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
 
 namespace StreetBiz.Infrastructure.Services;
@@ -700,6 +701,21 @@ public sealed class WardComplianceService(
             {
                 throw new DomainRuleException(
                     string.Format(RegMessages.MissingRequiredEvidence, string.Join(", ", missing)));
+            }
+
+            // One household business per person: the owner and every member must not already stand
+            // in another account's approved household business. The officer may see which file.
+            var identities = await HouseholdIdentityConflicts.IdentitiesOfAsync(db, registrationId, ct);
+            if (identities is not null)
+            {
+                var taken = await HouseholdIdentityConflicts.FindAsync(
+                    db, identities.VendorId, identities.All, HouseholdIdentityConflicts.ApprovedOnly, ct);
+                if (taken.Count > 0)
+                {
+                    throw new DomainRuleException(string.Format(
+                        RegMessages.OneHouseholdPerPersonApprovalBlocked,
+                        string.Join(", ", taken.Select(id => $"#{id}"))));
+                }
             }
         }
 

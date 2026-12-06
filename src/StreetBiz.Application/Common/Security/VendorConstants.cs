@@ -120,6 +120,16 @@ public static class RegMessages
     public const string DraftSaved = "Đã lưu bản nháp hồ sơ đăng ký.";
     public const string SelectVendorType = "Vui lòng chọn loại hình kinh doanh.";                      // MSG10
     public const string DuplicatePending = "Bạn đang có một hồ sơ chờ xét duyệt. Vui lòng chờ kết quả hoặc rút hồ sơ đó trước."; // BR-09
+
+    // Mỗi cá nhân / thành viên hộ gia đình chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc.
+    // The vendor never learns whose registration holds the number: that is another person's data.
+    public const string OneHouseholdPerPerson =
+        "Số CCCD của chủ hộ hoặc của một thành viên hộ gia đình trong hồ sơ này đã đứng tên trong hồ sơ hộ kinh doanh của một tài khoản khác. " +
+        "Mỗi cá nhân hoặc thành viên hộ gia đình chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc; vi phạm có thể bị xử phạt hành chính và buộc khắc phục hậu quả. " +
+        "Vui lòng kiểm tra lại thông tin, hoặc liên hệ UBND phường nếu số CCCD bị sử dụng sai.";
+    public const string OneHouseholdPerPersonApprovalBlocked =
+        "Không thể duyệt: số CCCD của chủ hộ hoặc thành viên hộ gia đình trong hồ sơ này đã đứng tên hộ kinh doanh đã được duyệt của một tài khoản khác (hồ sơ {0}). " +
+        "Mỗi cá nhân hoặc thành viên hộ gia đình chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc. Vui lòng từ chối hoặc yêu cầu bổ sung thông tin.";
     public const string FixedNeedsAddress = "Cửa hàng cố định cần nhập địa chỉ kinh doanh.";           // BR-07
     public const string UploadValidDocument = "Vui lòng tải lên giấy tờ tuỳ thân hoặc giấy phép kinh doanh hợp lệ."; // MSG14
     public const string NotEditable = "Hồ sơ không thể chỉnh sửa vì {0}.";                             // MSG62

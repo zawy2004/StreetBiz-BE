@@ -30,6 +30,12 @@ public sealed class FileRegistrationCommandHandler(
             throw new ConflictException(RegMessages.DuplicatePending);
         }
 
+        // One household business per person: no CCCD on this file may already stand in another account's.
+        if (await repository.HasHouseholdIdentityConflictAsync(request.RegistrationId, null, cancellationToken))
+        {
+            throw new ConflictException(RegMessages.OneHouseholdPerPerson);
+        }
+
         // BR-07: the documents the vendor type requires must be on file before it can be filed.
         var attached = (await repository.ListEvidenceAsync(request.RegistrationId, cancellationToken))
             .Select(e => e.EvidenceType)

@@ -262,4 +262,116 @@ public sealed class BusinessRegistrationRepositoryTests
         Assert.Equal(new DateTime(2026, 11, 1, 3, 0, 0, DateTimeKind.Utc), stored.biometric_consent_at);
         Clock.UtcNow = new DateTime(2026, 11, 1, 3, 0, 0, DateTimeKind.Utc);
     }
+
+    // ---- One household business per person (CCCD of the owner or any member, across accounts) ----
+
+    private const string TakenId = "048090001234";
+
+    private static async Task GiveRegistrationA(SqliteTestDatabase db, string status, string? ownerId = null, string? memberId = null)
+    {
+        using var ctx = db.NewContext();
+        var a = await ctx.BusinessRegistrations.SingleAsync(r => r.registration_id == RegistrationA);
+        a.registration_status = status;
+        a.id_number = ownerId;
+        if (memberId is not null)
+        {
+            ctx.BusinessRegistrationHouseholdMembers.Add(new()
+            {
+                registration_id = RegistrationA, full_name = "Thành viên A", id_number = memberId, created_at = Clock.UtcNow,
+            });
+        }
+
+        await ctx.SaveChangesAsync();
+    }
+
+    private static async Task SetOwnerId(SqliteTestDatabase db, long registrationId, string idNumber)
+    {
+        using var ctx = db.NewContext();
+        (await ctx.BusinessRegistrations.SingleAsync(r => r.registration_id == registrationId)).id_number = idNumber;
+        await ctx.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(RegistrationStatuses.Submitted)]
+    [InlineData(RegistrationStatuses.UnderReview)]
+    [InlineData(RegistrationStatuses.MoreInformationRequired)]
+    [InlineData(RegistrationStatuses.Approved)]
+    public async Task An_owner_already_heading_another_accounts_live_household_is_a_conflict(string status)
+    {
+        var (db, repo, id) = await Draft();
+        using var _ = db;
+        await GiveRegistrationA(db, status, ownerId: TakenId);
+        await SetOwnerId(db, id, TakenId);
+
+        Assert.True(await repo.HasHouseholdIdentityConflictAsync(id, null, default));
+    }
+
+    [Theory]
+    [InlineData(RegistrationStatuses.Draft)]
+    [InlineData(RegistrationStatuses.Rejected)]
+    [InlineData(RegistrationStatuses.Withdrawn)]
+    public async Task A_draft_rejected_or_withdrawn_household_elsewhere_holds_no_one(string status)
+    {
+        var (db, repo, id) = await Draft();
+        using var _ = db;
+        await GiveRegistrationA(db, status, ownerId: TakenId);
+        await SetOwnerId(db, id, TakenId);
+
+        Assert.False(await repo.HasHouseholdIdentityConflictAsync(id, null, default));
+    }
+
+    [Fact]
+    public async Task A_household_member_counts_on_either_side()
+    {
+        // This file's member is the head of A's household.
+        var (db, repo, id) = await Draft(new NewHouseholdMember("Nguyễn Văn B", null, TakenId, "Chồng", null));
+        using var _ = db;
+        await GiveRegistrationA(db, RegistrationStatuses.Approved, ownerId: TakenId);
+        Assert.True(await repo.HasHouseholdIdentityConflictAsync(id, null, default));
+
+        // This file's owner is a member of B's household.
+        var (db2, repo2, id2) = await Draft();
+        using var __ = db2;
+        await GiveRegistrationA(db2, RegistrationStatuses.Approved, memberId: TakenId);
+        await SetOwnerId(db2, id2, TakenId);
+        Assert.True(await repo2.HasHouseholdIdentityConflictAsync(id2, null, default));
+    }
+
+    [Fact]
+    public async Task The_same_accounts_other_storefronts_are_not_a_conflict()
+    {
+        var (db, repo, id) = await Draft();
+        using var _ = db;
+        var second = await repo.CreateAsync(VendorC, Data(name: "Quán C 2"), default);
+        await SetOwnerId(db, id, TakenId);
+        await SetOwnerId(db, second, TakenId);
+        await repo.SetStatusAsync(second, RegistrationStatuses.Approved, default);
+
+        Assert.False(await repo.HasHouseholdIdentityConflictAsync(id, null, default));
+    }
+
+    [Fact]
+    public async Task A_members_number_is_stored_without_surrounding_spaces()
+    {
+        var (db, _, id) = await Draft(new NewHouseholdMember("Nguyễn Văn B", null, " 04809000123 ", "Chồng", null),
+            new NewHouseholdMember("Trần Thị C", null, "   ", "Con", null));
+        using var __ = db;
+
+        var stored = await db.NewContext().BusinessRegistrationHouseholdMembers
+            .Where(m => m.registration_id == id).OrderBy(m => m.full_name).Select(m => m.id_number).ToListAsync();
+        Assert.Equal(new[] { "04809000123", null }, stored);
+    }
+
+    [Fact]
+    public async Task Members_about_to_be_saved_replace_the_stored_ones()
+    {
+        var (db, repo, id) = await Draft(new NewHouseholdMember("Nguyễn Văn B", null, TakenId, "Chồng", null));
+        using var _ = db;
+        await GiveRegistrationA(db, RegistrationStatuses.Approved, ownerId: TakenId);
+
+        Assert.False(await repo.HasHouseholdIdentityConflictAsync(id, [], default));
+        Assert.False(await repo.HasHouseholdIdentityConflictAsync(id, [null, "  "], default));
+        Assert.True(await repo.HasHouseholdIdentityConflictAsync(id, ["048090009999", " " + TakenId + " "], default));
+        Assert.False(await repo.HasHouseholdIdentityConflictAsync(999, null, default));
+    }
 }
