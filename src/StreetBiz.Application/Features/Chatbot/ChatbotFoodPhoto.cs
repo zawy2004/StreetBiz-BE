@@ -88,6 +88,9 @@ public static class ChatbotFoodPhoto
 
     public static string SynonymsVersion => Synonyms.Value.Version;
 
+    /// <summary>The curated groups, first name of each group being the usual one.</summary>
+    public static IReadOnlyList<string[]> SynonymGroups() => Synonyms.Value.Groups;
+
     /// <summary>Every curated dish name, for the scope gate: a bare "bún chả" is a food question.</summary>
     public static IReadOnlyList<string> KnownDishNames() => Synonyms.Value.Groups.SelectMany(g => g).ToArray();
 

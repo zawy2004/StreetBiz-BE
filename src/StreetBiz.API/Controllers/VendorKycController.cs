@@ -8,10 +8,10 @@ namespace StreetBiz.API.Controllers;
 
 /// <summary>
 /// REG-02 eKYC helpers used while the registration wizard is being filled in: read the
-/// applicant's CCCD to pre-fill the Mẫu số 01 fields, and compare their portrait against the
-/// photo on that card.
+/// applicant's CCCD to pre-fill the Mẫu số 01 fields, and check that their portrait was taken of
+/// a live person.
 ///
-/// Both routes spend real FPT.AI credits per call, so both are [Authorize]d, vendor-only
+/// Both routes spend real VNPT eKYC requests per call, so both are [Authorize]d, vendor-only
 /// (enforced in the handlers via IVendorContext) and rate limited per account.
 /// </summary>
 [ApiController]
@@ -27,10 +27,10 @@ public sealed class VendorKycController(ISender sender) : ControllerBase
         CancellationToken ct) =>
         Ok(await sender.Send(request, ct));
 
-    /// <summary>Portrait ↔ CCCD photo comparison. Decision support only (BR-41).</summary>
-    [HttpPost("face-match")]
-    public async Task<ActionResult<KycFaceMatchResult>> MatchFace(
-        [FromBody] MatchKycFaceCommand request,
+    /// <summary>Liveness of the portrait. Decision support only (BR-41): it does not say whose face it is.</summary>
+    [HttpPost("liveness")]
+    public async Task<ActionResult<KycLivenessResult>> CheckLiveness(
+        [FromBody] CheckKycLivenessCommand request,
         CancellationToken ct) =>
         Ok(await sender.Send(request, ct));
 }

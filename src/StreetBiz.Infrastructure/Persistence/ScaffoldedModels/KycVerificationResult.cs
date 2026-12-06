@@ -3,7 +3,7 @@ using System;
 namespace StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
 
 /// <summary>
-/// One recorded eKYC check (CCCD OCR or face match), written where it is computed so the
+/// One recorded eKYC check (CCCD OCR or liveness), written where it is computed so the
 /// reviewing officer reads a server-side score rather than one the client claimed.
 /// Schema: see db/StreetBiz_SQL_Server.sql.
 /// </summary>

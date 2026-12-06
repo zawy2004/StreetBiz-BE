@@ -61,7 +61,7 @@ Workflow: [`.github/workflows/deploy-vps.yml`](../.github/workflows/deploy-vps.y
 | **Trang web trên Vercel** | Project StreetBiz-FE đã deploy, ví dụ `https://streetbiz.vercel.app`. |
 | **Trên máy Windows của bạn** | **Git Bash** (cài cùng Git for Windows): có sẵn `ssh`, `ssh-keygen`, `ssh-keyscan`, `scp`. |
 | **Quyền admin repo GitHub** | Để thêm secret và environment cho StreetBiz-BE. |
-| Tuỳ chọn | Cổng gửi SMS (để có OTP), tài khoản payOS (chuyển khoản VietQR), khoá API AI (FPT.AI, Gemini, Groq). |
+| Tuỳ chọn | Cổng gửi SMS (để có OTP), tài khoản payOS (chuyển khoản VietQR), khoá API AI (VNPT eKYC, Gemini, Groq). |
 
 Ghi lại các giá trị sau, các bước sau dùng đến:
 
@@ -260,7 +260,7 @@ Khi cổng SMS lỗi, mã vừa tạo bị huỷ để người dùng xin lại 
 
 | Biến | Khi nào cần |
 |---|---|
-| `AiCompliance__FptAi__ApiKey`, `AiCompliance__FptAi__ApiUrl` | Đọc CCCD (eKYC) khi đăng ký hộ kinh doanh. |
+| `AiCompliance__Vnpt__TokenId`, `AiCompliance__Vnpt__TokenKey`, `AiCompliance__Vnpt__AccessToken` | Đọc CCCD và kiểm tra người thật (eKYC, VNPT "Bảo mật mức 1") khi đăng ký hộ kinh doanh. Access token hết hạn thì đọc CCCD chuyển sang Gemini, kiểm tra người thật báo "chưa kiểm tra được" ([auth-vendor-onboarding.md](auth-vendor-onboarding.md)). |
 | `AiCompliance__Gemini__ApiKeys__0`, `AiCompliance__Gemini__Model`, `AiCompliance__Groq__ApiKeys__0`, `AiCompliance__Groq__Model` | Kiểm tra hồ sơ bằng AI và chatbot. **Khoá nào cũng cần tên model đi kèm.** |
 | `Alerts__DiscordWebhookUrl` | Báo lỗi thanh toán vào một kênh Discord ([payos-payments.md](payos-payments.md)). |
 | `Geolocation__Boundaries__…` | Ranh giới phường đã xác minh ([ward-slot-workflows.md](ward-slot-workflows.md)). Thiếu thì kiểm tra vị trí trả 503. |

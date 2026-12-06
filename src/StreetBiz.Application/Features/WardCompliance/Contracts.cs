@@ -71,7 +71,7 @@ public sealed record WardEnrollmentDetailDto(
     DateTime? IdentityVerifiedAt,
     string? IdentityVerifiedByName,
     string? IdentityVerificationNote,
-    /// <summary>Server-recorded eKYC scores (CCCD OCR, face match) for this registration.
+    /// <summary>Server-recorded eKYC scores (CCCD OCR, liveness) for this registration.
     /// Evidence for the officer's own decision -- never a substitute for it.</summary>
     IReadOnlyList<KycCheckRecord> KycChecks,
     /// <summary>X01: the vendor filled this in with the voice assistant and accepted its draft

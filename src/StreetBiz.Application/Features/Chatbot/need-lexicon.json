@@ -1,0 +1,72 @@
+{
+  "version": "2026-12-05",
+  "note": "Phrases (accents removed, matched as whole words) that tell what a person wants to eat or drink. Many short Vietnamese words collide once accents are gone ('mưa' and 'mua', 'đói' and 'đổi', 'vội' and 'với', 'chay' and 'chạy'), so only phrases that are unambiguous in a food question are listed. English phrases serve tourists.",
+  "intent": [
+    "an gi", "an j", "an chi", "an mon gi", "an mon nao", "an cai gi", "nen an", "uong gi", "uong j", "uong chi", "nen uong",
+    "kiem gi an", "kiem gi bo bung", "bo bung", "lot da", "lot bung", "goi y mon", "goi y do an", "goi y quan", "goi y mon an",
+    "goi y do uong", "mon gi", "mon nao", "an o dau", "an cho am", "them an", "dang them", "doi bung", "doi qua", "dang doi",
+    "doi roi", "doi meo", "hoi doi", "muon an", "muon uong", "do an", "do uong", "an sang", "an trua", "an toi", "an khuya",
+    "an vat", "an dem", "an xe", "di an", "an nhe", "an chay", "mon chay", "mon nuoc", "dac san", "quan nao ngon",
+    "an gi ngon", "co gi ngon", "mon ngon", "hom nay an", "toi nay an", "giai nhiet", "giai khat", "nuoc uong", "mon nong",
+    "do nong", "mon mat", "do mat", "quan an", "quan nao", "an no", "uong cho", "an cho",
+    "what to eat", "what should i eat", "where to eat", "something to eat", "what to drink", "street food", "hungry",
+    "recommend food", "recommend a dish", "local food", "food near"
+  ],
+  "traits": {
+    "hot": ["mon nong", "do nong", "an nong", "nong hoi", "nong nong", "am bung", "cho am", "am nguoi", "am ap", "nong sot", "something hot", "hot food", "warm food", "warm up"],
+    "soup": ["mon nuoc", "co nuoc", "nuoc dung", "an nuoc", "do nuoc", "mon co nuoc", "soup", "noodle soup", "broth"],
+    "cool": ["mat lanh", "giai nhiet", "giai khat", "do mat", "mon mat", "cho mat", "uong mat", "an mat", "mat mat", "mat me", "cold drink", "refreshing", "cool down"],
+    "light": ["nhe bung", "an nhe", "thanh dam", "de tieu", "it dau mo", "mon nhe", "do nhe", "lanh manh", "light", "healthy"],
+    "filling": ["no lau", "an no", "chac bung", "cho no", "no bung", "an chac", "an cho no", "filling", "big meal"],
+    "spicy": ["an cay", "mon cay", "do cay", "cay cay", "thich cay", "spicy"],
+    "vegetarian": ["an chay", "mon chay", "do chay", "chay tinh", "quan chay", "vegetarian", "vegan"],
+    "sweet": ["do ngot", "an ngot", "mon ngot", "trang mieng", "an trang mieng", "dessert", "something sweet"],
+    "snack": ["an vat", "an choi", "an xe", "mon an vat", "do an vat", "snack"],
+    "drink": ["do uong", "nuoc uong", "thuc uong", "giai khat", "uong gi", "uong j", "uong chi", "nen uong", "muon uong", "uong cho", "drink", "beverage"],
+    "local": ["dac san", "dac trung", "mon dia phuong", "dan da nang", "mon da nang", "mon dac san", "dac san da nang", "local food", "local specialty", "local dish"],
+    "seafood": ["hai san", "an oc", "seafood"],
+    "grilled": ["do nuong", "mon nuong", "an nuong", "bbq", "grilled"],
+    "quick": ["an nhanh", "nhanh gon", "mang di", "mon nhanh", "quick bite", "take away", "takeaway"]
+  },
+  "avoid": {
+    "spicy": ["khong cay", "k cay", "ko cay", "hong cay", "khong an cay", "khong an duoc cay", "so cay", "it cay", "kieng cay", "khong an duoc do cay", "not spicy", "no spicy", "non spicy", "mild"],
+    "seafood": ["khong hai san", "khong an hai san", "di ung hai san", "kieng hai san", "khong an tom", "khong an ca", "no seafood", "allergic to seafood"],
+    "meat": ["khong an thit", "kieng thit", "an chay", "mon chay", "do chay", "chay tinh", "quan chay", "vegetarian", "vegan", "no meat"],
+    "sweet": ["khong ngot", "it ngot", "kieng ngot", "khong an ngot", "khong an do ngot", "no sugar", "not sweet"]
+  },
+  "contexts": {
+    "cold": ["lanh qua", "troi lanh", "ret qua", "troi ret", "ret", "se lanh", "lanh buot", "gio lanh", "troi mua", "mua phun", "mua lanh", "mua bao", "lanh lanh", "lanh the", "lanh vay", "lanh ghe", "hoi lanh", "i m cold", "im cold", "it s cold", "its cold", "cold today", "raining", "rainy"],
+    "hotweather": ["nong qua", "troi nong", "nong buc", "oi buc", "oi nong", "nang nong", "nong nuc", "nang gat", "nong the", "nong vay", "nong ghe", "hoi nong", "i m hot", "it s hot", "its hot", "hot today", "so hot", "too hot"],
+    "tired": ["met qua", "met moi", "dang met", "hoi met", "bi om", "dang om", "bi cam", "cam cum", "khong khoe", "tired", "not feeling well"],
+    "hungry": ["doi bung", "doi qua", "dang doi", "doi roi", "doi meo", "hoi doi", "doi lam", "hungry", "starving"],
+    "rush": ["dang voi", "voi qua", "voi di", "dang gap", "gap qua", "tre gio", "it thoi gian", "in a hurry", "no time"],
+    "broke": ["it tien", "het tien", "cuoi thang", "tiet kiem", "sinh vien", "gia re", "binh dan", "re thoi", "re re", "cheap", "budget", "on a budget"]
+  },
+  "meals": {
+    "breakfast": ["an sang", "bua sang", "buoi sang", "sang nay", "diem tam", "sang som", "breakfast"],
+    "lunch": ["an trua", "bua trua", "buoi trua", "trua nay", "trua", "lunch"],
+    "afternoon": ["an chieu", "buoi chieu", "xe chieu", "chieu nay", "an xe"],
+    "dinner": ["an toi", "bua toi", "buoi toi", "toi nay", "chieu toi", "dinner", "tonight"],
+    "late": ["an khuya", "khuya", "dem nay", "nua dem", "an dem", "bua khuya", "late night", "midnight"]
+  },
+  "notFood": ["don hang", "don cua toi", "don toi", "thanh toan", "khieu nai", "phan anh", "giay phep", "dang ky", "hoan tien", "hoa don",
+    "bao cao", "cach dat", "dat mon the nao", "dat mon nhu the nao", "huong dan", "tai khoan", "mat khau", "ma nhan", "gio hang",
+    "my order", "refund", "complaint", "permit", "sign up", "register"],
+  "notWeather": ["tu lanh", "kho lanh", "ngan lanh", "lanh lung", "nong ruot", "nong nay", "nong tinh", "nong long", "dau nong", "sot nong", "nong san", "nong thon", "nong nghiep", "nong dan", "nong do", "hien lanh", "an lanh", "lanh dao", "lanh tho", "lanh su"],
+  "near": ["gan day", "gan toi", "gan nha", "gan nhat", "gan minh", "gan em", "o gan", "quanh day", "xung quanh", "quanh khu", "gan khu", "gan truong", "gan cho", "nearby", "near me", "close by", "around here"],
+  "anyTime": ["ke ca quan chua mo", "ca quan dang dong", "ngay mai", "mai an", "any time", "tomorrow"],
+  "followups": {
+    "cheaper": ["re hon", "gia re hon", "mem hon", "re nua", "cheaper"],
+    "nearer": ["gan hon", "gan nua", "closer"],
+    "other": ["mon khac", "cai khac", "quan khac", "con mon nao", "con gi nua", "goi y them", "xem them", "khac di", "con nua khong", "them mon khac", "other dishes", "something else", "more options"]
+  },
+  "ordinals": {
+    "1": ["thu nhat", "dau tien", "so 1", "thu 1", "first"],
+    "2": ["thu hai", "thu 2", "so 2", "second"],
+    "3": ["thu ba", "thu 3", "so 3", "third"],
+    "4": ["thu tu", "thu 4", "so 4", "fourth"],
+    "5": ["thu nam", "thu 5", "so 5", "fifth"],
+    "6": ["thu sau", "thu 6", "so 6", "sixth"]
+  },
+  "english": ["what", "eat", "food", "drink", "where", "should", "near", "cheap", "the", "want", "some", "something", "is", "today", "me", "please", "recommend", "hungry", "cold", "hot", "spicy", "dish", "dishes"]
+}

@@ -14,7 +14,8 @@ namespace StreetBiz.Infrastructure.Services;
 
 /// <summary>
 /// AI Compliance Service combining:
-/// 1. Google Gemini (Multimodal Vision): OCR for Vietnamese CCCD and sidewalk encroachment detection.
+/// 1. VNPT eKYC for Vietnamese CCCD OCR, with Google Gemini (Multimodal Vision) as its fallback
+///    and for sidewalk encroachment detection.
 /// 2. Groq LLM (Ultra-fast Llama 3.3): Legal citation classification, penalty drafting, and vendor assistant.
 /// </summary>
 public sealed class AiComplianceService : IAiComplianceService
@@ -28,6 +29,7 @@ public sealed class AiComplianceService : IAiComplianceService
     private readonly ILogger<AiComplianceService> _logger;
     private readonly IFileStorage? _fileStorage;
     private readonly GeminiVisionClient _geminiVision;
+    private readonly VnptEkycClient? _vnptEkyc;
     private readonly ApiKeyPool _groqKeyPool;
     private readonly ApiKeyPool _geminiKeyPool;
 
@@ -37,13 +39,15 @@ public sealed class AiComplianceService : IAiComplianceService
         ILogger<AiComplianceService> logger,
         AiKeyPools keyPools,
         GeminiVisionClient geminiVision,
-        IFileStorage? fileStorage = null)
+        IFileStorage? fileStorage = null,
+        VnptEkycClient? vnptEkyc = null)
     {
         _httpClient = httpClient;
         _configuration = configuration;
         _logger = logger;
         _fileStorage = fileStorage;
         _geminiVision = geminiVision;
+        _vnptEkyc = vnptEkyc;
 
         // keyPools is a Singleton (see AiKeyPools' remarks) so the round-robin counter
         // survives across requests -- this service itself is Transient (AddHttpClient).
@@ -51,92 +55,60 @@ public sealed class AiComplianceService : IAiComplianceService
         _geminiKeyPool = keyPools.Gemini;
     }
 
-    #region Hybrid KYC: FPT.AI (Primary) + Gemini Vision (Fallback)
-    private async Task<(bool Success, AiIdExtractionResult? Result)> CallFptAiIdRecognitionAsync(
+    #region Hybrid KYC: VNPT eKYC (Primary) + Gemini Vision (Fallback)
+    /// <summary>
+    /// Reads the front of the CCCD with VNPT eKYC (see VnptEkycClient). Null means "no usable
+    /// reading": VNPT not configured, token expired, quota, down, or the photo refused -- the
+    /// caller then asks Gemini. The ward's check reads the front only: it compares the number,
+    /// name and address, which are all printed there.
+    /// </summary>
+    private async Task<AiIdExtractionResult?> ReadIdCardViaVnptAsync(
         byte[] imageBytes, string mimeType, CancellationToken ct)
     {
-        var fptApiKey = _configuration["AiCompliance:FptAi:ApiKey"]?.Trim();
-        if (string.IsNullOrWhiteSpace(fptApiKey))
+        if (_vnptEkyc is null || !_vnptEkyc.IsConfigured)
         {
-            return (false, null);
+            return null;
         }
 
-        var apiUrl = _configuration["AiCompliance:FptAi:ApiUrl"]?.Trim();
-        if (string.IsNullOrWhiteSpace(apiUrl))
+        var upload = await _vnptEkyc.UploadAsync((imageBytes, mimeType), "cccd-mat-truoc", ct);
+        if (upload.Outcome != VnptEkycClient.Outcome.Answered)
         {
-            apiUrl = "https://api.fpt.ai/vision/idr/vnm";
+            _logger.LogInformation("VNPT eKYC could not take the CCCD photo. Falling back to Gemini Vision...");
+            return null;
         }
 
-        try
+        var answer = await _vnptEkyc.PostAsync("/ai/v1/ocr/id/front", new JsonObject
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
-            request.Headers.Add("api-key", fptApiKey);
-
-            using var content = new MultipartFormDataContent();
-            var imageContent = new ByteArrayContent(imageBytes);
-            imageContent.Headers.ContentType = new MediaTypeHeaderValue(mimeType);
-            content.Add(imageContent, "image", "id_card.jpg");
-            request.Content = content;
-
-            var response = await _httpClient.SendAsync(request, ct);
-            var responseBody = await response.Content.ReadAsStringAsync(ct);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning(
-                    "FPT.AI ID Recognition HTTP call failed with code {StatusCode}: {Error}. Falling back to Gemini Vision...",
-                    response.StatusCode,
-                    ProviderLogText.ErrorSummary(responseBody));
-                return (false, null);
-            }
-
-            var doc = JsonNode.Parse(responseBody);
-            var errorCode = doc?["errorCode"]?.GetValue<int?>() ?? -1;
-            if (errorCode != 0)
-            {
-                var errorMsg = doc?["errorMessage"]?.GetValue<string?>() ?? "Unknown FPT error";
-                _logger.LogWarning(
-                    "FPT.AI ID Recognition returned errorCode {ErrorCode}: {ErrorMessage}. Falling back to Gemini Vision...",
-                    errorCode,
-                    errorMsg);
-                return (false, null);
-            }
-
-            var dataArr = doc?["data"]?.AsArray();
-            if (dataArr == null || dataArr.Count == 0)
-            {
-                _logger.LogWarning("FPT.AI ID Recognition returned empty data. Falling back to Gemini Vision...");
-                return (false, null);
-            }
-
-            var item = dataArr[0];
-            var idNumber = item?["id"]?.GetValue<string?>();
-            var fullName = item?["name"]?.GetValue<string?>();
-            var address = item?["address"]?.GetValue<string?>();
-
-            // Calculate confidence from prob fields if available
-            var idProb = double.TryParse(item?["id_prob"]?.GetValue<string?>(), out var ip) ? ip : 95.0;
-            var nameProb = double.TryParse(item?["name_prob"]?.GetValue<string?>(), out var np) ? np : 95.0;
-            var addrProb = double.TryParse(item?["address_prob"]?.GetValue<string?>(), out var ap) ? ap : 90.0;
-            var confidence = (int)Math.Round((idProb + nameProb + addrProb) / 3.0);
-
-            // The ID number, name and address are personal data: only the outcome is logged.
-            _logger.LogInformation("FPT.AI ID Recognition succeeded (Confidence: {Confidence}%).", confidence);
-
-            return (true, new AiIdExtractionResult(
-                idNumber,
-                fullName,
-                address,
-                confidence,
-                IsAiGenerated: true,
-                Source: "FPT.AI",
-                TamperingAlert: null));
-        }
-        catch (Exception ex)
+            ["img_front"] = upload.Data!.GetValue<string>(),
+            ["type"] = -1,
+            ["validate_postcode"] = true,
+            ["crop_param"] = "0,0",
+        }, ct);
+        if (answer.Outcome != VnptEkycClient.Outcome.Answered)
         {
-            _logger.LogWarning(ex, "Exception calling FPT.AI ID Recognition API. Falling back to Gemini Vision...");
-            return (false, null);
+            _logger.LogInformation("VNPT eKYC did not read the CCCD. Falling back to Gemini Vision...");
+            return null;
         }
+
+        var data = answer.Data!;
+        var idNumber = VnptIdCard.Text(data, "id");
+        var fullName = VnptIdCard.Text(data, "name");
+        var address = VnptIdCard.Address(data);
+        var confidence = VnptIdCard.ConfidencePercent(
+            data, ("id", idNumber), ("name", fullName), ("recent_location", address));
+        var warnings = VnptIdCard.Warnings(data).Distinct().ToList();
+
+        // The ID number, name and address are personal data: only the outcome is logged.
+        _logger.LogInformation("VNPT eKYC read the CCCD (Confidence: {Confidence}%).", confidence);
+
+        return new AiIdExtractionResult(
+            idNumber,
+            fullName,
+            address,
+            confidence,
+            IsAiGenerated: true,
+            Source: VnptEkycClient.ProviderName,
+            TamperingAlert: warnings.Count == 0 ? null : string.Join(" ", warnings));
     }
 
     public async Task<AiIdExtractionResult> ExtractIdDocumentAsync(
@@ -166,11 +138,11 @@ public sealed class AiComplianceService : IAiComplianceService
             return new AiIdExtractionResult(null, null, null, 0, IsAiGenerated: false);
         }
 
-        // 1. Primary: Try FPT.AI ID Recognition
-        var (fptSuccess, fptResult) = await CallFptAiIdRecognitionAsync(image.Value.Bytes, image.Value.MimeType, ct);
-        if (fptSuccess && fptResult != null)
+        // 1. Primary: VNPT eKYC
+        var vnptResult = await ReadIdCardViaVnptAsync(image.Value.Bytes, image.Value.MimeType, ct);
+        if (vnptResult is not null)
         {
-            return fptResult;
+            return vnptResult;
         }
 
         // 2. Secondary: Fallback to Gemini Vision with Master Prompt
@@ -309,7 +281,7 @@ public sealed class AiComplianceService : IAiComplianceService
 
         var sourceTag = extraction.Source switch
         {
-            "FPT.AI" => "[AI - FPT.AI]",
+            VnptEkycClient.ProviderName => $"[AI - {VnptEkycClient.ProviderName}]",
             "Gemini Vision" => "[AI - Gemini Vision]",
             _ => "[AI]"
         };
@@ -905,7 +877,7 @@ public sealed class AiComplianceService : IAiComplianceService
 
     /// <summary>Thin wrapper kept so every existing call site below reads unchanged; the actual
     /// key-pool rotation / retry logic now lives in GeminiVisionClient, shared with
-    /// FptAiKycService's own Gemini fallback.</summary>
+    /// VnptEkycService's own Gemini fallback.</summary>
     private Task<(bool Success, string? Content)> CallGeminiVisionAsync(
         string prompt, byte[] imageBytes, string mimeType, CancellationToken ct) =>
         _geminiVision.CallAsync(prompt, [(imageBytes, mimeType)], ct);
@@ -1062,13 +1034,6 @@ public sealed class AiKeyPools
     public ApiKeyPool Gemini { get; }
     public ApiKeyPool Groq { get; }
 
-    /// <summary>FPT.AI ID Recognition (CCCD OCR): AiCompliance:FptAi:ApiKeys, or the single ApiKey.</summary>
-    public ApiKeyPool FptIdRecognition { get; }
-
-    /// <summary>FPT.AI Facematch is a separate product with its own keys: AiCompliance:FptAi:FaceMatchApiKeys,
-    /// or the single FaceMatchApiKey.</summary>
-    public ApiKeyPool FptFaceMatch { get; }
-
     /// <summary>Gemini model -> until when it is skipped after it was overloaded or timed out
     /// (GeminiVisionClient). Lives here because this class is the singleton every caller shares.</summary>
     public System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> GeminiModelCooldowns { get; } = new();
@@ -1077,7 +1042,5 @@ public sealed class AiKeyPools
     {
         Gemini = new ApiKeyPool(configuration, "AiCompliance:Gemini:ApiKeys", "AiCompliance:Gemini:ApiKey");
         Groq = new ApiKeyPool(configuration, "AiCompliance:Groq:ApiKeys", "AiCompliance:Groq:ApiKey");
-        FptIdRecognition = new ApiKeyPool(configuration, "AiCompliance:FptAi:ApiKeys", "AiCompliance:FptAi:ApiKey");
-        FptFaceMatch = new ApiKeyPool(configuration, "AiCompliance:FptAi:FaceMatchApiKeys", "AiCompliance:FptAi:FaceMatchApiKey");
     }
 }

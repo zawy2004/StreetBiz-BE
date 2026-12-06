@@ -60,7 +60,7 @@ public static class EvidenceTypes
     /// <summary>CCCD mặt sau — dân tộc, ngày cấp, nơi cấp (không có ở mặt trước).</summary>
     public const string IdentityDocumentBack = "IDENTITY_DOCUMENT_BACK";
 
-    /// <summary>Ảnh chân dung, đối chiếu với ảnh in trên CCCD (FPT.AI Facematch).</summary>
+    /// <summary>Ảnh chân dung chụp trực tiếp, dùng kiểm tra người thật (VNPT eKYC liveness); cán bộ phường so với ảnh CCCD bằng mắt.</summary>
     public const string PortraitSelfie = "PORTRAIT_SELFIE";
 
     public const string BusinessLicense = "BUSINESS_LICENSE";
@@ -73,9 +73,9 @@ public static class EvidenceTypes
     /// <summary>
     /// BR-07: a fixed storefront must also prove its business licence. Both sides of the
     /// CCCD are required regardless of vendor type -- dân tộc/ngày cấp/nơi cấp only exist
-    /// on the back (see FptAiKycService). Mirrors `requiredEvidence()` in the SPA wizard so
+    /// on the back (see VnptEkycService). Mirrors `requiredEvidence()` in the SPA wizard so
     /// the rule is enforced server-side too (CR-04), not just in the browser. The portrait
-    /// is offered but never required: failing a third-party face-match call must never be
+    /// is offered but never required: failing a third-party liveness call must never be
     /// what blocks a citizen from filing their registration.
     /// </summary>
     public static string[] RequiredFor(string vendorType) =>

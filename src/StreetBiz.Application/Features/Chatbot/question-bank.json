@@ -1,0 +1,457 @@
+{
+  "version": "2026-12-05.2",
+  "note": "Câu hỏi thường gặp theo vai trò. Mỗi intent là một tra cứu trả lời nhanh, không cần AI. Thêm cách hỏi mới vào 'questions'; câu hỏi cụ thể hơn (giả định, so sánh, vì sao, có nên...) không đặt ở đây mà để AI phân tích.",
+  "roles": {
+    "VENDOR": [
+      {
+        "intent": "vendor.finance",
+        "function": "Tiền phải trả: phí thuê ô và tiền phạt, thứ tự nên trả",
+        "questions": [
+          "tôi đang nợ bao nhiêu",
+          "tôi còn nợ bao nhiêu tiền",
+          "tổng số tiền tôi còn phải trả",
+          "khoản nào tôi cần trả trước",
+          "phần nào cần thanh toán trước trong khoản phí nợ",
+          "nên đóng khoản nào trước",
+          "khoản phí nào sắp đến hạn",
+          "khoản nào đã quá hạn",
+          "tôi có khoản nào quá hạn không",
+          "tôi cần đóng những khoản gì",
+          "tháng này tôi phải đóng bao nhiêu",
+          "còn bao nhiêu tiền chưa thanh toán",
+          "tiền thuê ô của tôi còn nợ không",
+          "tôi có đang nợ phí không",
+          "liệt kê các khoản tôi phải trả",
+          "khoản nào gấp nhất",
+          "hạn đóng tiền gần nhất là khi nào",
+          "tôi phải trả những gì trong tuần này",
+          "toi con no bao nhieu",
+          "khoan nao can tra truoc"
+        ]
+      },
+      {
+        "intent": "vendor.fees",
+        "function": "Các kỳ phí thuê ô",
+        "questions": [
+          "các kỳ phí của tôi",
+          "xem lịch đóng phí thuê ô",
+          "kỳ phí tiếp theo là kỳ nào",
+          "tôi đã đóng bao nhiêu kỳ phí",
+          "còn bao nhiêu kỳ phí chưa đóng",
+          "lịch thanh toán phí thuê ô của tôi",
+          "danh sách kỳ phí chưa thanh toán",
+          "kỳ phí tháng sau bao nhiêu tiền",
+          "các kỳ phí sắp tới của tôi",
+          "lịch đóng phí kỳ tới"
+        ]
+      },
+      {
+        "intent": "vendor.penalties",
+        "function": "Tiền phạt đã bị ghi nhận",
+        "questions": [
+          "tiền phạt của tôi bao nhiêu",
+          "tôi có khoản phạt nào không",
+          "tôi bị phạt bao nhiêu tiền",
+          "khoản phạt nào tôi chưa nộp",
+          "tôi đã nộp phạt chưa",
+          "danh sách tiền phạt của tôi",
+          "tôi có bị phạt lần nào chưa",
+          "khoản phạt của tôi được miễn chưa",
+          "những khoản phạt của tôi",
+          "tôi bị phạt vì lỗi gì"
+        ]
+      },
+      {
+        "intent": "vendor.violations",
+        "function": "Vi phạm đã bị ghi nhận",
+        "questions": [
+          "vi phạm của tôi",
+          "tôi bị ghi nhận vi phạm gì",
+          "tôi có vi phạm nào không",
+          "biên bản vi phạm của tôi",
+          "tôi bị lập biên bản lỗi gì",
+          "các lỗi vi phạm của quầy tôi"
+        ]
+      },
+      {
+        "intent": "vendor.tax",
+        "function": "Thuế hộ kinh doanh: ngưỡng, nhóm, thuế ước tính, hạn kê khai",
+        "questions": [
+          "mức thuế của tôi như nào",
+          "tôi phải đóng thuế bao nhiêu",
+          "tôi có phải nộp thuế không",
+          "doanh thu của tôi đã vượt ngưỡng chưa",
+          "tôi thuộc nhóm thuế nào",
+          "thuế ước tính năm nay của tôi",
+          "hạn kê khai thuế tiếp theo là khi nào",
+          "tôi còn bao nhiêu nữa thì chạm ngưỡng thuế",
+          "thuế giá trị gia tăng của tôi bao nhiêu",
+          "thuế thu nhập cá nhân của tôi bao nhiêu",
+          "tôi có phải dùng hóa đơn điện tử không",
+          "tôi cần làm gì về thuế",
+          "việc thuế nào tôi chưa làm",
+          "muc thue cua toi"
+        ]
+      },
+      {
+        "intent": "vendor.contracts",
+        "function": "Hợp đồng thuê ô và thời hạn",
+        "questions": [
+          "hợp đồng nào sắp hết hạn",
+          "hợp đồng của tôi khi nào hết hạn",
+          "tôi có bao nhiêu hợp đồng",
+          "hợp đồng thuê ô của tôi",
+          "hợp đồng nào cần gia hạn",
+          "thời hạn hợp đồng của tôi",
+          "hợp đồng ô BD-01 còn hạn đến khi nào",
+          "danh sách hợp đồng đang hiệu lực"
+        ]
+      },
+      {
+        "intent": "vendor.own_permit",
+        "function": "Giấy phép của chính tôi (tra cứu trực tiếp)",
+        "questions": [
+          "giấy phép của tôi còn hiệu lực không",
+          "giấy phép kinh doanh vỉa hè của tôi còn hạn không",
+          "mã QR giấy phép của tôi còn dùng được không",
+          "giấy phép của tôi hết hạn khi nào",
+          "kiểm tra giấy phép của tôi"
+        ]
+      },
+      {
+        "intent": "vendor.rentals",
+        "function": "Đơn thuê ô",
+        "questions": [
+          "đơn thuê của tôi",
+          "đơn thuê ô của tôi tới đâu rồi",
+          "đơn xin thuê ô đã được duyệt chưa",
+          "trạng thái đơn thuê ô",
+          "đơn thuê của tôi có bị từ chối không"
+        ]
+      },
+      {
+        "intent": "vendor.registrations",
+        "function": "Hồ sơ đăng ký kinh doanh",
+        "questions": [
+          "hồ sơ của tôi đang ở bước nào",
+          "hồ sơ kinh doanh của tôi đã duyệt chưa",
+          "hồ sơ đăng ký của tôi tới đâu rồi",
+          "hồ sơ của tôi có cần bổ sung không",
+          "trạng thái hồ sơ đăng ký kinh doanh"
+        ]
+      },
+      {
+        "intent": "vendor.available_slots",
+        "function": "Ô vỉa hè còn trống để thuê",
+        "questions": [
+          "gợi ý ô trống để thuê",
+          "còn ô nào trống không",
+          "tôi muốn thuê thêm ô",
+          "ô nào còn trống ở Hải Châu",
+          "tìm ô vỉa hè còn trống"
+        ]
+      },
+      {
+        "intent": "vendor.orders",
+        "function": "Đơn khách đặt cần xử lý",
+        "questions": [
+          "có đơn hàng mới không",
+          "đơn khách đặt đang chờ",
+          "đơn nào tôi cần làm",
+          "có bao nhiêu đơn đang chờ xử lý",
+          "đơn hàng hôm nay của quầy tôi"
+        ]
+      },
+      {
+        "intent": "vendor.sales",
+        "function": "Doanh số bán hàng",
+        "questions": [
+          "hôm nay tôi bán được bao nhiêu",
+          "doanh số tuần này",
+          "doanh thu tháng này của quầy",
+          "tổng kết bán hàng hôm nay",
+          "tháng này bán được bao nhiêu đơn"
+        ]
+      },
+      {
+        "intent": "vendor.menu",
+        "function": "Bảng giá và món",
+        "questions": [
+          "món nào chưa có ảnh",
+          "bảng giá của tôi",
+          "món nào đang hết",
+          "thực đơn quầy tôi có bao nhiêu món",
+          "món nào thiếu hồ sơ an toàn thực phẩm"
+        ]
+      },
+      {
+        "intent": "vendor.invoices",
+        "function": "Hóa đơn đã phát hành",
+        "questions": [
+          "hóa đơn của tôi",
+          "xem hóa đơn đã thanh toán",
+          "tôi có bao nhiêu hóa đơn",
+          "hóa đơn tháng này"
+        ]
+      },
+      {
+        "intent": "vendor.payments",
+        "function": "Giao dịch thanh toán",
+        "questions": [
+          "lịch sử giao dịch của tôi",
+          "giao dịch thanh toán gần nhất",
+          "tôi đã thanh toán thành công chưa",
+          "giao dịch nào bị lỗi"
+        ]
+      },
+      {
+        "intent": "account.next_steps",
+        "function": "Việc cần làm tiếp theo",
+        "questions": [
+          "hôm nay tôi cần làm gì",
+          "tôi cần xử lý gì trước",
+          "việc nào tôi cần làm trước",
+          "tôi còn việc gì tồn đọng",
+          "có việc gì gấp không"
+        ]
+      },
+      {
+        "intent": "account.notifications",
+        "function": "Thông báo mới",
+        "questions": [
+          "có thông báo mới không",
+          "thông báo của tôi",
+          "xem thông báo gần đây"
+        ]
+      }
+    ],
+    "WARD_AUTHORITY": [
+      {
+        "intent": "account.next_steps",
+        "function": "Việc cần xử lý trước trong phường",
+        "questions": [
+          "hôm nay tôi cần xử lý gì trước",
+          "việc nào cần làm trước",
+          "có việc gì gấp không",
+          "tôi còn tồn đọng những gì",
+          "ưu tiên xử lý việc nào hôm nay"
+        ]
+      },
+      {
+        "intent": "ward.dashboard",
+        "function": "Tổng quan phường",
+        "questions": [
+          "tình hình phường hôm nay",
+          "tổng quan phường",
+          "có bao nhiêu ô còn trống",
+          "phường có bao nhiêu ô",
+          "tỷ lệ lấp đầy ô vỉa hè",
+          "bao nhiêu ô đang cho thuê",
+          "thống kê phường",
+          "phường có bao nhiêu quầy",
+          "phường đã cho thuê được bao nhiêu ô",
+          "số ô đang có người thuê"
+        ]
+      },
+      {
+        "intent": "ward.collection",
+        "function": "Thu phí và công nợ trong kỳ",
+        "questions": [
+          "tháng này phường thu được bao nhiêu",
+          "báo cáo thu phí tháng này",
+          "tuần này thu được bao nhiêu tiền",
+          "tháng trước thu được bao nhiêu",
+          "số tiền đã thu năm nay",
+          "công nợ của phường",
+          "tiền phạt đã thu được bao nhiêu"
+        ]
+      },
+      {
+        "intent": "ward.registrations",
+        "function": "Hồ sơ kinh doanh chờ duyệt",
+        "questions": [
+          "có bao nhiêu hồ sơ đang chờ duyệt",
+          "hồ sơ nào đang chờ",
+          "hồ sơ kinh doanh nào chờ lâu nhất",
+          "danh sách hồ sơ cần duyệt",
+          "hồ sơ đăng ký mới"
+        ]
+      },
+      {
+        "intent": "ward.rentals",
+        "function": "Đơn thuê ô chờ duyệt",
+        "questions": [
+          "đơn thuê nào đang chờ lâu nhất",
+          "có bao nhiêu đơn thuê đang chờ",
+          "đơn thuê ô mới",
+          "danh sách đơn thuê cần xử lý",
+          "đơn xin thuê ô nào đang chờ duyệt"
+        ]
+      },
+      {
+        "intent": "ward.renewals",
+        "function": "Đề nghị gia hạn",
+        "questions": [
+          "đề nghị gia hạn nào đang chờ",
+          "có bao nhiêu đơn gia hạn",
+          "hợp đồng nào xin gia hạn",
+          "danh sách gia hạn cần duyệt"
+        ]
+      },
+      {
+        "intent": "ward.violations",
+        "function": "Vi phạm và xử phạt",
+        "questions": [
+          "vi phạm nào chưa nộp phạt",
+          "vi phạm nào đang chờ xử phạt",
+          "danh sách vi phạm trong phường",
+          "có bao nhiêu biên bản vi phạm",
+          "vi phạm mới ghi nhận"
+        ]
+      },
+      {
+        "intent": "ward.debtors",
+        "function": "Hộ nợ phí quá hạn",
+        "questions": [
+          "quầy nào nợ phí lâu nhất và nợ bao nhiêu",
+          "ai đang nợ phí quá hạn",
+          "hộ nào chưa đóng phí",
+          "danh sách hộ nợ phí",
+          "tổng nợ quá hạn trong phường"
+        ]
+      },
+      {
+        "intent": "ward.reports",
+        "function": "Phản ánh của người dân",
+        "questions": [
+          "phản ánh nào quá hạn xử lý",
+          "có phản ánh mới không",
+          "người dân phản ánh gì",
+          "bao nhiêu phản ánh đang chờ",
+          "phản ánh nào cần xử lý trước"
+        ]
+      },
+      {
+        "intent": "ward.hotspots",
+        "function": "Điểm nóng vi phạm, khung giờ tuần tra",
+        "questions": [
+          "khu nào hay vi phạm",
+          "nên tuần tra ở đâu",
+          "khung giờ nào vi phạm nhiều",
+          "điểm nóng vi phạm trong phường"
+        ]
+      },
+      {
+        "intent": "ward.risk_queue",
+        "function": "[AI] Hồ sơ nên xem kỹ",
+        "questions": [
+          "hồ sơ nào cần xem kỹ",
+          "hồ sơ nào có rủi ro",
+          "hồ sơ bất thường"
+        ]
+      },
+      {
+        "intent": "ward.tax",
+        "function": "Tình hình thuế hộ kinh doanh trong phường",
+        "questions": [
+          "hộ nào doanh thu vượt ngưỡng thuế",
+          "bao nhiêu hộ phải nộp thuế",
+          "hộ nào chưa thông báo doanh thu",
+          "tình hình thuế trong phường",
+          "hộ nào gần ngưỡng chịu thuế"
+        ]
+      }
+    ],
+    "CUSTOMER": [
+      {
+        "intent": "customer.orders",
+        "function": "Đơn hàng của tôi",
+        "questions": [
+          "đơn hàng gần nhất của tôi thế nào",
+          "đơn của tôi tới đâu rồi",
+          "đơn hàng của tôi đã xong chưa",
+          "món tôi đặt đã làm chưa",
+          "xem đơn hàng của tôi",
+          "đơn tôi đặt đã giao chưa",
+          "đơn hàng tôi vừa đặt",
+          "trạng thái đơn tôi đặt"
+        ]
+      },
+      {
+        "intent": "customer.spending",
+        "function": "Tôi đã chi bao nhiêu",
+        "questions": [
+          "tôi đã chi bao nhiêu tiền tháng này",
+          "tuần này tôi tiêu hết bao nhiêu",
+          "tháng trước tôi chi bao nhiêu",
+          "năm nay tôi đã chi bao nhiêu",
+          "hôm nay tôi tiêu bao nhiêu tiền",
+          "tổng chi tiêu của tôi"
+        ]
+      },
+      {
+        "intent": "customer.reports",
+        "function": "Phản ánh tôi đã gửi",
+        "questions": [
+          "phản ánh của tôi xử lý chưa",
+          "khiếu nại của tôi tới đâu rồi",
+          "kết quả phản ánh tôi đã gửi",
+          "trạng thái phản ánh của tôi"
+        ]
+      }
+    ],
+    "PLATFORM_ADMIN": [
+      {
+        "intent": "admin.accounts",
+        "function": "Số tài khoản theo trạng thái",
+        "questions": [
+          "có bao nhiêu tài khoản hộ kinh doanh bị khóa",
+          "bao nhiêu tài khoản đang hoạt động",
+          "thống kê tài khoản",
+          "số lượng tài khoản người mua",
+          "tài khoản nào bị tạm khóa"
+        ]
+      },
+      {
+        "intent": "admin.complaints",
+        "function": "Khiếu nại đơn hàng",
+        "questions": [
+          "khiếu nại nào cần xử lý trước",
+          "có bao nhiêu khiếu nại đang chờ",
+          "yêu cầu hoàn tiền nào đang chờ",
+          "danh sách khiếu nại mới"
+        ]
+      },
+      {
+        "intent": "admin.reports",
+        "function": "Nội dung bị báo cáo",
+        "questions": [
+          "có bao nhiêu nội dung bị báo cáo đang chờ",
+          "nội dung nào đang chờ kiểm duyệt",
+          "báo cáo vi phạm nội dung mới",
+          "danh sách nội dung bị báo cáo",
+          "nội dung nào đang bị báo cáo"
+        ]
+      },
+      {
+        "intent": "admin.categories",
+        "function": "Danh mục",
+        "questions": [
+          "nền tảng có bao nhiêu danh mục",
+          "danh sách danh mục món",
+          "các danh mục hiện có"
+        ]
+      },
+      {
+        "intent": "admin.tax_policy",
+        "function": "Chính sách thuế đang áp dụng",
+        "questions": [
+          "mức thuế hộ kinh doanh năm nay cấu hình thế nào",
+          "ngưỡng chịu thuế hiện tại là bao nhiêu",
+          "tỷ lệ thuế theo ngành",
+          "chính sách thuế đang áp dụng"
+        ]
+      }
+    ]
+  }
+}

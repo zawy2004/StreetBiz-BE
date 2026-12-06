@@ -105,10 +105,12 @@ public sealed class ChatbotAnswerQualityTests
             [new("status", "Thẻ", fields.Select(f => new ChatbotField(f.Label, f.Value)).ToArray())], [], true);
 
     [Fact]
-    public void An_overdue_fee_leads_the_suggestions()
+    public void After_the_ranked_finance_answer_the_suggestions_move_on_to_what_it_did_not_cover()
     {
+        // The finance answer already puts overdue items first, so "which is overdue?" would repeat it.
         var next = ChatbotSuggestions.For("VENDOR", "Tôi cần đóng khoản phí nào?", [Live("vendor.finance", ("Số khoản quá hạn", "1"))]);
-        Assert.Equal("Khoản phí nào của tôi đã quá hạn?", next[0]);
+        Assert.DoesNotContain("Khoản phí nào của tôi đã quá hạn?", next);
+        Assert.Contains("Mức thuế của tôi như thế nào?", next);
         Assert.Equal(3, next.Count);
     }
 

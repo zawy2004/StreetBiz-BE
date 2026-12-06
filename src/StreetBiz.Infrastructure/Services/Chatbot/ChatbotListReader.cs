@@ -21,8 +21,10 @@ public sealed class ChatbotListReader(StreetBizDbContext db, IChatbotActorResolv
                 .OrderByDescending(x => x.registration_id).Take(20).Select(x => new ChatbotListItem(x.registration_id, x.vendor_type, x.registration_status, null, null)).ToArrayAsync(ct),
             "vendor.rentals" => await db.RentalApplications.AsNoTracking().Where(x => x.registration.vendor_id == vendorId)
                 .OrderByDescending(x => x.application_id).Take(20).Select(x => new ChatbotListItem(x.application_id, x.slot.slot_code, x.application_status, null, null)).ToArrayAsync(ct),
+            // Active contracts first (soonest to end first), then the rest newest first: "sắp hết hạn" reads the top.
             "vendor.contracts" => await db.RentalContracts.AsNoTracking().Where(x => x.vendor_id == vendorId)
-                .OrderByDescending(x => x.contract_id).Take(20).Select(x => new ChatbotListItem(x.contract_id, x.slot.slot_code, x.contract_status, null, x.end_date)).ToArrayAsync(ct),
+                .OrderBy(x => x.contract_status == "ACTIVE" ? 0 : 1).ThenBy(x => x.contract_status == "ACTIVE" ? x.end_date : DateOnly.MaxValue)
+                .ThenByDescending(x => x.contract_id).Take(20).Select(x => new ChatbotListItem(x.contract_id, x.slot.slot_code, x.contract_status, null, x.end_date)).ToArrayAsync(ct),
             "vendor.fees" => await db.FeeScheduleItems.AsNoTracking().Where(x => x.fee_schedule.contract.vendor_id == vendorId && x.fee_schedule.superseded_at == null)
                 .OrderByDescending(x => x.due_date).ThenByDescending(x => x.fee_item_id).Take(20)
                 .Select(x => new ChatbotListItem(x.fee_item_id, x.fee_schedule.contract.slot.slot_code, x.item_status, x.amount, x.due_date)).ToArrayAsync(ct),

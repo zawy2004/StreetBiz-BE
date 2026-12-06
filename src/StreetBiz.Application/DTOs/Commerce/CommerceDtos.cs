@@ -13,7 +13,9 @@ public sealed record MarketplaceMenuItemDto(
     string AvailabilityStatus,
     int CategoryId,
     string CategoryName,
-    bool FoodSafetyCertified = false);
+    bool FoodSafetyCertified = false,
+    string? PriceUnit = null,
+    string? ItemNameEn = null);
 
 public sealed record CartItemDto(
     long CartItemId,

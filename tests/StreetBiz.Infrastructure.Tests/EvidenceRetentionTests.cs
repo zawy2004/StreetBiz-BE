@@ -129,6 +129,16 @@ public sealed class ProviderLogTextTests
     }
 
     [Fact]
+    public void Keeps_VNPT_status_fields_and_drops_the_card_reading()
+    {
+        var body = """{"status":"BAD_REQUEST","message":"IDG-00000102","statusCode":"400","errors":["id 048099000111"],"object":{"id":"048099000111","name":"NGUYỄN VĂN A"}}""";
+        var text = ProviderLogText.ErrorSummary(body);
+        Assert.Equal("status=BAD_REQUEST statusCode=400 message=IDG-00000102", text);
+        Assert.DoesNotContain("048099000111", text);
+        Assert.DoesNotContain("NGUY", text);
+    }
+
+    [Fact]
     public void Never_echoes_nested_values_or_raw_text()
     {
         Assert.Equal("code=407 message=(omitted)", ProviderLogText.ErrorSummary("""{"code":"407","message":{"id":"048099000111"}}"""));

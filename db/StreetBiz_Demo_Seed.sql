@@ -1264,21 +1264,22 @@ IF NOT EXISTS (SELECT 1 FROM BusinessRegistrationHouseholdMembers)
         (1, N'Phạm Thị Bích',  '2003-01-09', '048303000012', N'Con',    2000000);
 GO
 
--- Recorded outcomes of the AI checks (decision support only, BR-41). Registration 2 matches;
+-- Recorded outcomes of the AI checks (decision support only, BR-41). Registration 2 passes;
 -- registration 4 does not: the card reads a different number than the one declared (which is
--- registration 2's) and the face is not the card's. The ward screen should flag it without deciding.
+-- registration 2's) and VNPT did not accept the portrait as a live person (it suspects a photo
+-- of a photo). The ward screen should flag it without deciding.
 IF NOT EXISTS (SELECT 1 FROM KycVerificationResults)
     INSERT INTO KycVerificationResults
         (user_id, registration_id, check_type, provider, is_match, similarity_percent,
          confidence_percent, extracted_id_number, warnings, created_at)
     VALUES
-        (6, 2, 'ID_CARD_OCR', 'FPT.AI', NULL, NULL, 92, '048079000002', NULL,
+        (6, 2, 'ID_CARD_OCR', N'VNPT eKYC', NULL, NULL, 92, '048079000002', NULL,
             DATEADD(DAY, -3, SYSUTCDATETIME())),
-        (6, 2, 'FACE_MATCH',  'FPT.AI', 1, 87.50, NULL, NULL, NULL,
+        (6, 2, 'LIVENESS',    N'VNPT eKYC', 1, 96.40, NULL, NULL, NULL,
             DATEADD(DAY, -3, SYSUTCDATETIME())),
-        (8, 4, 'ID_CARD_OCR', 'FPT.AI', NULL, NULL, 78, '048090000004', N'Ảnh mặt sau hơi mờ.',
+        (8, 4, 'ID_CARD_OCR', N'VNPT eKYC', NULL, NULL, 78, '048090000004', N'Ảnh mặt sau hơi mờ.',
             DATEADD(DAY, -5, SYSUTCDATETIME())),
-        (8, 4, 'FACE_MATCH',  'FPT.AI', 0, 41.20, NULL, NULL, N'Khuôn mặt không khớp ảnh trên thẻ.',
+        (8, 4, 'LIVENESS',    N'VNPT eKYC', 0, 98.70, NULL, NULL, N'Ảnh khuôn mặt không hợp lệ — nghi chụp lại từ ảnh hoặc màn hình.',
             DATEADD(DAY, -5, SYSUTCDATETIME()));
 GO
 

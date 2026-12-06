@@ -19,6 +19,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Features\Chatbot\dish-synonyms.json" LogicalName="StreetBiz.Chatbot.DishSynonyms.json" />
+    <EmbeddedResource Include="Features\Chatbot\dish-profiles.json" LogicalName="StreetBiz.Chatbot.DishProfiles.json" />
+    <EmbeddedResource Include="Features\Chatbot\need-lexicon.json" LogicalName="StreetBiz.Chatbot.NeedLexicon.json" />
+    <EmbeddedResource Include="Features\Chatbot\question-bank.json" LogicalName="StreetBiz.Chatbot.QuestionBank.json" />
   </ItemGroup>
 
 </Project>

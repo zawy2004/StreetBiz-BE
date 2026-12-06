@@ -56,7 +56,7 @@ public sealed class AiComplianceServiceTests
     public async Task Low_OCR_confidence_always_sends_the_card_to_manual_verification(int confidence, bool needsManual)
     {
         var service = BuildService(new StubHandler(_ => throw new InvalidOperationException("Comparison is local")));
-        var extraction = new AiIdExtractionResult("048095001234", "Nguyễn Văn A", "Hải Châu, Đà Nẵng", confidence, true, "FPT.AI");
+        var extraction = new AiIdExtractionResult("048095001234", "Nguyễn Văn A", "Hải Châu, Đà Nẵng", confidence, true, "VNPT eKYC");
 
         var result = await service.CompareDeclaredProfileAsync("Nguyễn Văn A", "048095001234", "Hải Châu, Đà Nẵng", extraction, default);
 
@@ -71,7 +71,7 @@ public sealed class AiComplianceServiceTests
     {
         var service = BuildService(new StubHandler(_ => throw new InvalidOperationException("Comparison is local")));
         // The name differs (-40 points): 60% match, under the line, although OCR is 99% sure.
-        var extraction = new AiIdExtractionResult("048095001234", "Trần Thị B", "Hải Châu, Đà Nẵng", 99, true, "FPT.AI");
+        var extraction = new AiIdExtractionResult("048095001234", "Trần Thị B", "Hải Châu, Đà Nẵng", 99, true, "VNPT eKYC");
 
         var result = await service.CompareDeclaredProfileAsync("Nguyễn Văn A", "048095001234", "Hải Châu, Đà Nẵng", extraction, default);
 
@@ -84,7 +84,7 @@ public sealed class AiComplianceServiceTests
     public async Task A_declared_id_number_that_differs_from_the_card_is_flagged_for_the_officer()
     {
         var service = BuildService(new StubHandler(_ => throw new InvalidOperationException("Comparison is local")));
-        var extraction = new AiIdExtractionResult("048095001234", "Nguyễn Văn A", "Hải Châu, Đà Nẵng", 99, true, "FPT.AI");
+        var extraction = new AiIdExtractionResult("048095001234", "Nguyễn Văn A", "Hải Châu, Đà Nẵng", 99, true, "VNPT eKYC");
 
         var result = await service.CompareDeclaredProfileAsync("Nguyễn Văn A", "048095009999", "Hải Châu, Đà Nẵng", extraction, default);
 
@@ -101,7 +101,7 @@ public sealed class AiComplianceServiceTests
     public async Task Spaces_and_dashes_in_the_declared_number_are_not_a_difference(string declared)
     {
         var service = BuildService(new StubHandler(_ => throw new InvalidOperationException("Comparison is local")));
-        var extraction = new AiIdExtractionResult("048095001234", "Nguyễn Văn A", "Hải Châu, Đà Nẵng", 99, true, "FPT.AI");
+        var extraction = new AiIdExtractionResult("048095001234", "Nguyễn Văn A", "Hải Châu, Đà Nẵng", 99, true, "VNPT eKYC");
 
         var result = await service.CompareDeclaredProfileAsync("Nguyễn Văn A", declared, "Hải Châu, Đà Nẵng", extraction, default);
 
@@ -116,7 +116,7 @@ public sealed class AiComplianceServiceTests
     public async Task A_declaration_with_no_id_number_has_nothing_to_compare_against(string? declared)
     {
         var service = BuildService(new StubHandler(_ => throw new InvalidOperationException("Comparison is local")));
-        var extraction = new AiIdExtractionResult("048095001234", "Nguyễn Văn A", "Hải Châu, Đà Nẵng", 99, true, "FPT.AI");
+        var extraction = new AiIdExtractionResult("048095001234", "Nguyễn Văn A", "Hải Châu, Đà Nẵng", 99, true, "VNPT eKYC");
 
         var result = await service.CompareDeclaredProfileAsync("Nguyễn Văn A", declared, "Hải Châu, Đà Nẵng", extraction, default);
 
@@ -128,7 +128,7 @@ public sealed class AiComplianceServiceTests
     public async Task A_wrong_name_and_a_wrong_number_together_leave_a_very_low_match_with_both_listed()
     {
         var service = BuildService(new StubHandler(_ => throw new InvalidOperationException("Comparison is local")));
-        var extraction = new AiIdExtractionResult("048095001234", "Trần Thị B", "Hải Châu, Đà Nẵng", 99, true, "FPT.AI");
+        var extraction = new AiIdExtractionResult("048095001234", "Trần Thị B", "Hải Châu, Đà Nẵng", 99, true, "VNPT eKYC");
 
         var result = await service.CompareDeclaredProfileAsync("Nguyễn Văn A", "048095009999", "Hải Châu, Đà Nẵng", extraction, default);
 
@@ -323,109 +323,129 @@ public sealed class AiComplianceServiceTests
         firstTriesAcrossThreeRequests.Distinct().Should().HaveCount(3, "three consecutive calls on a shared pool must rotate through all three keys, not repeat key[0]");
     }
 
-    [Fact]
-    public async Task Fpt_AI_success_returns_Fpt_result_and_skips_Gemini()
+    // --- The ward's CCCD check: VNPT eKYC first, Gemini when VNPT gives no reading --------------
+
+    private const string VnptFront = """
+        {"message":"IDG-00000000","statusCode":200,"dataSign":"sig","object":{
+          "msg":"OK","id":"048095000123","id_probs":"[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.94]",
+          "name":"NGUYỄN VĂN A","name_prob":0.98,"recent_location":"12 Lê Duẩn, Hải Châu\nĐà Nẵng","recent_location_prob":0.96,
+          "general_warning":[],"tampering":{"is_legal":"yes","warning":[]},
+          "checking_result_front":{"recaptured_result":"0","check_photocopied_result":"0","edited_result":"0","corner_cut_result":"0"}}}
+        """;
+
+    private const string VnptUploaded = """{"message":"IDG-00000000","object":{"hash":"hash-front"}}""";
+
+    private sealed class FixedClock : StreetBiz.Application.Common.Interfaces.IDateTimeProvider
     {
-        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 };
-        var handler = new StubHandler(req =>
+        public DateTime UtcNow => new(2026, 12, 4, 3, 0, 0, DateTimeKind.Utc);
+    }
+
+    /// <summary>A JWT that expires a day after FixedClock's now.</summary>
+    private static readonly string VnptAccessToken =
+        "eyJhbGciOiJSUzI1NiJ9."
+        + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+            $"{{\"exp\":{new DateTimeOffset(new DateTime(2026, 12, 5, 3, 0, 0, DateTimeKind.Utc)).ToUnixTimeSeconds()}}}"))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        + ".c2ln";
+
+    private static AiComplianceService VnptAndGemini(StubHandler handler, bool vnptConfigured = true)
+    {
+        var values = new Dictionary<string, string?> { ["AiCompliance:Gemini:ApiKey"] = "test-gemini-key" };
+        if (vnptConfigured)
         {
-            if (req.RequestUri!.ToString().Contains("fpt.ai"))
-            {
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""
-                        {
-                          "errorCode": 0,
-                          "errorMessage": "",
-                          "data": [{
-                            "id": "048095000123",
-                            "id_prob": "99.0",
-                            "name": "NGUYỄN VĂN A",
-                            "name_prob": "98.0",
-                            "address": "Đà Nẵng",
-                            "address_prob": "96.0"
-                          }]
-                        }
-                        """)
-                };
-            }
-            throw new InvalidOperationException("Gemini should not be called when FPT succeeds!");
-        });
-
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["AiCompliance:FptAi:ApiKey"] = "test-fpt-key",
-                ["AiCompliance:Gemini:ApiKey"] = "test-gemini-key"
-            })
-            .Build();
-
-        var fptOkKeyPools = new AiKeyPools(config);
-        var service = new AiComplianceService(
-            new HttpClient(handler), config, NullLogger<AiComplianceService>.Instance, fptOkKeyPools,
-            new GeminiVisionClient(new HttpClient(handler), config, NullLogger<GeminiVisionClient>.Instance, fptOkKeyPools));
-        var evidence = new[] { new WardEvidenceDto(1, "ID_CARD", "CCCD", Inline(Jpeg)) };
-
-        var result = await service.ExtractIdDocumentAsync(evidence, default);
-
-        result.IsAiGenerated.Should().BeTrue();
-        result.Source.Should().Be("FPT.AI");
-        result.IdNumber.Should().Be("048095000123");
-        result.FullName.Should().Be("NGUYỄN VĂN A");
+            values["AiCompliance:Vnpt:TokenId"] = "token-id";
+            values["AiCompliance:Vnpt:TokenKey"] = "token-key";
+            values["AiCompliance:Vnpt:AccessToken"] = VnptAccessToken;
+        }
+        var config = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var pools = new AiKeyPools(config);
+        var vnpt = new VnptEkycClient(new HttpClient(handler), config, new FixedClock(), NullLogger<VnptEkycClient>.Instance);
+        return new AiComplianceService(new HttpClient(handler), config, NullLogger<AiComplianceService>.Instance, pools,
+            new GeminiVisionClient(new HttpClient(handler), config, NullLogger<GeminiVisionClient>.Instance, pools),
+            fileStorage: null, vnptEkyc: vnpt);
     }
 
     [Fact]
-    public async Task Fpt_AI_out_of_tokens_falls_back_to_Gemini()
+    public async Task VNPT_reads_the_card_front_and_Gemini_is_not_asked()
     {
-        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 };
+        var paths = new List<string>();
         var handler = new StubHandler(req =>
         {
-            if (req.RequestUri!.ToString().Contains("fpt.ai"))
+            req.RequestUri!.Host.Should().Be("api.idg.vnpt.vn", "Gemini must not be asked when VNPT reads the card");
+            paths.Add(req.RequestUri.AbsolutePath);
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                // errorCode 1 = Out of transaction / hết token
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""
-                        {
-                          "errorCode": 1,
-                          "errorMessage": "Out of transaction"
-                        }
-                        """)
-                };
-            }
-            if (req.RequestUri!.ToString().Contains("googleapis.com"))
-            {
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""
-                        {"candidates":[{"content":{"parts":[{"text":"{\"idNumber\":\"048095000999\",\"fullName\":\"TRAN VAN B\",\"address\":\"Hai Chau, Da Nang\",\"confidencePercent\":94,\"tamperingAlert\":null}"}]}}]}
-                        """)
-                };
-            }
-            throw new InvalidOperationException("Unexpected URL: " + req.RequestUri);
+                Content = new StringContent(req.RequestUri.AbsolutePath == "/file-service/v1/addFile" ? VnptUploaded : VnptFront),
+            };
         });
 
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
+        var result = await VnptAndGemini(handler).ExtractIdDocumentAsync(IdCard, default);
+
+        paths.Should().Equal("/file-service/v1/addFile", "/ai/v1/ocr/id/front");
+        result.IsAiGenerated.Should().BeTrue();
+        result.Source.Should().Be("VNPT eKYC");
+        result.IdNumber.Should().Be("048095000123");
+        result.FullName.Should().Be("NGUYỄN VĂN A");
+        result.Address.Should().Be("12 Lê Duẩn, Hải Châu, Đà Nẵng");
+        result.ConfidencePercent.Should().Be(98); // mean of VNPT's scores for the number, name and address
+        result.TamperingAlert.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task VNPTs_fraud_signals_reach_the_officer_as_the_tampering_alert()
+    {
+        var handler = new StubHandler(req => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(req.RequestUri!.AbsolutePath == "/file-service/v1/addFile"
+                ? VnptUploaded
+                : VnptFront.Replace("\"recaptured_result\":\"0\"", "\"recaptured_result\":\"1\"")),
+        });
+
+        var service = VnptAndGemini(handler);
+        var extraction = await service.ExtractIdDocumentAsync(IdCard, default);
+        var check = await service.CompareDeclaredProfileAsync("Nguyễn Văn A", "048095000123", "Đà Nẵng", extraction, default);
+
+        extraction.TamperingAlert.Should().Contain("chụp lại từ màn hình");
+        check.Summary.Should().StartWith("[AI - VNPT eKYC]");
+        check.NeedsManualVerification.Should().BeTrue();
+        check.IsMatch.Should().BeFalse("a tampering signal never lets the check pass on its own");
+    }
+
+    [Theory]
+    [InlineData("refused")]
+    [InlineData("out-of-quota")]
+    [InlineData("no-result")]
+    [InlineData("down")]
+    [InlineData("throws")]
+    [InlineData("not-configured")]
+    public async Task Any_VNPT_problem_falls_back_to_Gemini(string problem)
+    {
+        var handler = new StubHandler(req =>
+        {
+            if (req.RequestUri!.Host == "api.idg.vnpt.vn")
             {
-                ["AiCompliance:FptAi:ApiKey"] = "test-fpt-key",
-                ["AiCompliance:Gemini:ApiKey"] = "test-gemini-key"
-            })
-            .Build();
+                problem.Should().NotBe("not-configured", "VNPT must not be called without credentials");
+                if (req.RequestUri.AbsolutePath == "/file-service/v1/addFile")
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(VnptUploaded) };
+                }
+                return problem switch
+                {
+                    "refused" => new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("{\"message\":\"IDG-00000102\",\"statusCode\":\"400\"}") },
+                    "out-of-quota" => new HttpResponseMessage((HttpStatusCode)429) { Content = new StringContent("{}") },
+                    "no-result" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"dataSign\":\"sig\",\"logID\":\"1\"}") },
+                    "down" => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("down") },
+                    _ => throw new HttpRequestException("connection reset"),
+                };
+            }
+            return Gemini("{\"idNumber\":\"048095000111\",\"fullName\":\"LE THI C\",\"address\":\"Da Nang\",\"confidencePercent\":90}");
+        });
 
-        var fptFallbackKeyPools = new AiKeyPools(config);
-        var service = new AiComplianceService(
-            new HttpClient(handler), config, NullLogger<AiComplianceService>.Instance, fptFallbackKeyPools,
-            new GeminiVisionClient(new HttpClient(handler), config, NullLogger<GeminiVisionClient>.Instance, fptFallbackKeyPools));
-        var evidence = new[] { new WardEvidenceDto(1, "ID_CARD", "CCCD", Inline(Jpeg)) };
-
-        var result = await service.ExtractIdDocumentAsync(evidence, default);
+        var result = await VnptAndGemini(handler, vnptConfigured: problem != "not-configured").ExtractIdDocumentAsync(IdCard, default);
 
         result.IsAiGenerated.Should().BeTrue();
         result.Source.Should().Be("Gemini Vision");
-        result.IdNumber.Should().Be("048095000999");
-        result.FullName.Should().Be("TRAN VAN B");
-        result.ConfidencePercent.Should().Be(94);
+        result.IdNumber.Should().Be("048095000111");
     }
 
     private static AiProposalSiteInput ProposalInput(string? photoUrl = null, IReadOnlyList<PlacementIssue>? ruleChecks = null) =>
@@ -648,49 +668,7 @@ public sealed class AiComplianceServiceTests
                 System.Text.Json.JsonSerializer.Serialize(content) + "}}]}"),
         };
 
-    private static AiComplianceService FptAndGemini(StubHandler handler)
-    {
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["AiCompliance:FptAi:ApiKey"] = "test-fpt-key",
-                ["AiCompliance:Gemini:ApiKey"] = "test-gemini-key",
-            })
-            .Build();
-        var pools = new AiKeyPools(config);
-        return new AiComplianceService(new HttpClient(handler), config, NullLogger<AiComplianceService>.Instance, pools,
-            new GeminiVisionClient(new HttpClient(handler), config, NullLogger<GeminiVisionClient>.Instance, pools));
-    }
-
     private static readonly WardEvidenceDto[] IdCard = { new(1, "IDENTITY_DOCUMENT", "CCCD", Inline(Jpeg)) };
-
-    [Theory]
-    [InlineData("http-error")]
-    [InlineData("empty-data")]
-    [InlineData("throws")]
-    public async Task Any_FPT_AI_problem_falls_back_to_Gemini(string problem)
-    {
-        var handler = new StubHandler(req =>
-        {
-            var url = req.RequestUri!.ToString();
-            if (url.Contains("fpt.ai"))
-            {
-                return problem switch
-                {
-                    "http-error" => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("down") },
-                    "empty-data" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"errorCode\":0,\"data\":[]}") },
-                    _ => throw new HttpRequestException("connection reset"),
-                };
-            }
-            return Gemini("{\"idNumber\":\"048095000111\",\"fullName\":\"LE THI C\",\"address\":\"Da Nang\",\"confidencePercent\":90}");
-        });
-
-        var result = await FptAndGemini(handler).ExtractIdDocumentAsync(IdCard, default);
-
-        result.IsAiGenerated.Should().BeTrue();
-        result.Source.Should().Be("Gemini Vision");
-        result.IdNumber.Should().Be("048095000111");
-    }
 
     [Fact]
     public async Task An_unreadable_Gemini_answer_gives_an_empty_non_AI_extraction()
@@ -728,6 +706,7 @@ public sealed class AiComplianceServiceTests
     }
 
     [Theory]
+    [InlineData("VNPT eKYC", "[AI - VNPT eKYC]")]
     [InlineData("Gemini Vision", "[AI - Gemini Vision]")]
     [InlineData("Other", "[AI]")]
     public async Task A_malformed_number_and_a_tampering_alert_both_lower_the_score_and_the_source_is_named(string source, string tag)
