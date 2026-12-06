@@ -3283,6 +3283,20 @@ BEGIN
 END;
 GO
 
+-- The open ATTP file (application 3, vendor 1) carries the full dossier of Điều 36
+-- NĐ 15/2018/NĐ-CP, so the ward can forward it in the demo. Kept apart from the blocks above
+-- because those insert evidence ids explicitly.
+IF EXISTS (SELECT 1 FROM FoodSafetyApplications WHERE application_id = 3 AND vendor_id = 1)
+   AND NOT EXISTS (SELECT 1 FROM FoodSafetyEvidence WHERE application_id = 3 AND evidence_type = 'APPLICATION_FORM')
+BEGIN
+    INSERT INTO FoodSafetyEvidence (application_id, evidence_type, file_url, uploaded_at) VALUES
+        (3, 'APPLICATION_FORM',      '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME())),
+        (3, 'BUSINESS_REGISTRATION', '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME())),
+        (3, 'PREMISES_DESCRIPTION',  '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME())),
+        (3, 'TRAINING',              '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME()));
+END;
+GO
+
 
 /* ============================================================
    16. MORE STREETS THAT SUIT SIDEWALK VENDING, AND EVERY ZONE'S SLOT PLAN

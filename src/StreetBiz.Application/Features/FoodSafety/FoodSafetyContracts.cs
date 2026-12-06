@@ -27,9 +27,54 @@ public static class FoodSafetyDecisions
     public const string RecordRejected = "RECORD_REJECTED";
 }
 
+/// <summary>
+/// Hồ sơ đề nghị cấp Giấy chứng nhận cơ sở đủ điều kiện ATTP (Điều 36 NĐ 15/2018/NĐ-CP, sửa đổi
+/// bởi NĐ 155/2018/NĐ-CP; Điều 6 TT 43/2018/TT-BCT): the five documents in
+/// <see cref="Required"/> must all be attached before the file is submitted or forwarded to the
+/// department. Health and training papers may come as several files, one per person (the owner
+/// and everyone who handles food). Since NĐ 155/2018 the training confirmation is issued by the
+/// facility owner itself, not by the authority.
+/// </summary>
 public static class FoodSafetyEvidenceTypes
 {
-    public static readonly string[] All = ["CERTIFICATE", "HEALTH_CHECK", "TRAINING", "PREMISES_PHOTO", "OTHER"];
+    /// <summary>a) Đơn đề nghị cấp Giấy chứng nhận (Mẫu số 01, Phụ lục I NĐ 155/2018).</summary>
+    public const string ApplicationForm = "APPLICATION_FORM";
+    /// <summary>b) Bản sao Giấy chứng nhận đăng ký hộ kinh doanh có ngành nghề thực phẩm.</summary>
+    public const string BusinessRegistration = "BUSINESS_REGISTRATION";
+    /// <summary>c) Bản thuyết minh cơ sở vật chất, trang thiết bị, dụng cụ (sơ đồ mặt bằng, quy trình).</summary>
+    public const string PremisesDescription = "PREMISES_DESCRIPTION";
+    /// <summary>d) Giấy xác nhận đủ sức khỏe của chủ cơ sở và người trực tiếp kinh doanh.</summary>
+    public const string HealthCheck = "HEALTH_CHECK";
+    /// <summary>đ) Giấy xác nhận đã được tập huấn kiến thức ATTP (hoặc danh sách).</summary>
+    public const string Training = "TRAINING";
+    public const string PremisesPhoto = "PREMISES_PHOTO";
+    /// <summary>A certificate already held (e.g. an earlier one being renewed).</summary>
+    public const string Certificate = "CERTIFICATE";
+    public const string Other = "OTHER";
+
+    public static readonly string[] Required =
+        [ApplicationForm, BusinessRegistration, PremisesDescription, HealthCheck, Training];
+
+    public static readonly string[] All = [.. Required, PremisesPhoto, Certificate, Other];
+
+    public static string Label(string type) => type switch
+    {
+        ApplicationForm => "Đơn đề nghị cấp Giấy chứng nhận cơ sở đủ điều kiện ATTP",
+        BusinessRegistration => "Bản sao Giấy chứng nhận đăng ký hộ kinh doanh",
+        PremisesDescription => "Bản thuyết minh cơ sở vật chất, trang thiết bị, dụng cụ",
+        HealthCheck => "Giấy xác nhận đủ sức khỏe",
+        Training => "Giấy xác nhận tập huấn kiến thức ATTP",
+        PremisesPhoto => "Ảnh cơ sở",
+        Certificate => "Giấy chứng nhận ATTP đã có",
+        _ => "Giấy tờ khác",
+    };
+
+    /// <summary>Labels of the required documents that none of <paramref name="attached"/> covers.</summary>
+    public static IReadOnlyList<string> Missing(IEnumerable<string> attached)
+    {
+        var present = attached.ToHashSet(StringComparer.Ordinal);
+        return Required.Where(type => !present.Contains(type)).Select(Label).ToList();
+    }
 }
 
 /// <summary>How a dish stands with respect to ATTP, as shown on the vendor's menu.</summary>
