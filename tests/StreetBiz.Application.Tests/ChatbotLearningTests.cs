@@ -117,7 +117,7 @@ public sealed class ChatbotLearningTests
 
     // ---- in the running assistant --------------------------------------------------------------
 
-    private const string Spoiled = "Món ăn tôi nhận bị nguội, tôi muốn được hỗ trợ";
+    private const string Spoiled = "Đơn tôi nhận bị giao sai, tôi muốn được hỗ trợ";
 
     [Fact]
     public async Task Without_memory_an_unclear_question_goes_to_the_model()

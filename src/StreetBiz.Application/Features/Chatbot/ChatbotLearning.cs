@@ -61,7 +61,8 @@ public static class ChatbotLearning
     private static readonly string[] Roles = ["GUEST", "CUSTOMER", "VENDOR", "WARD_AUTHORITY", "PLATFORM_ADMIN"];
 
     /// <summary>Lookups that need something from the question itself, or that are not an answer on their own.</summary>
-    private static readonly HashSet<string> NotReplayable = ["help.search", "navigation.list", "public.food", "ward.slot_permit"];
+    private static readonly HashSet<string> NotReplayable =
+        ["help.search", "navigation.list", "public.food", "public.food_suggest", "public.store", "vendor.available_slots", "ward.slot_permit"];
 
     /// <summary>Filler that carries no meaning for routing ("tôi", "của", "giúp"…). Not "ban" (bán) or "cho" (chờ).</summary>
     private static readonly HashSet<string> Filler =

@@ -22,7 +22,12 @@ public sealed class ChatbotServiceTests
         Assert.Equal("COMPLETED", result.AssistantMessage.Status);
         Assert.Equal(0, model.Calls);
         var card = Assert.Single(result.AssistantMessage.Cards);
-        Assert.Equal("Bún chả Quầy A", card.Title);
+        Assert.Equal("dish", card.Kind);
+        Assert.Equal("Bún chả", card.Title);
+        Assert.Equal("Bún chả Quầy A", card.Subtitle);
+        Assert.Equal(new ChatbotPrice(35000, "phần"), card.Price);
+        Assert.Equal("menu:7", card.Ref);
+        Assert.Equal("dish_carousel", result.AssistantMessage.Layout);
         Assert.NotNull(card.ImageUrl);
         Assert.Contains(card.Fields, field => field.Label == "Giá niêm yết" && field.Value.Contains("35.000"));
         Assert.Contains(result.AssistantMessage.Actions, a => a.Route == "/customer/explore/stores/8");
@@ -81,7 +86,7 @@ public sealed class ChatbotServiceTests
         Assert.Equal("COMPLETED", result.AssistantMessage.Status);
         Assert.Equal(2, model.Calls); Assert.Equal(2, model.Final!.Images!.Count);
         Assert.Equal("/customer/explore/stores/8", result.AssistantMessage.Actions.First(a => a.Id.StartsWith("public.food:")).Route);
-        Assert.Contains(result.AssistantMessage.Cards, c => c.Title == "Quầy A");
+        Assert.Contains(result.AssistantMessage.Cards, c => c.Subtitle == "Quầy A");
         Assert.Contains(result.AssistantMessage.Sources, s => s.Kind == "IMAGE_ANALYSIS");
         f.Sender.Verify(s => s.Send(It.Is<SearchMarketplaceMenuQuery>(q => q.Query == "bún chả" && q.Take == 16), It.IsAny<CancellationToken>()), Times.Once);
         Assert.All(userBytes.Concat(publicBytes), b => Assert.Equal(0, b));
@@ -106,7 +111,7 @@ public sealed class ChatbotServiceTests
         }, default);
         Assert.Equal("COMPLETED", result.AssistantMessage.Status); Assert.Equal(1, model.Calls);
         Assert.Contains("Ảnh có thể là", result.AssistantMessage.Content);
-        Assert.Single(result.AssistantMessage.Cards, c => c.Kind == "status");
+        Assert.Single(result.AssistantMessage.Cards, c => c.Kind == "dish");
         Assert.Single(result.AssistantMessage.Cards, c => c.Kind == ChatbotFoodPhoto.CandidatesKind);
         if (!exactFound) Assert.Contains("không bảo đảm bán đúng biến thể", result.AssistantMessage.Content);
         f.PublicImages.Verify(p => p.ReadAsync(It.IsAny<IReadOnlyList<ChatbotPublicImage>>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -275,6 +280,16 @@ public sealed class ChatbotServiceTests
         Assert.Equal("FAILED", failed.AssistantMessage.Status); Assert.Equal("Xin chào", failed.AssistantMessage.Content); Assert.Equal(0, unused.Calls);
     }
     [Fact]
+    public async Task Every_provider_failing_before_any_text_gives_the_reviewed_answer_not_an_error()
+    {
+        using var f = new Fixture(); var first = new Model("GROQ", fail: true); var backup = new Model("GEMINI", fail: true);
+        var result = await f.Service(first, backup).SendAsync("conversation", f.Request, default);
+        Assert.Equal("COMPLETED", result.AssistantMessage.Status);
+        Assert.True(result.AssistantMessage.Content.Length > 40, result.AssistantMessage.Content);
+        Assert.Null(result.AssistantMessage.Error);
+        Assert.True(first.Calls > 0 && backup.Calls > 0);
+    }
+    [Fact]
     public async Task Database_replay_never_calls_provider()
     {
         using var f = new Fixture();
@@ -293,7 +308,7 @@ public sealed class ChatbotServiceTests
         Assert.Equal(401, error.Status);
     }
 
-    private sealed class Model(string name, bool fail = false, bool partial = false, Action? onFinal = null) : IChatbotModel
+    internal sealed class Model(string name, bool fail = false, bool partial = false, Action? onFinal = null) : IChatbotModel
     {
         public int Calls; public ChatbotProviderRequest? LastRequest; public string Name => name; public bool Available => true;
         public async Task<ChatbotProviderResult> GenerateAsync(ChatbotProviderRequest request, Func<string, CancellationToken, Task> delta, CancellationToken ct)
@@ -338,9 +353,10 @@ public sealed class ChatbotServiceTests
         {
             var attachments = new Mock<IChatbotAttachments>();
             attachments.Setup(a => a.ReadAsync(It.IsAny<ChatbotActor>(), It.IsAny<string[]>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Images);
-            return new(Actors.Object, Store.Object, new(Sender.Object, Actors.Object, new(), TimeProvider.System, Lists.Object), new(), models,
+            return new(Actors.Object, Store.Object, new(Sender.Object, Actors.Object, new(), TimeProvider.System, Lists.Object, Commerce), new(), models,
                 Events.Object, Runtime, Settings, TimeProvider.System, attachments.Object, PublicImages.Object, Learning.Object, Retriever);
         }
+        public StreetBiz.Application.Features.Commerce.ICommerceManagement? Commerce;
         public void Dispose() => Runtime.Dispose();
     }
 }
