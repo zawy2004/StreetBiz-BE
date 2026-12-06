@@ -245,6 +245,7 @@ public sealed class ControllerEndpointContractTests
         "POST /api/uploads/slot-images",
         "GET /api/uploads/slot-images/{ownerUserId}/{fileName}",
         "GET /api/vendor/food-safety",
+        "GET /api/vendor/food-safety/application-form",
         "POST /api/vendor/food-safety",
         "GET /api/vendor/food-safety/{id}",
         "PUT /api/vendor/food-safety/{id}",
