@@ -659,6 +659,63 @@ public sealed class WardComplianceServiceTests
         Assert.True(result.IdentityVerified);
     }
 
+    private static async Task ShareOneCccd(Fixture f, string otherStatus)
+    {
+        // Registration 1 (vendor 10) is headed by the person who is a member of registration 2 (vendor 11).
+        using var db = f.NewDb();
+        var other = await db.BusinessRegistrations.SingleAsync(r => r.registration_id == 1);
+        other.id_number = "048090001234";
+        other.registration_status = otherStatus;
+        db.BusinessRegistrationHouseholdMembers.Add(new BusinessRegistrationHouseholdMember
+        {
+            registration_id = 2, full_name = "Thành viên", id_number = "048090001234", created_at = DateTime.UtcNow,
+        });
+        // A member registering together also brings the household documents (BR-07), so only the
+        // one-household-per-person rule is left to decide.
+        foreach (var type in new[] { "HOUSEHOLD_MEMBER_ID", "HOUSEHOLD_MEETING_MINUTES", "HOUSEHOLD_AUTHORIZATION" })
+        {
+            db.RegistrationEvidences.Add(new RegistrationEvidence
+            {
+                registration_id = 2, evidence_type = type, file_url = $"/uploads/2-{type}.pdf", uploaded_at = DateTime.UtcNow,
+            });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Approving_is_refused_when_a_person_on_the_file_already_stands_in_another_accounts_approved_household()
+    {
+        using var f = await Fixture.Create();
+        await ShareOneCccd(f, "APPROVED");
+        await GiveRequiredEvidence(f, registrationId: 2);
+        var service = f.NewService();
+        await service.ConfirmIdentityAsync(f.Actor, 2, new ConfirmEnrollmentIdentity("Đã đối chiếu CCCD"), default);
+
+        var ex = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
+            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
+
+        Assert.Contains("01 hộ kinh doanh", ex.Message);
+        Assert.Contains("#1", ex.Message);
+        using var read = f.NewDb();
+        Assert.Equal("SUBMITTED", (await read.BusinessRegistrations.SingleAsync(r => r.registration_id == 2)).registration_status);
+    }
+
+    [Fact]
+    public async Task Two_files_still_waiting_with_one_cccd_do_not_block_the_first_approval()
+    {
+        using var f = await Fixture.Create();
+        await ShareOneCccd(f, "SUBMITTED");
+        await GiveRequiredEvidence(f, registrationId: 2);
+        var service = f.NewService();
+        await service.ConfirmIdentityAsync(f.Actor, 2, new ConfirmEnrollmentIdentity("Đã đối chiếu CCCD"), default);
+
+        var result = await service.DecideEnrollmentAsync(f.Actor, 2,
+            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
+
+        Assert.Equal("APPROVED", result.Status);
+    }
+
     [Fact]
     public async Task Document_check_refuses_honestly_without_separate_biometric_consent()
     {

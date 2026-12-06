@@ -67,6 +67,17 @@ public sealed class UpdateRegistrationCommandHandler(
             throw new ConflictException(RegMessages.DuplicatePending);
         }
 
+        // One household business per person. A draft stays private and is checked when filed; any
+        // other edit is a re-submission, so the members about to be saved are checked now.
+        if (registration.RegistrationStatus != RegistrationStatuses.Draft
+            && await repository.HasHouseholdIdentityConflictAsync(
+                request.RegistrationId,
+                (request.HouseholdMembers ?? []).Select(m => m.IdNumber).ToList(),
+                cancellationToken))
+        {
+            throw new ConflictException(RegMessages.OneHouseholdPerPerson);
+        }
+
         var data = new NewBizRegistration(
             request.VendorType, request.DisplayName, request.DeclaredAddress,
             request.AddressLatitude, request.AddressLongitude, request.WardUnitId,
