@@ -56,7 +56,11 @@ public sealed record PenaltyListDto(
     decimal Amount,
     string PenaltyStatus,
     DateTime IssuedAt,
-    DateTime? PaidAt);
+    DateTime? PaidAt,
+    /// <summary>The date the sanction decision gives for paying (Điều 73 Luật XLVPHC); null on old fines.</summary>
+    DateOnly? PaymentDueDate = null,
+    /// <summary>A Treasury receipt was sent and the ward has not checked it yet.</summary>
+    bool ReceiptWaiting = false);
 
 /// <summary>FinanceHome's top summary card.</summary>
 public sealed record FinanceSummaryDto(
@@ -193,7 +197,9 @@ public static class FinanceMapper
         row.PenaltyId, row.ViolationId, row.ViolationType, row.ViolationLabel, row.SlotCode,
         row.Amount, row.PenaltyStatus,
         DateTime.SpecifyKind(row.IssuedAt, DateTimeKind.Utc),
-        row.PaidAt is null ? null : DateTime.SpecifyKind(row.PaidAt.Value, DateTimeKind.Utc));
+        row.PaidAt is null ? null : DateTime.SpecifyKind(row.PaidAt.Value, DateTimeKind.Utc),
+        row.PaymentDueDate,
+        row.ReceiptWaiting);
 
     public static FinanceSummaryDto ToDto(this FinanceSummaryRow row) => new(
         row.FeeDue, row.PenaltyDue, row.FeeDue + row.PenaltyDue, row.OverdueCount, row.NextDueDate);

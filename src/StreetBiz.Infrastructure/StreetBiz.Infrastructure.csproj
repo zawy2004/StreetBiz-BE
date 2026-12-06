@@ -23,7 +23,12 @@
          Nothing here decodes an image through it (the PDFs are text and tables); the pin keeps the
          older, more vulnerable build out of the output. Re-check the PDF tests when PdfSharpCore is upgraded.
          Stay on 3.1.x: 3.2.0+ and 4.x validate a paid Six Labors licence key at build time and fail every
-         Release build (and so the Docker publish) without one. Never decode user uploads with it. -->
+         Release build (and so the Docker publish) without one. Do not take the NuGet "update" prompt.
+         3.1.12 still has known advisories, and ImageSharpImageProcessor does decode user photos
+         (avatars, menu and slot images, uploads), so its exposure is limited there: only the JPEG, PNG
+         and WebP decoders are registered (no TIFF, see GHSA-v76p-62qx-wwq2), a header over 50 megapixels is
+         refused before any pixels are allocated, one frame is read, and the photo is re-encoded without
+         metadata. Keep those limits, and move off 3.1.x when a licence or another library is available. -->
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
     <PackageReference Include="QuestPDF" Version="2026.9.2" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />

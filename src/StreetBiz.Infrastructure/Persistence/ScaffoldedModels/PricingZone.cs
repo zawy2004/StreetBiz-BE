@@ -49,6 +49,8 @@ public partial class PricingZone
 
     public decimal? quarter_discount_percent { get; set; }
 
+    public decimal area_half_width_meters { get; set; }
+
     public virtual AdministrativeUnit? AdministrativeUnit { get; set; }
 
     public virtual ICollection<SidewalkSlot> SidewalkSlots { get; set; } = new List<SidewalkSlot>();

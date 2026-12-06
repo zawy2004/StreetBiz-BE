@@ -29,6 +29,22 @@ public sealed class VendorFoodSafetyController(IFoodSafetyService service) : Con
     [HttpPost("{id:long}/withdraw")]
     public async Task<ActionResult<FoodSafetyApplicationDto>> Withdraw(long id, CancellationToken ct) =>
         Ok(await service.Withdraw(id, ct));
+
+    /// <summary>
+    /// Mẫu số 01 (Phụ lục I NĐ 155/2018/NĐ-CP) prefilled for one stall, to sign and attach as the
+    /// application form: ?storefrontId=1&amp;menuItemIds=3&amp;menuItemIds=4&amp;format=docx|pdf.
+    /// </summary>
+    [HttpGet("application-form")]
+    public async Task<IActionResult> ApplicationForm(
+        [FromQuery] long storefrontId, [FromQuery] long[]? menuItemIds, [FromQuery] string format = "pdf",
+        CancellationToken ct = default)
+    {
+        var (content, fileName) = await service.ApplicationForm(storefrontId, menuItemIds, format, ct);
+        var contentType = format == "pdf"
+            ? "application/pdf"
+            : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        return File(content, contentType, fileName);
+    }
 }
 
 /// <summary>Ward side: review, forward to the department, record the department's result.</summary>

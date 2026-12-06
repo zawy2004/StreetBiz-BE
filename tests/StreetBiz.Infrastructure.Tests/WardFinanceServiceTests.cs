@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using StreetBiz.Application.Common.Exceptions;
 using StreetBiz.Application.Common.Security;
+using StreetBiz.Application.Features.PenaltyReceipts;
 using StreetBiz.Application.Features.WardFinance;
 using StreetBiz.Application.Features.WardSlots;
 using StreetBiz.Infrastructure.Payments;
@@ -274,7 +275,10 @@ public sealed class WardFinanceServiceTests
         // The overdue and the pending instalment are both still owed; only one is overdue.
         Assert.Equal(1_800_000m, active.Outstanding);
         Assert.Equal(1, active.OverdueCount);
-        // An unpaid fine belongs to the household, so it shows on each of its contracts.
+        Assert.Equal(900_000m, active.OverdueAmount);
+        Assert.Equal(new DateOnly(2026, 10, 20), active.NextDueDate);
+        Assert.Equal(900_000m, active.NextDueAmount);
+        // The fine is on the contract its violation names, and only there.
         Assert.Equal(500_000m, active.UnpaidPenalties);
         Assert.Equal(500_000m, active.DepositPaid);
         Assert.False(active.DepositRefunded);
@@ -282,7 +286,125 @@ public sealed class WardFinanceServiceTests
 
         var expired = list.Single(c => c.ContractId == 3);
         Assert.Equal(0m, expired.Outstanding);
+        Assert.Equal(0m, expired.OverdueAmount);
+        Assert.Null(expired.NextDueDate);
         Assert.Equal(500_000m, expired.DepositPaid);
+        // Same household, but the fine is not counted a second time on its other contract.
+        Assert.Equal(0m, expired.UnpaidPenalties);
+        Assert.Equal(500_000m, list.Sum(c => c.UnpaidPenalties));
+    }
+
+    [Fact]
+    public async Task A_fine_without_a_contract_goes_on_the_slot_it_was_found_on_and_another_wards_fine_is_left_out()
+    {
+        using var f = await Fixture.Create();
+        f.Db.Violations.AddRange(
+            new Violation
+            {
+                violation_id = 2, slot_id = 3, vendor_id = Vendor, violation_type = "OUTSIDE_SLOT",
+                recorded_by = 1, source = "ON_SITE", recorded_at = new DateTime(2026, 7, 1, 3, 0, 0, DateTimeKind.Utc),
+            },
+            new Violation
+            {
+                violation_id = 3, slot_id = 2, contract_id = 2, vendor_id = Vendor, violation_type = "OUTSIDE_SLOT",
+                recorded_by = 2, source = "ON_SITE", recorded_at = new DateTime(2026, 9, 10, 3, 0, 0, DateTimeKind.Utc),
+            });
+        f.Db.Penalties.AddRange(
+            new Penalty
+            {
+                penalty_id = 2, violation_id = 2, penalty_schedule_id = 1, amount = 300_000m,
+                penalty_status = PenaltyStatuses.Unpaid, created_at = new DateTime(2026, 7, 1, 3, 0, 0, DateTimeKind.Utc),
+            },
+            new Penalty
+            {
+                penalty_id = 3, violation_id = 3, penalty_schedule_id = 1, amount = 700_000m,
+                penalty_status = PenaltyStatuses.Unpaid, created_at = new DateTime(2026, 9, 10, 3, 0, 0, DateTimeKind.Utc),
+            });
+        await f.Db.SaveChangesAsync();
+
+        var list = await f.Service().ListContractsAsync(Officer, default);
+
+        Assert.Equal(500_000m, list.Single(c => c.ContractId == 1).UnpaidPenalties);
+        Assert.Equal(300_000m, list.Single(c => c.ContractId == 3).UnpaidPenalties);
+        // Ward 2's 700 000 fine is not ward 1's to chase.
+        Assert.Equal(800_000m, list.Sum(c => c.UnpaidPenalties));
+    }
+
+    [Fact]
+    public async Task The_unpaid_fines_list_has_only_the_wards_unpaid_fines_the_late_one_first_with_its_contract()
+    {
+        using var f = await Fixture.Create();
+        var fine = await f.Db.Penalties.SingleAsync(p => p.penalty_id == 1);
+        fine.payment_due_date = new DateOnly(2026, 9, 16);
+        f.Db.Violations.AddRange(
+            new Violation
+            {
+                violation_id = 2, slot_id = 3, vendor_id = Vendor, violation_type = "OUTSIDE_SLOT",
+                recorded_by = 1, source = "ON_SITE", recorded_at = new DateTime(2026, 9, 21, 3, 0, 0, DateTimeKind.Utc),
+            },
+            new Violation
+            {
+                violation_id = 3, slot_id = 2, contract_id = 2, vendor_id = Vendor, violation_type = "OUTSIDE_SLOT",
+                recorded_by = 2, source = "ON_SITE", recorded_at = new DateTime(2026, 9, 10, 3, 0, 0, DateTimeKind.Utc),
+            },
+            new Violation
+            {
+                violation_id = 4, slot_id = 1, contract_id = 1, vendor_id = Vendor, violation_type = "OUTSIDE_SLOT",
+                recorded_by = 1, source = "ON_SITE", recorded_at = new DateTime(2026, 9, 5, 3, 0, 0, DateTimeKind.Utc),
+            });
+        f.Db.Penalties.AddRange(
+            new Penalty
+            {
+                penalty_id = 2, violation_id = 2, penalty_schedule_id = 1, amount = 300_000m, decision_number = "12/QĐ-XPHC",
+                penalty_status = PenaltyStatuses.Unpaid, created_at = new DateTime(2026, 9, 21, 3, 0, 0, DateTimeKind.Utc),
+                payment_due_date = new DateOnly(2026, 10, 1),
+            },
+            new Penalty
+            {
+                penalty_id = 3, violation_id = 3, penalty_schedule_id = 1, amount = 700_000m,
+                penalty_status = PenaltyStatuses.Unpaid, created_at = new DateTime(2026, 9, 10, 3, 0, 0, DateTimeKind.Utc),
+            },
+            new Penalty
+            {
+                penalty_id = 4, violation_id = 4, penalty_schedule_id = 1, amount = 500_000m,
+                penalty_status = PenaltyStatuses.Waived, created_at = new DateTime(2026, 9, 5, 3, 0, 0, DateTimeKind.Utc),
+            });
+        f.Db.PenaltyPaymentReceipts.AddRange(
+            new PenaltyPaymentReceipt
+            {
+                receipt_id = 1, penalty_id = 1, submitted_by = Vendor, receipt_url = "r1.jpg", paid_on = new DateOnly(2026, 9, 20),
+                status = PenaltyReceiptStatuses.Rejected, submitted_at = new DateTime(2026, 9, 20, 3, 0, 0, DateTimeKind.Utc),
+            },
+            new PenaltyPaymentReceipt
+            {
+                receipt_id = 2, penalty_id = 2, submitted_by = Vendor, receipt_url = "r2.jpg", paid_on = new DateOnly(2026, 9, 25),
+                status = PenaltyReceiptStatuses.Submitted, submitted_at = new DateTime(2026, 9, 25, 3, 0, 0, DateTimeKind.Utc),
+            });
+        await f.Db.SaveChangesAsync();
+
+        var list = await f.Service().ListUnpaidPenaltiesAsync(Officer, default);
+
+        // Ward 2's fine and the waived one are not listed; the one past its date comes first.
+        Assert.Equal(new long[] { 1, 2 }, list.Select(p => p.PenaltyId));
+        var late = list[0];
+        Assert.Equal(10, late.DaysLate);
+        Assert.Equal(2_500m, late.LateAmount); // 0,05% × 500 000 × 10 days
+        Assert.Equal(1, late.ContractId);
+        Assert.Equal("S-01", late.SlotCode);
+        Assert.Equal("Chủ hộ", late.PayerName);
+        Assert.Equal("0900000010", late.PayerPhone);
+        Assert.Equal("Lấn ô", late.ViolationType);
+        Assert.False(late.ReceiptWaiting); // its only receipt was rejected
+
+        var notDue = list[1];
+        Assert.Equal(0, notDue.DaysLate);
+        Assert.Equal(0m, notDue.LateAmount);
+        Assert.Equal(new DateOnly(2026, 10, 1), notDue.PaymentDueDate);
+        Assert.Equal("12/QĐ-XPHC", notDue.DecisionNumber);
+        // No contract on the violation: opened from the contract that ran on that slot.
+        Assert.Equal(3, notDue.ContractId);
+        Assert.Equal("S-03", notDue.SlotCode);
+        Assert.True(notDue.ReceiptWaiting);
     }
 
     [Fact]

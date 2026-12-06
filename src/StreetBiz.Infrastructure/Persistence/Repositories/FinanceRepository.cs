@@ -8,6 +8,7 @@ using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.DTOs.Finance;
+using StreetBiz.Application.Features.PenaltyReceipts;
 using StreetBiz.Infrastructure.Payments;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
 
@@ -1235,7 +1236,11 @@ public sealed class FinanceRepository(
                     }
                     var overdueSince = BusinessCalendar.Today(penalty.created_at);
                     var daysSince = today.DayNumber - overdueSince.DayNumber;
-                    if (daysSince < grace.GraceDays)
+                    // The ward's grace counts from the fine, but a fine is not late before the
+                    // date its sanction decision gives for paying (Điều 78: 10 days): no reminder
+                    // that it "is unpaid" while the household is still inside that time.
+                    if (daysSince < grace.GraceDays
+                        || (penalty.payment_due_date is { } payBy && today <= payBy))
                     {
                         continue;
                     }
@@ -1250,7 +1255,10 @@ public sealed class FinanceRepository(
                     Notify(vendorUserId, FinanceNotificationTypes.PenaltyOverdue,
                         "Khoản phạt vi phạm chưa nộp",
                         $"Khoản phạt {Vnd(penalty.amount)} (biên bản {penalty.violation.bien_ban_so ?? penalty.violation_id.ToString()}) "
-                            + $"đã quá {daysSince} ngày chưa nộp. Vui lòng thanh toán để tránh ảnh hưởng tới việc xem xét gia hạn/duy trì giấy phép.",
+                            + $"đã {daysSince} ngày chưa nộp"
+                            + (penalty.payment_due_date is { } due ? $" (hạn nộp {Day(due)})" : "")
+                            + ". Vui lòng nộp vào Kho bạc Nhà nước theo quyết định xử phạt rồi gửi biên lai trên StreetBiz, "
+                            + "để tránh ảnh hưởng tới việc xem xét gia hạn/duy trì giấy phép.",
                         "Penalty", penalty.penalty_id, now);
                     penaltyReminderCount++;
                 }
@@ -1375,7 +1383,10 @@ public sealed class FinanceRepository(
                 penalty.amount,
                 penalty.penalty_status,
                 penalty.created_at,
-                penalty.paid_at))
+                penalty.paid_at,
+                penalty.payment_due_date,
+                db.PenaltyPaymentReceipts.Any(receipt =>
+                    receipt.penalty_id == penalty.penalty_id && receipt.status == PenaltyReceiptStatuses.Submitted)))
             .ToListAsync(cancellationToken);
     }
 

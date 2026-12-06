@@ -6,6 +6,7 @@ using StreetBiz.Application.Common.Exceptions;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.Finance;
+using StreetBiz.Application.Features.PenaltyReceipts;
 using StreetBiz.Infrastructure.Payments;
 using StreetBiz.Infrastructure.Persistence;
 using StreetBiz.Infrastructure.Persistence.Repositories;
@@ -609,7 +610,28 @@ public sealed class FinanceRepositoryTests
         var reminder = await f.Db.Notifications.SingleAsync(n => n.notification_type == FinanceNotificationTypes.PenaltyOverdue);
         Assert.Equal(Vendor, reminder.user_id);
         Assert.Contains("500.000", reminder.body);
-        Assert.Contains("quá 3 ngày", reminder.body);
+        Assert.Contains("đã 3 ngày chưa nộp", reminder.body);
+        // A fine goes to the State Treasury, not to the ward or StreetBiz.
+        Assert.Contains("Kho bạc Nhà nước", reminder.body);
+    }
+
+    [Fact]
+    public async Task No_fine_reminder_before_the_date_the_sanction_decision_gives_for_paying()
+    {
+        using var f = await Fixture.Create();
+        await SeedPenaltiesAndPayments(f);
+        f.Db.WardCompliancePolicies.Add(new WardCompliancePolicy { ward_unit_id = 1, unpaid_penalty_grace_days = 2, updated_by = 1, updated_at = DateTime.UtcNow });
+        var unpaid = await f.Db.Penalties.SingleAsync(p => p.penalty_status == PenaltyStatuses.Unpaid);
+        unpaid.payment_due_date = new DateOnly(2026, 10, 3);
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+        var repository = f.Repository();
+
+        // Past the ward's two days, but the decision gives until 03/10: not late yet.
+        Assert.Equal(0, (await repository.RunFeeReminderSweepAsync(new DateOnly(2026, 9, 26), default)).PenaltyReminderCount);
+        Assert.Equal(1, (await repository.RunFeeReminderSweepAsync(new DateOnly(2026, 10, 4), default)).PenaltyReminderCount);
+        var reminder = await f.Db.Notifications.SingleAsync(n => n.notification_type == FinanceNotificationTypes.PenaltyOverdue);
+        Assert.Contains("hạn nộp 03/10/2026", reminder.body);
     }
 
     private static async Task<string> StatusOf(Fixture f, long transactionId) =>
@@ -682,7 +704,22 @@ public sealed class FinanceRepositoryTests
         var unpaid = Assert.Single(await repository.ListPenaltiesAsync(Vendor, PenaltyStatuses.Unpaid, default));
         Assert.Equal(500_000m, unpaid.Amount);
         Assert.Equal("Lấn ra ngoài ô", unpaid.ViolationLabel);
+        Assert.Null(unpaid.PaymentDueDate);
+        Assert.False(unpaid.ReceiptWaiting);
         Assert.Empty(await repository.ListPenaltiesAsync(999, null, default));
+
+        // The decision's date for paying and a receipt still waiting reach the household's list.
+        var fine = await f.Db.Penalties.SingleAsync(p => p.penalty_id == 1);
+        fine.payment_due_date = new DateOnly(2026, 10, 1);
+        f.Db.PenaltyPaymentReceipts.Add(new PenaltyPaymentReceipt
+        {
+            receipt_id = 1, penalty_id = 1, submitted_by = Vendor, receipt_url = "r.jpg",
+            paid_on = new DateOnly(2026, 9, 30), status = PenaltyReceiptStatuses.Submitted, submitted_at = DateTime.UtcNow,
+        });
+        await f.Db.SaveChangesAsync();
+        var withDate = Assert.Single(await repository.ListPenaltiesAsync(Vendor, PenaltyStatuses.Unpaid, default));
+        Assert.Equal(new DateOnly(2026, 10, 1), withDate.PaymentDueDate);
+        Assert.True(withDate.ReceiptWaiting);
 
         var violations = await repository.ListVendorViolationsAsync(Vendor, default);
         Assert.Equal(new long[] { 1, 2 }, violations.Select(v => v.ViolationId));

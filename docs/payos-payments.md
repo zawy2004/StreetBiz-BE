@@ -125,6 +125,9 @@ penalty checkout.
 3. The ward lists them (`GET /api/ward/finance/penalty-receipts`), opens the file (an officer of the
    fine's ward may read it; nobody else may), and **accepts** (the fine is PAID with provider
    `TREASURY` and an invoice) or **rejects** with a reason.
+   The ward's whole follow-up list is `GET /api/ward/finance/penalties/unpaid`: every unpaid fine of
+   the ward, the longest overdue first, with days late and the 0,05%/day late amount as of today,
+   the contract to open it from, and whether a receipt is waiting. It is a read only.
 4. If the decision is annulled after payment, `POST /api/ward/finance/penalties/{id}/annul`: the
    fine becomes CANCELLED and its payment `REFUND_REQUIRED`. The Treasury, not StreetBiz, returns
    the money; the officer then records "Kho bạc đã hoàn" in the existing refunds list

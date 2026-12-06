@@ -1,3 +1,4 @@
+using DocumentFormat.OpenXml.Packaging;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -175,6 +176,59 @@ public sealed class FoodSafetyServiceTests
         var forwarded = await f.Service.Decide(7,
             Decision(FoodSafetyDecisions.Forward, "SUBMITTED", department: "Chi cục ATTP"), default);
         Assert.Equal(FoodSafetyStatuses.Forwarded, forwarded.Status);
+    }
+
+    private static string DocxText(byte[] content)
+    {
+        using var stream = new MemoryStream(content);
+        using var word = WordprocessingDocument.Open(stream, false);
+        return word.MainDocumentPart!.Document!.Body!.InnerText;
+    }
+
+    [Fact]
+    public async Task The_application_form_is_prefilled_from_the_stall_and_lists_the_rest_of_the_dossier()
+    {
+        using var f = await Fixture.Create();
+
+        var (content, fileName) = await f.Service.ApplicationForm(1, null, "docx", default);
+
+        Assert.Equal("DonDeNghiATTP_1.docx", fileName);
+        var text = DocxText(content);
+        Assert.Contains("Mẫu số 01", text);
+        Assert.Contains("Cấp Giấy chứng nhận cơ sở đủ điều kiện an toàn thực phẩm", text);
+        Assert.Contains("Kính gửi: Ban Quản lý An toàn thực phẩm thành phố Đà Nẵng", text);
+        Assert.Contains("1. Tên cơ sở: Store (hộ kinh doanh Vendor)", text);
+        Assert.Contains("Điểm kinh doanh SLOT, Zone, Ward 1", text);
+        Assert.Contains("0900000001", text);
+        Assert.Contains("hồ sơ StreetBiz #1", text);
+        // With no dishes picked, every dish that needs a certificate is listed.
+        Assert.Contains("mặt hàng: Phở, Bún bò", text);
+        Assert.Contains("Bán hàng lưu động", text);
+        Assert.Contains("Bản thuyết minh cơ sở vật chất", text);
+        Assert.Contains("Giấy xác nhận tập huấn kiến thức ATTP", text);
+        Assert.DoesNotContain("– Đơn đề nghị", text);
+        Assert.Contains("CHỦ CƠ SỞ", text);
+    }
+
+    [Fact]
+    public async Task The_application_form_names_only_the_picked_dishes_and_also_comes_as_pdf()
+    {
+        using var f = await Fixture.Create();
+
+        Assert.Contains("mặt hàng: Bún bò", DocxText((await f.Service.ApplicationForm(1, [2], "docx", default)).Content));
+        var (pdf, fileName) = await f.Service.ApplicationForm(1, [2], "pdf", default);
+        Assert.Equal("DonDeNghiATTP_1.pdf", fileName);
+        Assert.StartsWith("%PDF", System.Text.Encoding.Latin1.GetString(pdf, 0, 4));
+    }
+
+    [Fact]
+    public async Task The_application_form_is_only_for_the_vendors_own_stall()
+    {
+        using var f = await Fixture.Create();
+        await Assert.ThrowsAsync<DomainRuleException>(() => f.Service.ApplicationForm(1, null, "xlsx", default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.ApplicationForm(99, null, "pdf", default));
+        f.Vendor.Setup(x => x.RequireVendorIdAsync(default)).ReturnsAsync(2);
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.ApplicationForm(1, null, "pdf", default));
     }
 
     [Fact]

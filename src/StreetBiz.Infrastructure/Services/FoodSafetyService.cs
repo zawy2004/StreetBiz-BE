@@ -8,6 +8,7 @@ using StreetBiz.Application.Features.FoodSafety;
 using StreetBiz.Application.Features.WardSlots;
 using StreetBiz.Infrastructure.Persistence;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
+using StreetBiz.Infrastructure.Services.Documents;
 
 namespace StreetBiz.Infrastructure.Services;
 
@@ -108,6 +109,60 @@ public sealed class FoodSafetyService(
             await db.SaveChangesAsync(ct);
         }, ct);
         return await VendorGet(id, ct);
+    }
+
+    public async Task<(byte[] Content, string FileName)> ApplicationForm(
+        long storefrontId, long[]? menuItemIds, string format, CancellationToken ct)
+    {
+        if (format is not ("docx" or "pdf")) throw new DomainRuleException("Định dạng phải là docx hoặc pdf.");
+        var vendor = await vendors.RequireVendorIdAsync(ct);
+        var stall = await db.Storefronts.AsNoTracking()
+            .Where(x => x.storefront_id == storefrontId && x.registration.vendor_id == vendor)
+            .Select(x => new
+            {
+                x.storefront_name,
+                x.registration.registration_id,
+                x.registration.display_name,
+                x.registration.vendor_type,
+                x.registration.declared_address,
+                x.registration.business_line,
+                x.registration.capital_amount,
+                x.registration.labor_count,
+                x.registration.reviewed_at,
+                x.registration.ward_unit_id,
+                Owner = x.registration.vendor.user.full_name,
+                Phone = x.registration.vendor.user.phone_number,
+                x.contract.slot.slot_code,
+                x.contract.slot.zone.zone_name,
+            })
+            .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Không tìm thấy gian hàng của bạn.");
+        var ward = await db.AdministrativeUnits.AsNoTracking().Where(x => x.unit_id == stall.ward_unit_id)
+            .Select(x => x.unit_name).SingleOrDefaultAsync(ct) ?? "UBND phường";
+
+        var picked = menuItemIds is { Length: > 0 } ? menuItemIds.Distinct().ToArray() : null;
+        var dishes = await db.MenuItems.AsNoTracking()
+            .Where(x => x.storefront_id == storefrontId && x.availability_status != "ARCHIVED" &&
+                (picked == null ? x.category.requires_food_safety : picked.Contains(x.menu_item_id)))
+            .OrderBy(x => x.menu_item_id).Select(x => x.item_name).ToListAsync(ct);
+
+        return FoodSafetyApplicationForm.Generate(new FoodSafetyApplicationFormData(
+            storefrontId,
+            stall.storefront_name,
+            stall.display_name,
+            stall.Owner ?? stall.display_name,
+            stall.declared_address,
+            $"Điểm kinh doanh {stall.slot_code}, {stall.zone_name}, {ward}",
+            stall.Phone,
+            stall.registration_id,
+            Utc(stall.reviewed_at),
+            ward,
+            stall.business_line,
+            dishes,
+            stall.vendor_type,
+            stall.capital_amount,
+            stall.labor_count,
+            Now), format);
     }
 
     public async Task<IReadOnlyList<FoodSafetyApplicationDto>> WardList(string? status, CancellationToken ct)
