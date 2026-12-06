@@ -50,7 +50,7 @@ public sealed class WardConfigurationRulesTests
     }
 
     [Fact]
-    public void A_new_zone_needs_every_part_of_its_permitting_document()
+    public void A_new_zone_may_go_without_a_permitting_document_but_not_with_half_of_one()
     {
         var validator = new CreateWardZoneCommandValidator();
         var missingIssuer = Zone(null, null) with
@@ -63,7 +63,7 @@ public sealed class WardConfigurationRulesTests
         {
             Request = Zone(null, null).Request with { RegulationNumber = null, RegulationIssuedOn = null, RegulationIssuer = null },
         };
-        Assert.False(validator.Validate(noDocument).IsValid);
+        Assert.True(validator.Validate(noDocument).IsValid);
     }
 
     [Fact]
@@ -183,6 +183,20 @@ public sealed class WardConfigurationRulesTests
         {
             QuarterDiscountPercent = (decimal)percent,
         })).IsValid);
+
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(22.5, true)]
+    [InlineData(40, true)]
+    [InlineData(4.9, false)]
+    [InlineData(40.5, false)]
+    [InlineData(15.25, false)] // one decimal at most, as DECIMAL(4,1) keeps it
+    public void A_zone_area_reaches_5_to_40_metres_either_side(double halfWidth, bool valid)
+    {
+        var validator = new CreateWardZoneCommandValidator(Today);
+        Assert.Equal(valid, validator.Validate(With(r => r with { AreaHalfWidthMeters = (decimal)halfWidth })).IsValid);
+        Assert.True(validator.Validate(With(r => r with { AreaHalfWidthMeters = null })).IsValid);
+    }
 
     [Fact]
     public void Dates_make_sense_for_today()

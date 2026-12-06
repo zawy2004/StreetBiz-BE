@@ -63,6 +63,10 @@ public sealed class WardConfigurationController(ISender sender) : ControllerBase
     public async Task<ActionResult<WardZoneDto>> AddZoneStreetSegment(int id, AddZoneStreetSegmentRequest request, CancellationToken ct) =>
         Ok(await sender.Send(new AddWardZoneStreetSegmentCommand(id, request), ct));
 
+    [HttpPost("pricing-zones/{id:int}/street-segments/batch")]
+    public async Task<ActionResult<WardZoneDto>> AddZoneStreetSegments(int id, AddZoneStreetSegmentsRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new AddWardZoneStreetSegmentsCommand(id, request), ct));
+
     [HttpPut("pricing-zones/{id:int}/street-segments/{segmentId:int}")]
     public async Task<ActionResult<WardZoneDto>> UpdateZoneStreetSegment(
         int id, int segmentId, UpdateZoneStreetSegmentRequest request, CancellationToken ct) =>

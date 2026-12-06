@@ -250,6 +250,8 @@ public sealed class WardConfigurationServiceTests
     // About 222 m running north along the zone's slots, and a second stretch further north.
     private static readonly ZoneStreetAxisDto StreetAxis = new(16.057000m, 108.219950m, 16.059000m, 108.219950m);
     private static readonly ZoneStreetAxisDto NorthAxis = new(16.060000m, 108.219950m, 16.061000m, 108.219950m);
+    // The other side of StreetAxis's street, about 3 m across: inside its area.
+    private static readonly ZoneStreetAxisDto AcrossAxis = new(16.057200m, 108.219980m, 16.058800m, 108.219980m);
 
     [Fact]
     public async Task A_street_stretch_is_added_returned_and_audited()
@@ -273,13 +275,13 @@ public sealed class WardConfigurationServiceTests
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
         var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
-        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(NorthAxis, one.VersionToken), default);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(AcrossAxis, one.VersionToken), default);
 
-        Assert.Equal([StreetAxis, NorthAxis], two.StreetSegments!.Select(s => s.Axis));
+        Assert.Equal([StreetAxis, AcrossAxis], two.StreetSegments!.Select(s => s.Axis));
 
         var removed = await f.Service().DeleteZoneStreetSegmentAsync(f.Actor, 1, two.StreetSegments![0].SegmentId, two.VersionToken, default);
 
-        Assert.Equal(NorthAxis, Assert.Single(removed.StreetSegments!).Axis);
+        Assert.Equal(AcrossAxis, Assert.Single(removed.StreetSegments!).Axis);
         Assert.Equal(1, await f.AuditCount("ZONE_STREET_SEGMENT_DELETED"));
     }
 
@@ -329,6 +331,137 @@ public sealed class WardConfigurationServiceTests
     }
 
     [Fact]
+    public async Task A_new_stretch_must_lie_inside_the_zone_s_area()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+
+        // About 1 km north of the first stretch: another street.
+        var far = new ZoneStreetAxisDto(16.070000m, 108.219950m, 16.072000m, 108.219950m);
+        var ex = await Assert.ThrowsAsync<WardException>(() =>
+            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(far, one.VersionToken), default));
+        Assert.Equal("street_axis_outside_zone_area", ex.Code);
+
+        // Starting inside the area is not enough: the rest of it runs out past the end.
+        var carriedOn = new ZoneStreetAxisDto(16.058500m, 108.219950m, 16.072000m, 108.219950m);
+        ex = await Assert.ThrowsAsync<WardException>(() =>
+            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(carriedOn, one.VersionToken), default));
+        Assert.Equal("street_axis_outside_zone_area", ex.Code);
+
+        // Just past the end, close by: still outside.
+        ex = await Assert.ThrowsAsync<WardException>(() =>
+            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(NorthAxis, one.VersionToken), default));
+        Assert.Equal("street_axis_outside_zone_area", ex.Code);
+
+        // Wholly inside: accepted.
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(AcrossAxis, one.VersionToken), default);
+        Assert.Equal(2, two.StreetSegments!.Count);
+    }
+
+    [Fact]
+    public async Task A_stretch_with_both_ends_in_the_area_but_cutting_across_outside_it_is_rejected()
+    {
+        // The fixture's zone: north-south along lng 108.22 from 16.045, and an east-west arm at 16.051.
+        using var f = await Fixture.Create(zoneArea: true);
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+
+        // From the south end of the street to the end of the arm: both ends inside, the middle
+        // some 80 m off the street.
+        var shortcut = new ZoneStreetAxisDto(16.045000m, 108.220000m, 16.051000m, 108.221500m);
+        var ex = await Assert.ThrowsAsync<WardException>(() =>
+            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(shortcut, zone.VersionToken), default));
+        Assert.Equal("street_axis_outside_zone_area", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_new_zone_takes_a_bending_line_in_one_go()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        // North, then east, then north again: each piece outside the others' areas.
+        var line = new[]
+        {
+            StreetAxis,
+            new ZoneStreetAxisDto(16.059000m, 108.219950m, 16.059000m, 108.222000m),
+            new ZoneStreetAxisDto(16.059000m, 108.222000m, 16.061000m, 108.222000m),
+        };
+
+        var saved = await f.Service().AddZoneStreetSegmentsAsync(f.Actor, 1, new AddZoneStreetSegmentsRequest(line, zone.VersionToken), default);
+
+        Assert.Equal(line, saved.StreetSegments!.Select(s => s.Axis));
+        Assert.Equal(3, await f.AuditCount("ZONE_STREET_SEGMENT_ADDED"));
+    }
+
+    [Fact]
+    public async Task A_new_zone_s_pieces_must_follow_on_from_each_other()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var far = new ZoneStreetAxisDto(16.070000m, 108.219950m, 16.072000m, 108.219950m);
+
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().AddZoneStreetSegmentsAsync(
+            f.Actor, 1, new AddZoneStreetSegmentsRequest([StreetAxis, far], zone.VersionToken), default));
+
+        Assert.Equal("street_axes_not_one_line", ex.Code);
+        Assert.Empty((await f.Service().GetZoneAsync(f.Actor, 1, default)).StreetSegments!);
+    }
+
+    [Fact]
+    public async Task A_zone_with_an_area_takes_a_line_only_inside_it_and_saves_none_of_it_otherwise()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        var outward = new ZoneStreetAxisDto(16.058800m, 108.219980m, 16.061000m, 108.219980m);
+
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().AddZoneStreetSegmentsAsync(
+            f.Actor, 1, new AddZoneStreetSegmentsRequest([AcrossAxis, outward], one.VersionToken), default));
+        Assert.Equal("street_axis_outside_zone_area", ex.Code);
+        Assert.Single((await f.Service().GetZoneAsync(f.Actor, 1, default)).StreetSegments!);
+
+        var inside = new ZoneStreetAxisDto(16.057200m, 108.219920m, 16.058000m, 108.219920m);
+        var saved = await f.Service().AddZoneStreetSegmentsAsync(
+            f.Actor, 1, new AddZoneStreetSegmentsRequest([AcrossAxis, inside], one.VersionToken), default);
+        Assert.Equal(3, saved.StreetSegments!.Count);
+    }
+
+    [Fact]
+    public async Task The_first_stretch_of_a_zone_and_a_redraw_of_its_only_stretch_go_anywhere_in_the_ward()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var far = new ZoneStreetAxisDto(16.070000m, 108.219950m, 16.072000m, 108.219950m);
+        var added = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+
+        var moved = await f.Service().UpdateZoneStreetSegmentAsync(
+            f.Actor, 1, added.StreetSegments![0].SegmentId, new UpdateZoneStreetSegmentRequest(far, null, null, added.VersionToken), default);
+
+        Assert.Equal(far, Assert.Single(moved.StreetSegments!).Axis);
+    }
+
+    [Fact]
+    public async Task A_redrawn_stretch_must_stay_inside_the_zone_s_area()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(AcrossAxis, one.VersionToken), default);
+        var far = new ZoneStreetAxisDto(16.070000m, 108.219950m, 16.072000m, 108.219950m);
+        var acrossId = two.StreetSegments![1].SegmentId;
+
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().UpdateZoneStreetSegmentAsync(
+            f.Actor, 1, acrossId, new UpdateZoneStreetSegmentRequest(far, null, null, two.VersionToken), default));
+        Assert.Equal("street_axis_outside_zone_area", ex.Code);
+
+        // Moved within the area: accepted.
+        var shorter = new ZoneStreetAxisDto(16.057500m, 108.219980m, 16.058500m, 108.219980m);
+        var moved = await f.Service().UpdateZoneStreetSegmentAsync(
+            f.Actor, 1, acrossId, new UpdateZoneStreetSegmentRequest(shorter, null, null, two.VersionToken), default);
+        Assert.Equal(shorter, moved.StreetSegments![1].Axis);
+    }
+
+    [Fact]
     public async Task Another_wards_zone_gets_no_stretch()
     {
         using var f = await Fixture.Create();
@@ -358,6 +491,21 @@ public sealed class WardConfigurationServiceTests
         Assert.Equal("QĐ 15/QĐ-UBND ngày 01/09/2026 của UBND phường Hải Châu", zone.RegulationRef);
         Assert.Equal(2, zone.FeeComponents.Count);
         Assert.Equal(1, await f.AuditCount("ZONE_CREATED"));
+    }
+
+    [Fact]
+    public async Task A_zone_opens_without_a_permitting_document_and_keeps_one_it_has_on_update()
+    {
+        using var f = await Fixture.Create();
+        var noDocument = ZoneRequest("Đường Bạch Đằng", "HC1-BD", 40_000)
+            with { RegulationNumber = null, RegulationIssuedOn = null, RegulationIssuer = null };
+        var created = await f.Service().CreateZoneAsync(f.Actor, noDocument, default);
+        Assert.Null(created.RegulationRef);
+
+        // Edit sends no document: the one zone 1 already has stays.
+        var existing = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var updated = await f.Service().UpdateZoneAsync(f.Actor, 1, Edit(existing, price: 35_000), default);
+        Assert.Equal("QĐ 1247/QĐ-UBND", updated.RegulationRef);
     }
 
     [Fact]
@@ -573,13 +721,95 @@ public sealed class WardConfigurationServiceTests
     [Fact]
     public async Task A_new_slot_gets_the_next_code_in_its_zone_and_reports_an_unverified_boundary()
     {
-        using var f = await Fixture.Create();
+        using var f = await Fixture.Create(zoneArea: true);
         var result = await f.Service().CreateSlotAsync(f.Actor, Slot(16.050000m, 108.220000m), default);
 
         Assert.Equal("HC1-NVL-001", result.Slot.SlotCode);
         Assert.False(result.Check.BoundaryVerified);
         Assert.True(result.Slot.CanHardDelete);
         Assert.Equal(1, await f.AuditCount("SLOT_CREATED"));
+    }
+
+    // Zone 1's area (zoneArea: true) includes the line along lng 108.22: 0.0002° east of it is ~21 m.
+    private static SlotPlacementInput Spot(decimal lat, decimal lng) => new(1, lat, lng, 2m, 2m);
+
+    [Fact]
+    public async Task A_slot_more_than_the_zone_s_half_width_from_its_centre_line_is_blocked()
+    {
+        using var f = await Fixture.Create(zoneArea: true);
+
+        var inside = await f.Service().CheckPlacementAsync(f.Actor, Spot(16.050000m, 108.220100m), null, default);
+        var outside = await f.Service().CheckPlacementAsync(f.Actor, Spot(16.050000m, 108.220200m), null, default);
+
+        Assert.DoesNotContain(inside.Issues, i => i.Code == "outside_zone_area");
+        var issue = Assert.Single(outside.Issues, i => i.Code == "outside_zone_area");
+        Assert.Equal(PlacementSeverities.Block, issue.Severity);
+        var ex = await Assert.ThrowsAsync<WardException>(() =>
+            f.Service().CreateSlotAsync(f.Actor, Slot(16.050000m, 108.220200m) with { AcknowledgeWarnings = true, WarningReason = "x" }, default));
+        Assert.Equal("placement_blocked", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_slot_past_either_end_of_every_centre_line_is_outside_the_zone()
+    {
+        using var f = await Fixture.Create(zoneArea: true);
+
+        var check = await f.Service().CheckPlacementAsync(f.Actor, Spot(16.066000m, 108.220000m), null, default);
+
+        Assert.Contains(check.Issues, i => i.Code == "outside_zone_area");
+    }
+
+    [Fact]
+    public async Task A_wider_zone_takes_a_slot_further_from_its_centre_line()
+    {
+        using var f = await Fixture.Create(zoneArea: true);
+        using (var db = f.NewDb())
+        {
+            (await db.PricingZones.SingleAsync(z => z.zone_id == 1)).area_half_width_meters = 25m;
+            await db.SaveChangesAsync();
+        }
+
+        var check = await f.Service().CheckPlacementAsync(f.Actor, Spot(16.050000m, 108.220200m), null, default);
+
+        Assert.DoesNotContain(check.Issues, i => i.Code == "outside_zone_area");
+    }
+
+    [Fact]
+    public async Task A_zone_with_no_centre_line_takes_no_new_slot_yet()
+    {
+        using var f = await Fixture.Create();
+
+        var check = await f.Service().CheckPlacementAsync(f.Actor, Spot(16.050000m, 108.220000m), null, default);
+
+        Assert.Equal(PlacementSeverities.Block, Assert.Single(check.Issues, i => i.Code == "zone_without_stretch").Severity);
+    }
+
+    [Fact]
+    public async Task An_old_slot_outside_the_area_may_be_renamed_but_not_moved()
+    {
+        using var f = await Fixture.Create();
+        var old = (await f.Service().GetSlotGridAsync(f.Actor, null, default)).Slots.Single(s => s.SlotId == 100);
+
+        var renamed = await f.Service().UpdateSlotAsync(f.Actor, 100, Move(old, old.Latitude) with { SlotCode = "OLD-100B" }, default);
+        var standing = await f.Service().CheckPlacementAsync(f.Actor, Spot(old.Latitude, old.Longitude), 100, default);
+
+        Assert.Equal("OLD-100B", renamed.Slot.SlotCode);
+        Assert.DoesNotContain(standing.Issues, i => i.Code == "zone_without_stretch");
+        var ex = await Assert.ThrowsAsync<WardException>(() =>
+            f.Service().UpdateSlotAsync(f.Actor, 100, Move(renamed.Slot, 16.050500m), default));
+        Assert.Equal("placement_blocked", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_batch_marks_the_spots_outside_the_zone_area_as_blocked()
+    {
+        using var f = await Fixture.Create(zoneArea: true);
+
+        var preview = await f.Service().PreviewBatchAsync(f.Actor,
+            new BatchPreviewRequest(1, 16.050000m, 108.220200m, 16.050300m, 108.220200m, 1.5m, 2m, 1m), default);
+
+        Assert.NotEmpty(preview.Candidates);
+        Assert.All(preview.Candidates, c => Assert.Contains(c.Issues, i => i.Code == "outside_zone_area"));
     }
 
     private const string PhotoA = "/api/uploads/slot-images/5/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg";
@@ -589,7 +819,7 @@ public sealed class WardConfigurationServiceTests
     [Fact]
     public async Task A_new_slot_keeps_its_photos_in_order_with_the_first_as_cover()
     {
-        using var f = await Fixture.Create();
+        using var f = await Fixture.Create(zoneArea: true);
         var created = await f.Service().CreateSlotAsync(f.Actor, Slot(16.050000m, 108.220000m) with { ImageUrls = [PhotoA, PhotoB] }, default);
 
         Assert.Equal([PhotoA, PhotoB], created.Slot.ImageUrls);
@@ -600,7 +830,7 @@ public sealed class WardConfigurationServiceTests
     [Fact]
     public async Task Updating_the_photos_replaces_the_whole_set_and_changes_the_version_token()
     {
-        using var f = await Fixture.Create();
+        using var f = await Fixture.Create(zoneArea: true);
         var created = (await f.Service().CreateSlotAsync(f.Actor, Slot(16.050000m, 108.220000m) with { ImageUrls = [PhotoA, PhotoB] }, default)).Slot;
 
         var updated = (await f.Service().UpdateSlotAsync(f.Actor, created.SlotId,
@@ -613,7 +843,7 @@ public sealed class WardConfigurationServiceTests
     [Fact]
     public async Task Leaving_the_photos_out_of_an_update_keeps_them()
     {
-        using var f = await Fixture.Create();
+        using var f = await Fixture.Create(zoneArea: true);
         var created = (await f.Service().CreateSlotAsync(f.Actor, Slot(16.050000m, 108.220000m) with { ImageUrls = [PhotoA] }, default)).Slot;
 
         var updated = (await f.Service().UpdateSlotAsync(f.Actor, created.SlotId,
@@ -626,7 +856,7 @@ public sealed class WardConfigurationServiceTests
     [Fact]
     public async Task An_empty_list_clears_the_photos()
     {
-        using var f = await Fixture.Create();
+        using var f = await Fixture.Create(zoneArea: true);
         var created = (await f.Service().CreateSlotAsync(f.Actor, Slot(16.050000m, 108.220000m) with { ImageUrls = [PhotoA, PhotoB] }, default)).Slot;
 
         var updated = (await f.Service().UpdateSlotAsync(f.Actor, created.SlotId,
@@ -665,7 +895,7 @@ public sealed class WardConfigurationServiceTests
     [Fact]
     public async Task Overlap_warnings_need_an_acknowledgement_with_a_reason()
     {
-        using var f = await Fixture.Create();
+        using var f = await Fixture.Create(zoneArea: true);
         var service = f.Service();
         var near = Slot(16.060005m, 108.220000m);
 
@@ -795,7 +1025,7 @@ public sealed class WardConfigurationServiceTests
     [Fact]
     public async Task A_stale_slot_token_is_a_conflict()
     {
-        using var f = await Fixture.Create();
+        using var f = await Fixture.Create(zoneArea: true);
         var slot = (await f.Service().GetSlotGridAsync(f.Actor, null, default)).Slots.Single(s => s.SlotId == 100);
         await f.Service().UpdateSlotAsync(f.Actor, 100, Move(slot, 16.050000m), default);
         await Assert.ThrowsAsync<ConflictException>(() => f.Service().UpdateSlotAsync(f.Actor, 100, Move(slot, 16.051000m), default));
@@ -804,7 +1034,7 @@ public sealed class WardConfigurationServiceTests
     [Fact]
     public async Task A_new_slot_keeps_its_bearing_and_one_without_follows_the_street()
     {
-        using var f = await Fixture.Create();
+        using var f = await Fixture.Create(zoneArea: true);
         var turned = await f.Service().CreateSlotAsync(f.Actor, Slot(16.050000m, 108.220000m) with { BearingDegrees = 35.5m }, default);
         var plain = await f.Service().CreateSlotAsync(f.Actor, Slot(16.051000m, 108.221000m), default);
 
@@ -851,7 +1081,7 @@ public sealed class WardConfigurationServiceTests
     [Fact]
     public async Task A_batch_lays_its_slots_along_the_segment_it_was_drawn_on()
     {
-        using var f = await Fixture.Create();
+        using var f = await Fixture.Create(zoneArea: true);
         // Due east: every slot's length side runs at 90 degrees.
         var created = await f.Service().CreateBatchAsync(f.Actor, new BatchCreateRequest(1,
             [new(16.030000m, 108.230000m), new(16.030000m, 108.230030m)], 1.5m, 2m, false, false, false, null, false, null), default);
@@ -907,7 +1137,7 @@ public sealed class WardConfigurationServiceTests
     [Fact]
     public async Task A_clean_batch_is_created_in_one_transaction_with_one_audit_row()
     {
-        using var f = await Fixture.Create();
+        using var f = await Fixture.Create(zoneArea: true);
         var created = await f.Service().CreateBatchAsync(f.Actor, new BatchCreateRequest(1,
             [new(16.030000m, 108.230000m), new(16.030030m, 108.230000m)], 1.5m, 2m, true, false, true, "FOOD_BEVERAGE", false, null), default);
 
@@ -1061,7 +1291,10 @@ public sealed class WardConfigurationServiceTests
         public WardActor Actor { get; } = new(1, 1, "Cán bộ phường 1", "Chủ tịch UBND Phường");
         public WardActor OtherActor { get; } = new(2, 2, "Cán bộ phường 2", "Chủ tịch UBND Phường");
 
-        public static async Task<Fixture> Create(DateTimeOffset? now = null, IGeolocation? geolocation = null, bool clearanceEnabled = false)
+        /// <param name="zoneArea">Give zone 1 centre lines covering the spots the slot tests place on,
+        /// since a slot may only stand inside its zone's area. Off for the tests that count stretches.</param>
+        public static async Task<Fixture> Create(DateTimeOffset? now = null, IGeolocation? geolocation = null, bool clearanceEnabled = false,
+            bool zoneArea = false)
         {
             var f = new Fixture
             {
@@ -1094,6 +1327,14 @@ public sealed class WardConfigurationServiceTests
                 new SidewalkSlot { slot_id = 102, zone_id = 1, slot_code = "OLD-102", source = "WARD_DEFINED", slot_status = "ACTIVE", latitude = 16.058000m, longitude = 108.220000m, width_meters = 2, length_meters = 2 },
                 new SidewalkSlot { slot_id = 103, zone_id = 1, slot_code = "OLD-103", source = "VENDOR_PROPOSED", slot_status = "AVAILABLE", proposed_by_registration_id = 1, proposal_review_status = "APPROVED", proposal_photo_url = "p.jpg", latitude = 16.057000m, longitude = 108.220000m, width_meters = 2, length_meters = 2 });
             db.StreetFeatures.Add(new StreetFeature { feature_id = 1, zone_id = 1, feature_type = "TRANSFORMER", label = "Trạm biến áp", latitude = 16.062000m, longitude = 108.220000m, blocks_business = true });
+            if (zoneArea)
+                db.ZoneStreetSegments.AddRange(
+                    // North-south along lng 108.22, from 16.045 to 16.065 (the old slots, the transformer).
+                    new ZoneStreetSegment { zone_id = 1, start_latitude = 16.045000m, start_longitude = 108.220000m, end_latitude = 16.065000m, end_longitude = 108.220000m, sort_order = 1 },
+                    // North-south along lng 108.23 around 16.03 (the batch tests).
+                    new ZoneStreetSegment { zone_id = 1, start_latitude = 16.025000m, start_longitude = 108.230000m, end_latitude = 16.035000m, end_longitude = 108.230000m, sort_order = 2 },
+                    // East-west through 16.051, 108.221.
+                    new ZoneStreetSegment { zone_id = 1, start_latitude = 16.051000m, start_longitude = 108.220500m, end_latitude = 16.051000m, end_longitude = 108.221500m, sort_order = 3 });
             db.RentalApplications.AddRange(
                 new RentalApplication { application_id = 1, registration_id = 1, slot_id = 101, application_method = "MANUAL_SELECTED", application_status = "PENDING", requested_term_days = 30 },
                 new RentalApplication { application_id = 2, registration_id = 1, slot_id = 102, application_method = "MANUAL_SELECTED", application_status = "APPROVED", requested_term_days = 30 });

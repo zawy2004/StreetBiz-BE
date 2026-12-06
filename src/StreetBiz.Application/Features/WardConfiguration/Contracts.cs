@@ -68,7 +68,8 @@ public sealed record WardZoneDto(
     DateOnly? EventEndDate,
     decimal? QuarterDiscountPercent = null,
     IReadOnlyList<ZoneStreetSegmentDto>? StreetSegments = null,
-    string? FeeLegalBasis = null);
+    string? FeeLegalBasis = null,
+    decimal AreaHalfWidthMeters = ZoneLimits.DefaultAreaHalfWidthMeters);
 
 /// <summary>A street's centre line, start to end. Side A of the slot plan is on the left of
 /// start -> end. Slots and features stay stored as plain coordinates; this is only the frame the
@@ -85,6 +86,12 @@ public sealed record ZoneStreetAxisDto(
 public sealed record ZoneStreetSegmentDto(int SegmentId, ZoneStreetAxisDto Axis, int? PlannedSlotsA, int? PlannedSlotsB);
 
 public sealed record AddZoneStreetSegmentRequest(ZoneStreetAxisDto Axis, string VersionToken);
+
+/// <summary>
+/// Several stretches saved at once, in order: the straight pieces of one line picked along a street
+/// that bends. All are saved or none.
+/// </summary>
+public sealed record AddZoneStreetSegmentsRequest(IReadOnlyList<ZoneStreetAxisDto> Axes, string VersionToken);
 
 /// <summary>Redraws a stretch and sets its positions per side (send the current ones to keep them).</summary>
 public sealed record UpdateZoneStreetSegmentRequest(
@@ -123,7 +130,10 @@ public sealed record UpsertZoneRequest(
     /// <summary>STANDARD only: % taken off the rent of a 3/6/12-month term; null = no discount.</summary>
     decimal? QuarterDiscountPercent = null,
     /// <summary>The HĐND resolution behind the zone's fee rate. Null keeps what is stored.</summary>
-    string? FeeLegalBasis = null);
+    string? FeeLegalBasis = null,
+    /// <summary>How far either side of the zone's centre lines a slot may stand. Null keeps what
+    /// is stored (the default on a new zone).</summary>
+    decimal? AreaHalfWidthMeters = null);
 
 /// <summary>The pricing fields default to "unchanged" so older clients that only send a day
 /// price keep previewing exactly what they did before.</summary>
@@ -430,6 +440,7 @@ public interface IWardConfigurationService
     Task<ZoneImpactPreviewDto> PreviewZoneImpactAsync(WardActor actor, int zoneId, ZoneImpactPreviewRequest request, CancellationToken ct);
     Task<IReadOnlyList<ConfigHistoryEntryDto>> ListZoneHistoryAsync(WardActor actor, int zoneId, CancellationToken ct);
     Task<WardZoneDto> AddZoneStreetSegmentAsync(WardActor actor, int zoneId, AddZoneStreetSegmentRequest request, CancellationToken ct);
+    Task<WardZoneDto> AddZoneStreetSegmentsAsync(WardActor actor, int zoneId, AddZoneStreetSegmentsRequest request, CancellationToken ct);
     Task<WardZoneDto> UpdateZoneStreetSegmentAsync(WardActor actor, int zoneId, int segmentId, UpdateZoneStreetSegmentRequest request, CancellationToken ct);
     Task<WardZoneDto> DeleteZoneStreetSegmentAsync(WardActor actor, int zoneId, int segmentId, string versionToken, CancellationToken ct);
 
