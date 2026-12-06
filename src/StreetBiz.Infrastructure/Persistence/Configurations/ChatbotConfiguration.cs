@@ -8,6 +8,8 @@ public partial class StreetBizDbContext
     public DbSet<ChatbotConversationRecord> ChatbotConversations => Set<ChatbotConversationRecord>();
     public DbSet<ChatbotMessageRecord> ChatbotMessages => Set<ChatbotMessageRecord>();
     public DbSet<ChatbotAuditRecord> ChatbotAudits => Set<ChatbotAuditRecord>();
+    public DbSet<ChatbotLearnedRouteRecord> ChatbotLearnedRoutes => Set<ChatbotLearnedRouteRecord>();
+    public DbSet<ChatbotKnowledgeChunkRecord> ChatbotKnowledgeChunks => Set<ChatbotKnowledgeChunkRecord>();
 
     private static void ConfigureChatbot(ModelBuilder builder)
     {
@@ -51,5 +53,22 @@ public partial class StreetBizDbContext
         audit.HasIndex(x => new { x.message_id, x.timestamp });
         // The daily voice allowance sums one actor's voice_session rows since the start of the day.
         audit.HasIndex(x => new { x.actor_id, x.operation, x.timestamp });
+        var learned = builder.Entity<ChatbotLearnedRouteRecord>();
+        learned.ToTable("ChatbotLearnedRoutes", t =>
+            t.HasCheckConstraint("CK_ChatbotLearnedRoutes_Counts", "uses >= 0 AND helpful >= 0 AND unhelpful >= 0"));
+        learned.HasKey(x => x.learned_route_id);
+        learned.Property(x => x.role).HasMaxLength(30);
+        learned.Property(x => x.question_key).HasMaxLength(200);
+        learned.Property(x => x.route).HasMaxLength(80);
+        learned.HasIndex(x => new { x.role, x.question_key, x.route }).IsUnique();
+        learned.HasIndex(x => new { x.role, x.helpful, x.updated_at });
+        var chunk = builder.Entity<ChatbotKnowledgeChunkRecord>();
+        chunk.ToTable("ChatbotKnowledgeChunks");
+        chunk.HasKey(x => x.chunk_id);
+        chunk.Property(x => x.content_hash).HasMaxLength(64);
+        chunk.Property(x => x.embedding_model).HasMaxLength(80);
+        chunk.Property(x => x.passage_id).HasMaxLength(120);
+        chunk.Property(x => x.section).HasMaxLength(200);
+        chunk.HasIndex(x => new { x.content_hash, x.embedding_model }).IsUnique();
     }
 }

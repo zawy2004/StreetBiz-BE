@@ -36,6 +36,20 @@ public static class ChatbotRegistration
         services.AddSingleton<ChatbotProviderHealth>();
         services.AddScoped<IChatbotActorResolver, ChatbotActorResolver>();
         services.AddScoped<IChatbotStore, ChatbotStore>();
+        services.AddScoped<IChatbotLearning, ChatbotLearningStore>();
+        // RAG: reviewed passages, Gemini embeddings and vectors kept in SQL Server (ChatbotKnowledgeChunks).
+        var rag = new ChatbotRagSettings();
+        config.GetSection("Chatbot:Rag").Bind(rag);
+        if (rag.TopK is < 1 or > 8 || rag.Dimensions is < 64 or > 3072 || rag.MinSemanticScore is < 0 or > 1
+            || rag.MinKeywordScore is < 0 or > 1 || rag.EmbeddingTimeoutSeconds is < 1 or > 20)
+            throw new InvalidOperationException("Chatbot RAG settings exceed supported limits.");
+        services.AddSingleton(rag);
+        services.AddHttpClient(GeminiChatbotEmbedder.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30))
+            .RedactLoggedHeaders(["x-goog-api-key"]);
+        services.AddSingleton<IChatbotEmbedder, GeminiChatbotEmbedder>();
+        services.AddSingleton<IChatbotVectorStore, ChatbotVectorStore>();
+        services.AddSingleton(sp => new ChatbotRetriever(rag, sp.GetRequiredService<IChatbotEmbedder>(), sp.GetRequiredService<IChatbotVectorStore>()));
+        services.AddHostedService<ChatbotKnowledgeIndexer>();
         services.AddScoped<ChatbotTools>();
         services.AddScoped<IChatbotListReader, ChatbotListReader>();
         services.AddScoped<ChatbotService>();

@@ -10,13 +10,20 @@ public static class ChatbotSuggestions
 {
     private const int Max = 3;
 
-    public static IReadOnlyList<string> For(string role, string question, IReadOnlyList<ChatbotEvidence> evidence, string? guideId = null)
+    /// <param name="memory">What the role's users found helpful: among the general chips (not the ones
+    /// read from this turn's data) the questions answered well most often come first.</param>
+    public static IReadOnlyList<string> For(string role, string question, IReadOnlyList<ChatbotEvidence> evidence, string? guideId = null,
+        IReadOnlyList<ChatbotLearnedRoute>? memory = null)
     {
         var picks = new List<string>();
         foreach (var live in evidence.Where(e => e.Source.Kind == "LIVE_DATA"))
             picks.AddRange(FromData(role, live));
-        if (guideId is not null) picks.AddRange(FromGuide(role, guideId));
-        picks.AddRange(Starters(role));
+        var general = (guideId is null ? Enumerable.Empty<string>() : FromGuide(role, guideId)).Concat(Starters(role)).ToArray();
+        if (memory is { Count: > 0 })
+            general = general.Select((chip, order) => (chip, order))
+                .OrderByDescending(x => ChatbotLearning.Popularity(role, x.chip, memory)).ThenBy(x => x.order)
+                .Select(x => x.chip).ToArray();
+        picks.AddRange(general);
 
         var asked = ChatbotScope.Pad(question).Trim();
         // A chip that would run the same lookup again is the same question in other words.

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreetBiz.Application.Features.Chatbot;
 using StreetBiz.Infrastructure.Persistence;
+using StreetBiz.Infrastructure.Persistence.Repositories;
 
 namespace StreetBiz.Infrastructure.Services.Chatbot;
 
@@ -69,6 +70,15 @@ public sealed class ChatbotRetentionService(IServiceScopeFactory scopes, Chatbot
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         { logger.LogWarning("Chatbot retention deferred ({ErrorType}). Verify schema deployment.", ex.GetType().Name); }
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<StreetBizDbContext>();
+            var forgotten = await ChatbotLearningStore.ForgetIdleAsync(db, clock.GetUtcNow(), stoppingToken);
+            if (forgotten > 0) logger.LogInformation("Chatbot memory forgot {Routes} idle learned route(s).", forgotten);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { logger.LogWarning("Chatbot memory sweep deferred ({ErrorType}). Verify schema deployment.", ex.GetType().Name); }
     }
 
     /// <summary>One retention run: conversations then audits, each in batches until none are left.</summary>
