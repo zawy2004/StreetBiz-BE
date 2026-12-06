@@ -184,6 +184,8 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
         if (name == "customer.spending") allowed.Add("period");
         if (name == "public.store") { allowed.Add("name"); allowed.Add("focus"); }
         if (name == "ward.violations") allowed.Add("status");
+        // The slot question this turn follows up, supplied by the server from the conversation.
+        if (name == "vendor.available_slots") allowed.Add("earlier");
         if (name == "public.food_suggest") foreach (var key in new[] { "traits", "avoid", "meal", "budgetMax", "near", "openNow", "dish", "exclude", "sort" }) allowed.Add(key);
         if (args.EnumerateObject().Any(p => !allowed.Contains(p.Name)) || args.EnumerateObject().Select(p => p.Name).Distinct().Count() != args.EnumerateObject().Count()) throw InvalidArguments();
         long id = 0;
@@ -208,6 +210,12 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
                 throw InvalidArguments();
         }
         var suggest = name == "public.food_suggest" ? ReadFoodRequest(args) : null;
+        string? earlier = null;
+        if (args.TryGetProperty("earlier", out var before))
+        {
+            if (before.ValueKind != JsonValueKind.String || before.GetString()!.Length > 1000) throw InvalidArguments();
+            earlier = before.GetString();
+        }
         string? slotCode = null;
         if (name == "ward.slot_permit")
         {
@@ -338,12 +346,19 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
                     Add("Thông báo", "/account/notifications", F("Nội dung", x.Title), F("Chi tiết", x.Body));
                 break;
             case "vendor.available_slots":
-                var matches = await mediator.Send(new RecommendSlotsQuery(question), ct);
+                var matches = await mediator.Send(new RecommendSlotsQuery(question, earlier), ct);
+                // Said back so the person sees the conversation was followed: the ward and what still applies.
+                var keeping = matches.Kept is { Count: > 0 } kept ? $" (vẫn giữ điều kiện {string.Join(", ", kept)})" : "";
+                var cheaperAsked = new[] { " re hon ", " gia thap hon ", " thap hon " }.Any(ChatbotScope.Pad(question).Contains);
                 title = matches.Ward is null
                     ? "Bạn muốn tìm ô ở phường nào? Hãy ghi tên phường trong yêu cầu, ví dụ: “Tìm ô trống ở phường Hải Châu”."
+                    : matches.NoneCheaper
+                        ? $"Ở {matches.Ward}{keeping}, **không còn ô trống nào rẻ hơn** các ô vừa gợi ý. Bạn có thể bớt một điều kiện (ví dụ không cần nước) hoặc thử phường khác để có thêm lựa chọn."
                     : matches.Slots.Count == 0
-                        ? $"Hiện chưa tìm thấy ô trống phù hợp ở {matches.Ward}."
-                        : $"[AI] Gợi ý {matches.Slots.Count} ô đang trống ở {matches.Ward}. Chọn Mở chi tiết để xem vị trí và điều kiện thuê.";
+                        ? $"Hiện chưa tìm thấy {(matches.FollowUp ? "thêm " : "")}ô trống phù hợp ở {matches.Ward}{keeping}. Bạn có thể bớt điều kiện hoặc thử phường khác."
+                    : matches.FollowUp
+                        ? $"[AI] Vẫn ở {matches.Ward}{keeping}, mình gợi ý thêm {matches.Slots.Count} ô {(cheaperAsked ? "rẻ hơn " : "")}đang trống. Chọn Mở chi tiết để xem vị trí và điều kiện thuê."
+                        : $"[AI] Gợi ý {matches.Slots.Count} ô đang trống ở {matches.Ward}{keeping}. Chọn Mở chi tiết để xem vị trí và điều kiện thuê.";
                 foreach (var bay in matches.Slots)
                 {
                     var pricing = bay.Pricing;

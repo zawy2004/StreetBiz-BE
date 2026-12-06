@@ -16,6 +16,10 @@ public static class ChatbotSuggestions
         IReadOnlyList<ChatbotLearnedRoute>? memory = null)
     {
         var picks = new List<string>();
+        // "Còn tháng trước thì sao?", "Còn ô nào rẻ hơn không?": the same lookup again with one detail
+        // changed. ChatbotFollowUp carries the rest of the earlier question, so these go first and are
+        // kept even though they would run the lookup just shown.
+        var follow = evidence.Where(e => e.Source.Kind == "LIVE_DATA").SelectMany(e => FollowUps(question, e)).Distinct().Take(2).ToArray();
         foreach (var live in evidence.Where(e => e.Source.Kind == "LIVE_DATA"))
             picks.AddRange(FromData(role, live));
         var general = (guideId is null ? Enumerable.Empty<string>() : FromGuide(role, guideId)).Concat(Starters(role)).ToArray();
@@ -29,9 +33,39 @@ public static class ChatbotSuggestions
         // A chip that would run the same lookup again is the same question in other words.
         var looked = evidence.Where(e => e.Source.Kind == "LIVE_DATA").Select(e => e.Tool).ToHashSet();
         var askedTool = ChatbotIntent.RoutedTool(role, question);
-        return picks.Where(p => ChatbotScope.Pad(p).Trim() != asked)
-            .Where(p => ChatbotIntent.RoutedTool(role, p) is not { } tool || (!looked.Contains(tool) && tool != askedTool))
+        return follow.Where(p => ChatbotScope.Pad(p).Trim() != asked)
+            .Concat(picks.Where(p => ChatbotScope.Pad(p).Trim() != asked)
+                .Where(p => ChatbotIntent.RoutedTool(role, p) is not { } tool || (!looked.Contains(tool) && tool != askedTool)))
             .Distinct().Take(Max).ToArray();
+    }
+
+    /// <summary>
+    /// Follow-ups that change one detail of the answer just given: another period, a cheaper or another
+    /// slot, the other approval queue. Each is a short turn ChatbotFollowUp completes from the conversation.
+    /// </summary>
+    private static IEnumerable<string> FollowUps(string question, ChatbotEvidence live)
+    {
+        var asked = ChatbotScope.Pad(question);
+        var lastMonth = asked.Contains(" thang truoc ", StringComparison.Ordinal);
+        switch (live.Tool)
+        {
+            case "ward.collection" or "customer.spending":
+                yield return lastMonth ? "Còn tháng này thì sao?" : "Còn tháng trước thì sao?";
+                break;
+            case "vendor.available_slots":
+                if (live.Cards.Count > 0) yield return "Còn ô nào rẻ hơn không?";
+                if (live.Cards.Count > 0 || live.Source.Title.Contains("rẻ hơn", StringComparison.Ordinal)) yield return "Có ô nào khác nữa không?";
+                break;
+            case "ward.rentals" or "ward.renewals":
+                yield return "Còn hồ sơ kinh doanh thì sao?";
+                break;
+            case "ward.registrations":
+                yield return "Còn đơn thuê thì sao?";
+                break;
+            case "ward.debtors" when live.Cards.Count(c => c.Kind == "queue_item") > 1:
+                yield return "Hộ nào nợ nhiều nhất?";
+                break;
+        }
     }
 
     /// <summary>
@@ -92,8 +126,9 @@ public static class ChatbotSuggestions
             case "vendor.available_slots":
                 if (cards.Count > 0)
                 {
-                    var ward = Value("Phường");
-                    yield return $"Tìm ô có điện và nước ở {ward}";
+                    // Only offer power and water when some slot shown lacks one, and only with a ward to name.
+                    var dry = !(Any("Có điện", "Có") && Any("Có nước", "Có")) || cards.Any(c => c.Fields.Any(f => f.Label is "Có điện" or "Có nước" && f.Value == "Không"));
+                    if (dry && Value("Phường") is { Length: > 0 } ward) yield return $"Tìm ô có điện và nước ở {ward}";
                     yield return "Thủ tục thuê ô vỉa hè như thế nào?";
                 }
                 yield return "Hồ sơ kinh doanh của tôi đang ở bước nào?";
