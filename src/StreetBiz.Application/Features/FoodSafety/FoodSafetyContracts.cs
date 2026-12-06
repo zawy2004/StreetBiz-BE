@@ -146,6 +146,14 @@ public interface IFoodSafetyService
     Task<FoodSafetyApplicationDto> Resubmit(long id, FoodSafetySubmitInput input, CancellationToken ct);
     Task<FoodSafetyApplicationDto> Withdraw(long id, CancellationToken ct);
 
+    /// <summary>
+    /// Mẫu số 01 (Phụ lục I NĐ 155/2018/NĐ-CP), the application form of the dossier, prefilled for
+    /// one of the vendor's stalls as .docx or .pdf. Lists <paramref name="menuItemIds"/> as the
+    /// goods, or, when none are given, the stall's dishes that need an ATTP certificate.
+    /// </summary>
+    Task<(byte[] Content, string FileName)> ApplicationForm(
+        long storefrontId, long[]? menuItemIds, string format, CancellationToken ct);
+
     Task<IReadOnlyList<FoodSafetyApplicationDto>> WardList(string? status, CancellationToken ct);
     Task<FoodSafetyApplicationDto> WardGet(long id, CancellationToken ct);
     Task<FoodSafetyApplicationDto> Decide(long id, FoodSafetyDecisionInput input, CancellationToken ct);
