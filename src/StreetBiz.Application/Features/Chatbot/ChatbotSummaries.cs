@@ -205,7 +205,7 @@ public static class ChatbotSummaries
                     ? $"Có **{cards.Count} vi phạm** gần đây trong phường: {string.Join(", ", cards.GroupBy(c => V(c, "Trạng thái") ?? "chưa rõ").Select(g => $"{g.Count()} {g.Key.ToLower(Vi)}"))}."
                     : $"Có **{cards.Count} vi phạm {stage}**" + (fines > 0 ? $", tổng tiền phạt **{Money(fines)}**." : ".");
                 return head + $" Ghi nhận lâu nhất: **{oldest.Title}** — {V(oldest, "Vi phạm")?.ToLower(Vi)}, ngày {V(oldest, "Ngày ghi nhận")?[6..]}"
-                    + (V(oldest, "Tiền phạt") is { } fine ? $", {fine}." : ".") + " Mở biên bản để xem chứng cứ trước khi xử lý tiếp.";
+                    + (V(oldest, "Tiền phạt") is { } fine ? $", {fine}." : ".");
             }
             case "ward.registrations" or "ward.rentals" or "ward.renewals":
             {
@@ -222,7 +222,7 @@ public static class ChatbotSummaries
                         + (V(oldestRow, "Số vi phạm đã ghi") is { } count && count != "0" ? $", đã có {count} vi phạm." : "."),
                     "ward.rentals" => $" Chờ lâu nhất: **{oldestRow.Title}** của {V(oldestRow, "Người bán")}, gửi {V(oldestRow, "Gửi lúc")?[6..]}, đã chờ **{V(oldestRow, "Đã chờ")}**.",
                     _ => $" Chờ lâu nhất: **{oldestRow.Title}**, gửi {V(oldestRow, "Gửi lúc")?[6..]}, đã chờ **{V(oldestRow, "Đã chờ")}**.",
-                } + " Mở từng mục để đối chiếu hồ sơ gốc trước khi quyết định.";
+                };
             }
             case "ward.tax":
             {
@@ -385,6 +385,85 @@ public static class ChatbotSummaries
                     : $"Có **{waitingReports.Length} nội dung bị báo cáo đang chờ xử lý** ({Kinds(waitingReports)}), trong {cards.Count} báo cáo gần nhất."
                         + $" Đang chờ: {string.Join(", ", waitingReports.Take(3).Select(c => $"**{c.Title}**"))}" + (waitingReports.Length > 3 ? "…" : ".");
             }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// What to do next, read from this turn's own records: the queue in the order to work it, the slot that
+    /// fits best, the contract about to end, the overdue amount and where to chase it. One sentence, or
+    /// null when the answer already says it (the payment order, the file needing revision) or nothing stands out.
+    /// Like <see cref="Lead"/>, every name and figure is copied from the cards.
+    /// </summary>
+    public static string? NextStep(IReadOnlyList<ChatbotEvidence> live, DateOnly today)
+    {
+        if (live.Count != 1) return null;
+        var evidence = live[0];
+        var cards = evidence.Cards;
+        string? V(ChatbotCard card, string label) => card.Fields.FirstOrDefault(f => f.Label == label && f.Value != Missing)?.Value;
+        int Count(ChatbotCard card, string label) => int.TryParse(V(card, label), out var n) ? n : 0;
+        if (cards.Count == 0) return null;
+        switch (evidence.Tool)
+        {
+            case "ward.registrations" or "ward.rentals" or "ward.renewals":
+            {
+                var queue = cards.Where(c => c.Metric is not null).ToArray();
+                if (queue.Length == 0) return null;
+                string Waited(ChatbotCard c) => V(c, "Đã chờ") is { } waited ? $"**{c.Title}** ({waited})" : $"**{c.Title}**";
+                return queue.Length == 1
+                    ? $"Mở **{queue[0].Title}** trong **Hộp duyệt**, đối chiếu hồ sơ gốc và giấy tờ đính kèm rồi quyết định."
+                    : $"Xử lý theo thứ tự chờ lâu nhất: {string.Join(" → ", queue.Take(3).Select(Waited))}{(queue.Length > 3 ? " → …" : "")}."
+                        + " Trước khi quyết định, đối chiếu hồ sơ gốc trong **Hộp duyệt**.";
+            }
+            case "ward.collection":
+            {
+                var overdue = Amount(V(cards[0], "Phí quá hạn"));
+                return overdue > 0
+                    ? $"Còn **{Money(overdue)}** phí quá hạn; mở **Danh sách nợ phí** để thấy hộ nào nợ lâu nhất và nhắc trước."
+                    : null;
+            }
+            case "ward.dashboard":
+            {
+                var board = cards[0];
+                var files = Count(board, "Hồ sơ chờ");
+                var rentals = Count(board, "Đơn thuê chờ");
+                if (files + rentals > 0)
+                    return $"Nên giải quyết hàng chờ trong **Hộp duyệt** trước ({string.Join(", ", new[] { files > 0 ? $"{files} hồ sơ" : null, rentals > 0 ? $"{rentals} đơn thuê" : null }.OfType<string>())}), vì người bán chưa thể kinh doanh hoặc thuê ô khi chưa có kết quả.";
+                return Amount(V(board, "Công nợ")) > 0 ? "Hàng chờ đã trống; có thể chuyển sang **Danh sách nợ phí** để nhắc các hộ còn nợ." : null;
+            }
+            case "vendor.available_slots":
+            {
+                decimal Price(ChatbotCard c) => Amount(V(c, "Giá/tháng") ?? V(c, "Giá/ngày"));
+                var both = cards.Where(c => V(c, "Có điện") == "Có" && V(c, "Có nước") == "Có").ToArray();
+                var pick = (both.Length > 0 ? both : cards).OrderBy(Price).First();
+                var price = V(pick, "Giá/tháng") is { } month ? $"{month}/tháng" : V(pick, "Giá/ngày") is { } day ? $"{day}/ngày" : null;
+                var code = pick.Title.Split('·')[0].Trim();
+                return $"{(cards.Count > 1 ? $"Đáng xem trước là **{code}**" : $"**{code}** là lựa chọn hiện có")}"
+                    + (price is not null ? $" ({price}" + (both.Contains(pick) ? ", có đủ điện và nước)" : ")") : "")
+                    + ". Muốn thuê thì mở ô trên **Bản đồ ô thuê** và gửi đơn thuê; đơn thuê cần hồ sơ kinh doanh đã được duyệt.";
+            }
+            case "vendor.contracts":
+            {
+                var ending = cards.Where(c => V(c, "Trạng thái ghi nhận") == "Đang hiệu lực")
+                    .Select(c => (Card: c, End: Date(V(c, "Ngày kết thúc")))).Where(x => x.End is { } end && end >= today)
+                    .OrderBy(x => x.End).FirstOrDefault();
+                if (ending.Card is null) return null;
+                var days = ending.End!.Value.DayNumber - today.DayNumber;
+                return days <= 45
+                    ? $"Hợp đồng ô **{V(ending.Card, "Thông tin")}** còn **{days} ngày** là hết hạn; nếu muốn bán tiếp, gửi đề nghị gia hạn sớm trong **Hợp đồng** (thanh toán hết phí quá hạn trước)."
+                    : null;
+            }
+            case "vendor.menu":
+            {
+                var board = cards.FirstOrDefault(c => c.Kind == "stat");
+                if (board is null) return null;
+                var attp = Count(board, "Chưa đủ hồ sơ ATTP");
+                var photos = Count(board, "Chưa có ảnh");
+                return attp > 0 ? $"Bổ sung hồ sơ ở mục **An toàn thực phẩm** để {attp} món chưa đủ hồ sơ được mở bán."
+                    : photos > 0 ? $"Thêm ảnh cho {photos} món còn thiếu: món có ảnh dễ được khách chọn hơn trên bản đồ." : null;
+            }
+            case "ward.violations":
+                return "Mở biên bản lâu nhất trước để xem chứng cứ và quyết định bước xử lý tiếp theo; trợ lý không kết luận vi phạm thay cán bộ.";
         }
         return null;
     }
