@@ -60,28 +60,73 @@ public static class EvidenceTypes
     /// <summary>CCCD mặt sau — dân tộc, ngày cấp, nơi cấp (không có ở mặt trước).</summary>
     public const string IdentityDocumentBack = "IDENTITY_DOCUMENT_BACK";
 
-    /// <summary>Ảnh chân dung, đối chiếu với ảnh in trên CCCD (FPT.AI Facematch).</summary>
+    /// <summary>Ảnh chân dung chụp trực tiếp, dùng kiểm tra người thật (VNPT eKYC liveness); cán bộ phường so với ảnh CCCD bằng mắt.</summary>
     public const string PortraitSelfie = "PORTRAIT_SELFIE";
 
+    /// <summary>
+    /// A sub-licence for a conditional business line, offered but never required: the household
+    /// business certificate is what this procedure issues, so it cannot be an input to it.
+    /// </summary>
     public const string BusinessLicense = "BUSINESS_LICENSE";
     public const string AddressProof = "ADDRESS_PROOF";
     public const string Other = "OTHER";
 
+    // ---- When household members register the business together (hồ sơ đăng ký hộ kinh doanh, items ii-iv) ----
+
+    /// <summary>Copy of a household member's legal ID (CCCD/passport): one file per member.</summary>
+    public const string HouseholdMemberId = "HOUSEHOLD_MEMBER_ID";
+
+    /// <summary>Copy of the household members' meeting minutes on founding the business.</summary>
+    public const string HouseholdMeetingMinutes = "HOUSEHOLD_MEETING_MINUTES";
+
+    /// <summary>Copy of the members' authorisation of one member as the household head.</summary>
+    public const string HouseholdAuthorization = "HOUSEHOLD_AUTHORIZATION";
+
     public static readonly string[] All =
-        [IdentityDocument, IdentityDocumentBack, PortraitSelfie, BusinessLicense, AddressProof, Other];
+    [
+        IdentityDocument, IdentityDocumentBack, PortraitSelfie, BusinessLicense, AddressProof, Other,
+        HouseholdMemberId, HouseholdMeetingMinutes, HouseholdAuthorization,
+    ];
+
+    /// <summary>Types that hold several files; every other type keeps one file (a new upload replaces it).</summary>
+    public static bool AllowsSeveral(string evidenceType) =>
+        evidenceType is Other or HouseholdMemberId;
 
     /// <summary>
-    /// BR-07: a fixed storefront must also prove its business licence. Both sides of the
-    /// CCCD are required regardless of vendor type -- dân tộc/ngày cấp/nơi cấp only exist
-    /// on the back (see FptAiKycService). Mirrors `requiredEvidence()` in the SPA wizard so
-    /// the rule is enforced server-side too (CR-04), not just in the browser. The portrait
-    /// is offered but never required: failing a third-party face-match call must never be
-    /// what blocks a citizen from filing their registration.
+    /// BR-07: documents that must be on file before a registration is filed or approved.
+    /// Both sides of the owner's CCCD, for every vendor type -- dân tộc/ngày cấp/nơi cấp only
+    /// exist on the back (see VnptEkycService). When household members register the business
+    /// together, also each member's ID, the members' meeting minutes and the authorisation of
+    /// the household head. Mirrors `requiredEvidence()` in the web and app wizards so the rule
+    /// is enforced server-side too (CR-04). The portrait is offered but never required: failing
+    /// a third-party liveness call must never be what blocks a citizen from filing.
     /// </summary>
-    public static string[] RequiredFor(string vendorType) =>
-        vendorType == VendorTypes.FixedStorefront
-            ? [IdentityDocument, IdentityDocumentBack, BusinessLicense]
+    public static string[] RequiredFor(int householdMemberCount) =>
+        householdMemberCount > 0
+            ? [IdentityDocument, IdentityDocumentBack, HouseholdMemberId, HouseholdMeetingMinutes, HouseholdAuthorization]
             : [IdentityDocument, IdentityDocumentBack];
+
+    /// <summary>
+    /// Vietnamese names of the required documents not yet on file; empty when complete.
+    /// <paramref name="attached"/> lists one entry per file, so a household of three members
+    /// needs three member-ID files.
+    /// </summary>
+    public static IReadOnlyList<string> Missing(int householdMemberCount, IEnumerable<string> attached)
+    {
+        var files = attached.ToList();
+        var missing = RequiredFor(householdMemberCount)
+            .Where(type => !files.Contains(type))
+            .Select(Label)
+            .ToList();
+
+        var memberIds = files.Count(type => type == HouseholdMemberId);
+        if (memberIds > 0 && memberIds < householdMemberCount)
+        {
+            missing.Add($"{Label(HouseholdMemberId)} (mới có {memberIds}/{householdMemberCount} thành viên)");
+        }
+
+        return missing;
+    }
 
     /// <summary>Vietnamese labels, matching EVIDENCE_LABELS in the SPA.</summary>
     public static string Label(string evidenceType) => evidenceType switch
@@ -89,8 +134,11 @@ public static class EvidenceTypes
         IdentityDocument => "CCCD mặt trước",
         IdentityDocumentBack => "CCCD mặt sau",
         PortraitSelfie => "Ảnh chân dung",
-        BusinessLicense => "Giấy phép kinh doanh",
+        BusinessLicense => "Giấy phép kinh doanh (ngành có điều kiện)",
         AddressProof => "Giấy tờ địa chỉ",
+        HouseholdMemberId => "Giấy tờ pháp lý của thành viên hộ gia đình",
+        HouseholdMeetingMinutes => "Biên bản họp thành viên hộ gia đình",
+        HouseholdAuthorization => "Văn bản ủy quyền làm chủ hộ kinh doanh",
         _ => "Giấy tờ khác",
     };
 }
@@ -120,6 +168,16 @@ public static class RegMessages
     public const string DraftSaved = "Đã lưu bản nháp hồ sơ đăng ký.";
     public const string SelectVendorType = "Vui lòng chọn loại hình kinh doanh.";                      // MSG10
     public const string DuplicatePending = "Bạn đang có một hồ sơ chờ xét duyệt. Vui lòng chờ kết quả hoặc rút hồ sơ đó trước."; // BR-09
+
+    // Mỗi cá nhân / thành viên hộ gia đình chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc.
+    // The vendor never learns whose registration holds the number: that is another person's data.
+    public const string OneHouseholdPerPerson =
+        "Số CCCD của chủ hộ hoặc của một thành viên hộ gia đình trong hồ sơ này đã đứng tên trong hồ sơ hộ kinh doanh của một tài khoản khác. " +
+        "Mỗi cá nhân hoặc thành viên hộ gia đình chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc; vi phạm có thể bị xử phạt hành chính và buộc khắc phục hậu quả. " +
+        "Vui lòng kiểm tra lại thông tin, hoặc liên hệ UBND phường nếu số CCCD bị sử dụng sai.";
+    public const string OneHouseholdPerPersonApprovalBlocked =
+        "Không thể duyệt: số CCCD của chủ hộ hoặc thành viên hộ gia đình trong hồ sơ này đã đứng tên hộ kinh doanh đã được duyệt của một tài khoản khác (hồ sơ {0}). " +
+        "Mỗi cá nhân hoặc thành viên hộ gia đình chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc. Vui lòng từ chối hoặc yêu cầu bổ sung thông tin.";
     public const string FixedNeedsAddress = "Cửa hàng cố định cần nhập địa chỉ kinh doanh.";           // BR-07
     public const string UploadValidDocument = "Vui lòng tải lên giấy tờ tuỳ thân hoặc giấy phép kinh doanh hợp lệ."; // MSG14
     public const string NotEditable = "Hồ sơ không thể chỉnh sửa vì {0}.";                             // MSG62

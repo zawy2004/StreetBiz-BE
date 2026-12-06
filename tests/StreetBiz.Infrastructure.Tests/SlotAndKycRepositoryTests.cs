@@ -148,10 +148,10 @@ public sealed class SlotTransferRequestRepositoryLifecycleTests
 public sealed class KycResultRepositoryTests
 {
     private static KycIdCardExtraction Ocr(bool ai, params string[] warnings) =>
-        new("048090000123", "NGUYEN VAN A", null, null, null, null, null, null, null, 92, false, warnings, ai, "ok");
+        new("048090000123", "NGUYEN VAN A", null, null, null, null, null, null, null, 92, false, warnings, ai, "ok", ai ? "VNPT eKYC" : null);
 
-    private static KycFaceMatchResult Face(bool ai, double similarity) =>
-        new(similarity > 80, similarity, false, false, Array.Empty<string>(), ai, "ok");
+    private static KycLivenessResult Liveness(bool ai, double? score, params string[] warnings) =>
+        new(score > 50, score, false, warnings, ai, "ok", ai ? "VNPT eKYC" : null);
 
     [Fact]
     public async Task A_provider_failure_is_not_recorded_as_a_result()
@@ -160,7 +160,7 @@ public sealed class KycResultRepositoryTests
         var repository = new KycResultRepository(db.Db, new TestClock(new DateTime(2026, 11, 1)));
 
         await repository.RecordIdCardCheckAsync(VendorB, Ocr(ai: false), default);
-        await repository.RecordFaceMatchAsync(VendorB, Face(ai: false, 0), default);
+        await repository.RecordLivenessAsync(VendorB, Liveness(ai: false, null), default);
 
         Assert.Equal(0, await db.NewContext().KycVerificationResults.CountAsync());
     }
@@ -174,7 +174,7 @@ public sealed class KycResultRepositoryTests
         await repository.RecordIdCardCheckAsync(VendorB, Ocr(true, "Ảnh mờ"), default);
         clock.UtcNow = clock.UtcNow.AddMinutes(5);
         await repository.RecordIdCardCheckAsync(VendorB, Ocr(true), default);
-        await repository.RecordFaceMatchAsync(VendorB, Face(true, 91.5), default);
+        await repository.RecordLivenessAsync(VendorB, Liveness(true, 96.444), default);
         await repository.RecordIdCardCheckAsync(VendorC, Ocr(true), default); // someone else's
 
         Assert.Empty(await repository.ListForRegistrationAsync(RegistrationB, default));
@@ -182,16 +182,19 @@ public sealed class KycResultRepositoryTests
         await repository.LinkPendingResultsAsync(VendorB, RegistrationB, default); // nothing pending: no-op
 
         var checks = await new KycResultRepository(db.NewContext(), clock).ListForRegistrationAsync(RegistrationB, default);
-        Assert.Equal(new[] { KycCheckTypes.FaceMatch, KycCheckTypes.IdCardOcr }, checks.Select(c => c.CheckType));
+        Assert.Equal(new[] { KycCheckTypes.IdCardOcr, KycCheckTypes.Liveness }, checks.Select(c => c.CheckType));
         var ocr = checks.Single(c => c.CheckType == KycCheckTypes.IdCardOcr);
         Assert.Null(ocr.Warnings); // the retry without warnings is the one shown
         Assert.Equal(92, ocr.ConfidencePercent);
-        Assert.Equal(91.5m, checks.Single(c => c.CheckType == KycCheckTypes.FaceMatch).SimilarityPercent);
-        Assert.Equal("FPT.AI", ocr.Provider);
+        var liveness = checks.Single(c => c.CheckType == KycCheckTypes.Liveness);
+        Assert.True(liveness.IsMatch);                  // is_match holds "a live person"
+        Assert.Equal(96.44m, liveness.SimilarityPercent); // and similarity_percent VNPT's score
+        Assert.Equal("VNPT eKYC", liveness.Provider);
+        Assert.Equal("VNPT eKYC", ocr.Provider);
     }
 
     private static KycIdCardExtraction OcrWithNumber(string? number) =>
-        new(number, "NGUYEN VAN A", null, null, null, null, null, null, null, 92, false, Array.Empty<string>(), true, "ok");
+        new(number, "NGUYEN VAN A", null, null, null, null, null, null, null, 92, false, Array.Empty<string>(), true, "ok", "Gemini Vision");
 
     [Fact]
     public async Task The_number_read_off_the_card_reaches_the_registration_so_duplicates_can_be_found()
@@ -245,5 +248,21 @@ public sealed class KycResultRepositoryTests
 
         var stored = await db.NewContext().KycVerificationResults.SingleAsync();
         Assert.Equal(1000, stored.warnings!.Length);
+    }
+
+    [Fact]
+    public async Task The_provider_recorded_is_the_one_that_actually_answered()
+    {
+        using var db = await CreateAsync();
+        var repository = new KycResultRepository(db.Db, new TestClock(new DateTime(2026, 11, 1)));
+
+        await repository.RecordIdCardCheckAsync(VendorB, OcrWithNumber("048090000123"), default); // Gemini's reading
+        await repository.RecordLivenessAsync(VendorB, Liveness(true, null, "Ảnh khuôn mặt bị mờ"), default);
+
+        var stored = await db.NewContext().KycVerificationResults.OrderBy(r => r.check_type).ToListAsync();
+        Assert.Equal(new[] { "Gemini Vision", "VNPT eKYC" }, stored.Select(r => r.provider));
+        Assert.Equal(new[] { KycCheckTypes.IdCardOcr, KycCheckTypes.Liveness }, stored.Select(r => r.check_type));
+        Assert.Null(stored[1].similarity_percent);
+        Assert.Equal("Ảnh khuôn mặt bị mờ", stored[1].warnings);
     }
 }

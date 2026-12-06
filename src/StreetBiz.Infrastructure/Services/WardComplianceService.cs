@@ -21,6 +21,7 @@ using StreetBiz.Application.Features.WardCompliance;
 using StreetBiz.Application.Features.WardConfiguration;
 using StreetBiz.Application.Features.WardSlots;
 using StreetBiz.Infrastructure.Persistence;
+using StreetBiz.Infrastructure.Persistence.Repositories;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
 
 namespace StreetBiz.Infrastructure.Services;
@@ -367,7 +368,7 @@ public sealed class WardComplianceService(
         var criteria = new List<FastTrackCriterionDto>
         {
             new("FIXED_STOREFRONT", "Cửa hàng cố định", reg.vendor_type == VendorTypes.FixedStorefront),
-            new("BUSINESS_LICENSE", "Có giấy phép kinh doanh đính kèm", types.Contains(EvidenceTypes.BusinessLicense)),
+            new("BUSINESS_LICENSE", "Có giấy phép kinh doanh (ngành có điều kiện) đính kèm", types.Contains(EvidenceTypes.BusinessLicense)),
             new("ADDRESS", "Có địa chỉ kinh doanh", !string.IsNullOrWhiteSpace(reg.declared_address)),
             new("IDENTITY_DOCUMENTS", "Có đủ hai mặt CCCD",
                 types.Contains(EvidenceTypes.IdentityDocument) && types.Contains(EvidenceTypes.IdentityDocumentBack)),
@@ -695,11 +696,28 @@ public sealed class WardComplianceService(
                 .Where(e => e.registration_id == registrationId)
                 .Select(e => e.evidence_type)
                 .ToListAsync(ct);
-            var missing = EvidenceTypes.RequiredFor(reg.vendor_type).Except(present).Select(EvidenceTypes.Label).ToList();
+            var memberCount = await db.BusinessRegistrationHouseholdMembers.AsNoTracking()
+                .CountAsync(m => m.registration_id == registrationId, ct);
+            var missing = EvidenceTypes.Missing(memberCount, present);
             if (missing.Count > 0)
             {
                 throw new DomainRuleException(
                     string.Format(RegMessages.MissingRequiredEvidence, string.Join(", ", missing)));
+            }
+
+            // One household business per person: the owner and every member must not already stand
+            // in another account's approved household business. The officer may see which file.
+            var identities = await HouseholdIdentityConflicts.IdentitiesOfAsync(db, registrationId, ct);
+            if (identities is not null)
+            {
+                var taken = await HouseholdIdentityConflicts.FindAsync(
+                    db, identities.VendorId, identities.All, HouseholdIdentityConflicts.ApprovedOnly, ct);
+                if (taken.Count > 0)
+                {
+                    throw new DomainRuleException(string.Format(
+                        RegMessages.OneHouseholdPerPersonApprovalBlocked,
+                        string.Join(", ", taken.Select(id => $"#{id}"))));
+                }
             }
         }
 

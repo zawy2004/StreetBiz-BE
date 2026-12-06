@@ -69,24 +69,24 @@ public sealed class ChatbotScopeServiceTests
     }
 
     [Fact]
-    public void A_guest_off_topic_question_gets_the_refusal_and_no_guide_attached()
+    public async Task A_guest_off_topic_question_gets_the_refusal_and_no_guide_attached()
     {
         using var f = new ChatbotServiceTests.Fixture();
         f.Settings.GuestEnabled = true;
 
-        var reply = f.Service().Guest(new ChatbotGuestRequest("Kể cho tôi một câu chuyện cười"));
+        var reply = await f.Service().GuestAsync(new ChatbotGuestRequest("Kể cho tôi một câu chuyện cười"), CancellationToken.None);
 
         Assert.Contains("chỉ hỗ trợ các nội dung liên quan đến website", reply.Content);
         Assert.Empty(reply.Sources);
     }
 
     [Fact]
-    public void A_guest_site_question_still_gets_the_guide()
+    public async Task A_guest_site_question_still_gets_the_guide()
     {
         using var f = new ChatbotServiceTests.Fixture();
         f.Settings.GuestEnabled = true;
 
-        var reply = f.Service().Guest(new ChatbotGuestRequest("Làm sao đăng ký tài khoản StreetBiz?"));
+        var reply = await f.Service().GuestAsync(new ChatbotGuestRequest("Làm sao đăng ký tài khoản StreetBiz?"), CancellationToken.None);
 
         Assert.StartsWith("Hướng dẫn StreetBiz", reply.Content);
         Assert.NotEmpty(reply.Sources);

@@ -1,3 +1,4 @@
+using DocumentFormat.OpenXml.Packaging;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -18,8 +19,11 @@ public sealed class FoodSafetyServiceTests
     private const string Evidence = "/api/uploads/evidence/1/0123456789abcdef0123456789abcdef.pdf";
     private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
 
-    private static FoodSafetySubmitInput Input(params long[] items) =>
-        new(1, items, "Bếp sạch", [new FoodSafetyEvidenceInput("CERTIFICATE", Evidence)]);
+    /// <summary>The full dossier of Điều 36 NĐ 15/2018/NĐ-CP, one file per required document.</summary>
+    private static FoodSafetyEvidenceInput[] Dossier(params string[] leaveOut) =>
+        FoodSafetyEvidenceTypes.Required.Except(leaveOut).Select(type => new FoodSafetyEvidenceInput(type, Evidence)).ToArray();
+
+    private static FoodSafetySubmitInput Input(params long[] items) => new(1, items, "Bếp sạch", Dossier());
 
     private static FoodSafetyDecisionInput Decision(string decision, string expected, string? department = null,
         string? number = null, DateOnly? issued = null, DateOnly? expires = null) =>
@@ -94,6 +98,137 @@ public sealed class FoodSafetyServiceTests
         // Evidence must be the vendor's own upload.
         await Assert.ThrowsAsync<DomainRuleException>(() => f.Service.Submit(new FoodSafetySubmitInput(1, [2], null,
             [new FoodSafetyEvidenceInput("CERTIFICATE", "/api/uploads/evidence/7/0123456789abcdef0123456789abcdef.pdf")]), default));
+    }
+
+    [Theory]
+    [InlineData("APPLICATION_FORM", "Đơn đề nghị cấp Giấy chứng nhận")]
+    [InlineData("BUSINESS_REGISTRATION", "Giấy chứng nhận đăng ký hộ kinh doanh")]
+    [InlineData("PREMISES_DESCRIPTION", "thuyết minh cơ sở vật chất")]
+    [InlineData("HEALTH_CHECK", "đủ sức khỏe")]
+    [InlineData("TRAINING", "tập huấn kiến thức ATTP")]
+    public async Task Every_document_of_the_legal_dossier_is_required(string leftOut, string named)
+    {
+        using var f = await Fixture.Create();
+        var lacking = new FoodSafetySubmitInput(1, [1], null,
+            [.. Dossier(leftOut), new FoodSafetyEvidenceInput("PREMISES_PHOTO", Evidence)]);
+
+        var error = await Assert.ThrowsAsync<DomainRuleException>(() => f.Service.Submit(lacking, default));
+        Assert.Contains(named, error.Message);
+        Assert.Empty(await f.Db.FoodSafetyApplications.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Optional_papers_alone_are_not_a_dossier_and_resubmitting_needs_it_too()
+    {
+        using var f = await Fixture.Create();
+        var error = await Assert.ThrowsAsync<DomainRuleException>(() => f.Service.Submit(new FoodSafetySubmitInput(1, [1], null,
+            [new FoodSafetyEvidenceInput("CERTIFICATE", Evidence), new FoodSafetyEvidenceInput("PREMISES_PHOTO", Evidence)]), default));
+        Assert.Contains("Đơn đề nghị", error.Message);
+        Assert.Contains("tập huấn", error.Message);
+
+        var submitted = await f.Service.Submit(Input(1), default);
+        await f.Service.Decide(submitted.ApplicationId, Decision(FoodSafetyDecisions.RequestInfo, "SUBMITTED"), default);
+        await Assert.ThrowsAsync<DomainRuleException>(() => f.Service.Resubmit(submitted.ApplicationId,
+            new FoodSafetySubmitInput(1, [1], null, Dossier("HEALTH_CHECK")), default));
+    }
+
+    [Fact]
+    public async Task Health_and_training_papers_may_come_one_per_food_handler()
+    {
+        using var f = await Fixture.Create();
+        var staff = Enumerable.Range(0, 3).SelectMany(_ => new[]
+        {
+            new FoodSafetyEvidenceInput("HEALTH_CHECK", Evidence),
+            new FoodSafetyEvidenceInput("TRAINING", Evidence),
+        });
+
+        var submitted = await f.Service.Submit(new FoodSafetySubmitInput(1, [1], null, [.. Dossier(), .. staff]), default);
+
+        Assert.Equal(11, submitted.Evidence.Count);
+        Assert.Equal(4, submitted.Evidence.Count(e => e.EvidenceType == "HEALTH_CHECK"));
+        // A file still has a cap.
+        await Assert.ThrowsAsync<DomainRuleException>(() => f.Service.Submit(new FoodSafetySubmitInput(1, [2], null,
+            [.. Dossier(), .. Enumerable.Repeat(new FoodSafetyEvidenceInput("OTHER", Evidence), 16)]), default));
+    }
+
+    [Fact]
+    public async Task An_older_file_without_the_full_dossier_cannot_be_forwarded()
+    {
+        using var f = await Fixture.Create();
+        // Filed before every document was required: only the certificate it already held.
+        f.Db.FoodSafetyApplications.Add(new FoodSafetyApplication
+        {
+            application_id = 7, storefront_id = 1, vendor_id = 1, application_status = FoodSafetyStatuses.Submitted,
+            submitted_at = DateTime.UtcNow, created_at = DateTime.UtcNow,
+            FoodSafetyEvidences = [new FoodSafetyEvidence { evidence_type = "CERTIFICATE", file_url = Evidence, uploaded_at = DateTime.UtcNow }],
+        });
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var error = await Assert.ThrowsAsync<DomainRuleException>(() => f.Service.Decide(7,
+            Decision(FoodSafetyDecisions.Forward, "SUBMITTED", department: "Chi cục ATTP"), default));
+        Assert.Contains("Yêu cầu hộ kinh doanh bổ sung", error.Message);
+        Assert.Contains("Bản thuyết minh", error.Message);
+
+        // The ward asks for the missing papers instead; the vendor then sends the full dossier.
+        await f.Service.Decide(7, Decision(FoodSafetyDecisions.RequestInfo, "SUBMITTED"), default);
+        await f.Service.Resubmit(7, Input(1), default);
+        var forwarded = await f.Service.Decide(7,
+            Decision(FoodSafetyDecisions.Forward, "SUBMITTED", department: "Chi cục ATTP"), default);
+        Assert.Equal(FoodSafetyStatuses.Forwarded, forwarded.Status);
+    }
+
+    private static string DocxText(byte[] content)
+    {
+        using var stream = new MemoryStream(content);
+        using var word = WordprocessingDocument.Open(stream, false);
+        return word.MainDocumentPart!.Document!.Body!.InnerText;
+    }
+
+    [Fact]
+    public async Task The_application_form_is_prefilled_from_the_stall_and_lists_the_rest_of_the_dossier()
+    {
+        using var f = await Fixture.Create();
+
+        var (content, fileName) = await f.Service.ApplicationForm(1, null, "docx", default);
+
+        Assert.Equal("DonDeNghiATTP_1.docx", fileName);
+        var text = DocxText(content);
+        Assert.Contains("Mẫu số 01", text);
+        Assert.Contains("Cấp Giấy chứng nhận cơ sở đủ điều kiện an toàn thực phẩm", text);
+        Assert.Contains("Kính gửi: Ban Quản lý An toàn thực phẩm thành phố Đà Nẵng", text);
+        Assert.Contains("1. Tên cơ sở: Store (hộ kinh doanh Vendor)", text);
+        Assert.Contains("Điểm kinh doanh SLOT, Zone, Ward 1", text);
+        Assert.Contains("0900000001", text);
+        Assert.Contains("hồ sơ StreetBiz #1", text);
+        // With no dishes picked, every dish that needs a certificate is listed.
+        Assert.Contains("mặt hàng: Phở, Bún bò", text);
+        Assert.Contains("Bán hàng lưu động", text);
+        Assert.Contains("Bản thuyết minh cơ sở vật chất", text);
+        Assert.Contains("Giấy xác nhận tập huấn kiến thức ATTP", text);
+        Assert.DoesNotContain("– Đơn đề nghị", text);
+        Assert.Contains("CHỦ CƠ SỞ", text);
+    }
+
+    [Fact]
+    public async Task The_application_form_names_only_the_picked_dishes_and_also_comes_as_pdf()
+    {
+        using var f = await Fixture.Create();
+
+        Assert.Contains("mặt hàng: Bún bò", DocxText((await f.Service.ApplicationForm(1, [2], "docx", default)).Content));
+        var (pdf, fileName) = await f.Service.ApplicationForm(1, [2], "pdf", default);
+        Assert.Equal("DonDeNghiATTP_1.pdf", fileName);
+        Assert.StartsWith("%PDF", System.Text.Encoding.Latin1.GetString(pdf, 0, 4));
+    }
+
+    [Fact]
+    public async Task The_application_form_is_only_for_the_vendors_own_stall()
+    {
+        using var f = await Fixture.Create();
+        await Assert.ThrowsAsync<DomainRuleException>(() => f.Service.ApplicationForm(1, null, "xlsx", default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.ApplicationForm(99, null, "pdf", default));
+        f.Vendor.Setup(x => x.RequireVendorIdAsync(default)).ReturnsAsync(2);
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.ApplicationForm(1, null, "pdf", default));
     }
 
     [Fact]

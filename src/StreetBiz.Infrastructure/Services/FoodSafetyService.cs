@@ -8,6 +8,7 @@ using StreetBiz.Application.Features.FoodSafety;
 using StreetBiz.Application.Features.WardSlots;
 using StreetBiz.Infrastructure.Persistence;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
+using StreetBiz.Infrastructure.Services.Documents;
 
 namespace StreetBiz.Infrastructure.Services;
 
@@ -23,7 +24,8 @@ public sealed class FoodSafetyService(
     IFileStorage storage,
     TimeProvider clock) : IFoodSafetyService
 {
-    private const int MaxEvidence = 10;
+    // Five required documents plus one health and one training paper per food handler.
+    private const int MaxEvidence = 20;
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
     private DateOnly Today => DateOnly.FromDateTime(Now.AddHours(7));
 
@@ -109,6 +111,60 @@ public sealed class FoodSafetyService(
         return await VendorGet(id, ct);
     }
 
+    public async Task<(byte[] Content, string FileName)> ApplicationForm(
+        long storefrontId, long[]? menuItemIds, string format, CancellationToken ct)
+    {
+        if (format is not ("docx" or "pdf")) throw new DomainRuleException("Định dạng phải là docx hoặc pdf.");
+        var vendor = await vendors.RequireVendorIdAsync(ct);
+        var stall = await db.Storefronts.AsNoTracking()
+            .Where(x => x.storefront_id == storefrontId && x.registration.vendor_id == vendor)
+            .Select(x => new
+            {
+                x.storefront_name,
+                x.registration.registration_id,
+                x.registration.display_name,
+                x.registration.vendor_type,
+                x.registration.declared_address,
+                x.registration.business_line,
+                x.registration.capital_amount,
+                x.registration.labor_count,
+                x.registration.reviewed_at,
+                x.registration.ward_unit_id,
+                Owner = x.registration.vendor.user.full_name,
+                Phone = x.registration.vendor.user.phone_number,
+                x.contract.slot.slot_code,
+                x.contract.slot.zone.zone_name,
+            })
+            .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Không tìm thấy gian hàng của bạn.");
+        var ward = await db.AdministrativeUnits.AsNoTracking().Where(x => x.unit_id == stall.ward_unit_id)
+            .Select(x => x.unit_name).SingleOrDefaultAsync(ct) ?? "UBND phường";
+
+        var picked = menuItemIds is { Length: > 0 } ? menuItemIds.Distinct().ToArray() : null;
+        var dishes = await db.MenuItems.AsNoTracking()
+            .Where(x => x.storefront_id == storefrontId && x.availability_status != "ARCHIVED" &&
+                (picked == null ? x.category.requires_food_safety : picked.Contains(x.menu_item_id)))
+            .OrderBy(x => x.menu_item_id).Select(x => x.item_name).ToListAsync(ct);
+
+        return FoodSafetyApplicationForm.Generate(new FoodSafetyApplicationFormData(
+            storefrontId,
+            stall.storefront_name,
+            stall.display_name,
+            stall.Owner ?? stall.display_name,
+            stall.declared_address,
+            $"Điểm kinh doanh {stall.slot_code}, {stall.zone_name}, {ward}",
+            stall.Phone,
+            stall.registration_id,
+            Utc(stall.reviewed_at),
+            ward,
+            stall.business_line,
+            dishes,
+            stall.vendor_type,
+            stall.capital_amount,
+            stall.labor_count,
+            Now), format);
+    }
+
     public async Task<IReadOnlyList<FoodSafetyApplicationDto>> WardList(string? status, CancellationToken ct)
     {
         var actor = await wardActors.RequireAsync(ct);
@@ -159,6 +215,13 @@ public sealed class FoodSafetyService(
                 case FoodSafetyDecisions.Forward:
                     var department = input.DepartmentName?.Trim() ?? "";
                     if (department.Length is 0 or > 200) throw new DomainRuleException("Nhập tên cơ quan kiểm tra ATTP (tối đa 200 ký tự).");
+                    // Files sent before the full dossier was required may lack documents: the
+                    // department would bounce them, so the ward asks the vendor first.
+                    var attached = await db.FoodSafetyEvidences.Where(x => x.application_id == id)
+                        .Select(x => x.evidence_type).ToListAsync(ct);
+                    if (FoodSafetyEvidenceTypes.Missing(attached) is { Count: > 0 } lacking)
+                        throw new DomainRuleException(
+                            $"Hồ sơ còn thiếu: {string.Join("; ", lacking)}. Yêu cầu hộ kinh doanh bổ sung trước khi chuyển cơ quan kiểm tra.");
                     Review(row, actor, reason, FoodSafetyStatuses.Forwarded);
                     row.forwarded_at = Now;
                     row.department_name = department;
@@ -256,7 +319,10 @@ public sealed class FoodSafetyService(
             });
     }
 
-    /// <summary>Shape checks that need no lock: note length, evidence type and ownership of each file.</summary>
+    /// <summary>
+    /// Shape checks that need no lock: note length, the full ATTP dossier (Điều 36 NĐ 15/2018),
+    /// evidence type and ownership of each file.
+    /// </summary>
     private async Task ValidateInput(long vendor, FoodSafetySubmitInput input, CancellationToken ct)
     {
         if (input.MenuItemIds is not { Length: > 0 })
@@ -264,6 +330,8 @@ public sealed class FoodSafetyService(
         if (input.Note?.Length > 500) throw new DomainRuleException("Ghi chú tối đa 500 ký tự.");
         if (input.Evidence is not { Length: > 0 and <= MaxEvidence })
             throw new DomainRuleException($"Đính kèm từ 1 đến {MaxEvidence} giấy tờ ATTP.");
+        if (FoodSafetyEvidenceTypes.Missing(input.Evidence.Select(x => x.EvidenceType)) is { Count: > 0 } missing)
+            throw new DomainRuleException($"Hồ sơ ATTP còn thiếu: {string.Join("; ", missing)}.");
         var ownerUserId = await db.Vendors.Where(x => x.vendor_id == vendor).Select(x => x.user_id).SingleAsync(ct);
         foreach (var evidence in input.Evidence)
         {

@@ -230,7 +230,8 @@ nhập một tài khoản. Gọi là A và B.
 |---|---|---|
 | 1 | Bước 1 chọn **Cửa hàng cố định** → Tiếp tục. Bước 2 để trống → Tiếp tục | Báo lỗi tên hộ kinh doanh, phường, địa chỉ |
 | 2 | Quay lại bước 1 chọn **Bán hàng lưu động** | Ở bước 2, địa chỉ thành "không bắt buộc", ẩn ô vĩ độ/kinh độ |
-| 3 | Chọn lại **Cửa hàng cố định**, điền đủ (có thể nhập vĩ độ `16.0678`, kinh độ `108.2208`) → Tiếp tục | Sang bước 3; có 2 ô ảnh: **CCCD gắn chip** và **Giấy phép kinh doanh** |
+| 3 | Chọn lại **Cửa hàng cố định**, điền đủ (có thể nhập vĩ độ `16.0678`, kinh độ `108.2208`) → Tiếp tục | Sang bước 3; ô ảnh bắt buộc chỉ có **CCCD mặt trước** và **CCCD mặt sau**, **không** đòi giấy phép kinh doanh (giấy chứng nhận đăng ký hộ kinh doanh là kết quả của thủ tục này) |
+| 3b | Ở bước chủ hộ, thêm một thành viên hộ gia đình có họ tên → sang bước giấy tờ | Thêm 3 ô bắt buộc: **CCCD/hộ chiếu của <tên thành viên>**, **Biên bản họp thành viên hộ gia đình**, **Văn bản ủy quyền làm chủ hộ kinh doanh**. Nộp khi thiếu thì báo đúng tên các giấy tờ còn thiếu; BE cũng từ chối nộp và từ chối duyệt nếu thiếu (BR-07) |
 | 4 | Bấm **Nộp hồ sơ** khi chưa chọn ảnh | Viền đỏ ở ô ảnh còn thiếu, báo lỗi |
 | 5a | Chọn một ảnh lớn hơn 5 MB | Báo ngay "Dung lượng file tối đa 5 MB.", ảnh không được nhận |
 | 5b | Đổi đuôi một file `.txt` thành `.jpg`, chọn file đó, chọn đủ ảnh còn lại → **Nộp hồ sơ** | Trình duyệt tin đuôi file nên cho chọn, nhưng khi nộp BE kiểm tra nội dung file và báo "Chỉ chấp nhận ảnh JPG, PNG, WEBP hoặc file PDF."; **không** có hồ sơ nào được tạo. Thay bằng ảnh thật rồi nộp lại |

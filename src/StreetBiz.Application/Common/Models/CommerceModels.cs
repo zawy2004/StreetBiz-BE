@@ -11,7 +11,9 @@ public sealed record MarketplaceMenuItemRow(
     string AvailabilityStatus,
     int CategoryId,
     string CategoryName,
-    bool FoodSafetyCertified = false);
+    bool FoodSafetyCertified = false,
+    string? PriceUnit = null,
+    string? ItemNameEn = null);
 
 public sealed record CommerceCartItemRow(
     long CartItemId,

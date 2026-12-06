@@ -194,13 +194,15 @@ public sealed class ChatbotStore(StreetBizDbContext db, TimeProvider clock, Chat
         }, IsolationLevel.ReadCommitted, ct, clearTracker: false);
     }
 
-    public async Task FeedbackAsync(ChatbotActor actor, string id, string messageId, bool helpful, string? reason, CancellationToken ct)
+    public async Task<bool?> FeedbackAsync(ChatbotActor actor, string id, string messageId, bool helpful, string? reason, CancellationToken ct)
     {
         var message = await MessageAsync(actor, id, messageId, ct);
         if (message.Sender != "ASSISTANT" || message.Status == "GENERATING") throw new ChatbotException(400, "invalid_feedback", "Chỉ đánh giá câu trả lời đã kết thúc.");
         var safeReason = ChatbotPrivacy.Text(reason, 300);
+        var previous = await db.ChatbotMessages.AsNoTracking().Where(m => m.message_id == messageId).Select(m => m.helpful).SingleAsync(ct);
         await db.ChatbotMessages.Where(m => m.message_id == messageId).ExecuteUpdateAsync(p => p.SetProperty(m => m.helpful, helpful).SetProperty(m => m.feedback_reason, safeReason).SetProperty(m => m.updated_at, Now), ct);
         await AuditToolAsync(actor, messageId, "feedback", helpful ? "HELPFUL" : "NOT_HELPFUL", ct);
+        return previous;
     }
 
     public const string VoiceOperation = "voice_session";

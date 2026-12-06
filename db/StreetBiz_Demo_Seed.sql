@@ -447,6 +447,16 @@ BEGIN
             DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
         (1, 'BUSINESS_LICENSE',  '/api/uploads/evidence/5/0000000000000000000000000000ab02.pdf',
             DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
+        -- Registration 1 has two household members (below), so it also carries their IDs, the
+        -- members' meeting minutes and the authorisation of the household head (BR-07).
+        (1, 'HOUSEHOLD_MEMBER_ID', '/api/uploads/evidence/5/0000000000000000000000000000ab01.jpg',
+            DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
+        (1, 'HOUSEHOLD_MEMBER_ID', '/api/uploads/evidence/5/0000000000000000000000000000ab01.jpg',
+            DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
+        (1, 'HOUSEHOLD_MEETING_MINUTES', '/api/uploads/evidence/5/0000000000000000000000000000ab02.pdf',
+            DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
+        (1, 'HOUSEHOLD_AUTHORIZATION', '/api/uploads/evidence/5/0000000000000000000000000000ab02.pdf',
+            DATEADD(DAY, -32, SYSUTCDATETIME()), DATEADD(DAY, 698, SYSUTCDATETIME())),
         (2, 'IDENTITY_DOCUMENT', '/api/uploads/evidence/6/0000000000000000000000000000ab04.jpg',
             DATEADD(DAY, -3, SYSUTCDATETIME()),  DATEADD(DAY, 727, SYSUTCDATETIME())),
         (4, 'IDENTITY_DOCUMENT', '/api/uploads/evidence/8/0000000000000000000000000000ab05.jpg',
@@ -1192,7 +1202,7 @@ GO
 UPDATE BusinessRegistrations SET
     id_type = 'CCCD', id_number = '048185000001', id_issued_date = '2021-05-20',
     id_issued_place = N'Cục Cảnh sát QLHC về TTXH', owner_date_of_birth = '1985-03-12',
-    owner_gender = N'Nữ', owner_ethnicity = N'Kinh',
+    owner_gender = N'FEMALE', owner_ethnicity = N'Kinh',
     permanent_address = N'123 Bạch Đằng, Phường Hải Châu, Đà Nẵng',
     contact_address = N'123 Bạch Đằng, Phường Hải Châu, Đà Nẵng',
     business_line = N'Bán lẻ bánh mì, xôi ăn sáng', business_line_code = '5610',
@@ -1206,7 +1216,7 @@ WHERE registration_id = 1 AND id_number IS NULL;
 UPDATE BusinessRegistrations SET
     id_type = 'CCCD', id_number = '048185000001', id_issued_date = '2021-05-20',
     id_issued_place = N'Cục Cảnh sát QLHC về TTXH', owner_date_of_birth = '1985-03-12',
-    owner_gender = N'Nữ', owner_ethnicity = N'Kinh',
+    owner_gender = N'FEMALE', owner_ethnicity = N'Kinh',
     permanent_address = N'123 Bạch Đằng, Phường Hải Châu, Đà Nẵng',
     contact_address = N'45 Bạch Đằng, Phường Hải Châu, Đà Nẵng',
     business_line = N'Bún chả, nem cua bể', business_line_code = '5610',
@@ -1220,7 +1230,7 @@ WHERE registration_id = 9 AND id_number IS NULL;
 UPDATE BusinessRegistrations SET
     id_type = 'CCCD', id_number = '048079000002', id_issued_date = '2022-01-15',
     id_issued_place = N'Cục Cảnh sát QLHC về TTXH', owner_date_of_birth = '1979-11-02',
-    owner_gender = N'Nam', owner_ethnicity = N'Kinh',
+    owner_gender = N'MALE', owner_ethnicity = N'Kinh',
     permanent_address = N'56 Lê Duẩn, Phường Hải Châu, Đà Nẵng',
     contact_address = N'56 Lê Duẩn, Phường Hải Châu, Đà Nẵng',
     business_line = N'Bán nước mía, nước ép trái cây', business_line_code = '5630',
@@ -1232,7 +1242,7 @@ WHERE registration_id = 2 AND id_number IS NULL;
 UPDATE BusinessRegistrations SET
     id_type = 'CCCD', id_number = '048079000002', id_issued_date = '2022-01-15',
     id_issued_place = N'Cục Cảnh sát QLHC về TTXH', owner_date_of_birth = '1979-11-02',
-    owner_gender = N'Nam', owner_ethnicity = N'Kinh',
+    owner_gender = N'MALE', owner_ethnicity = N'Kinh',
     permanent_address = N'56 Lê Duẩn, Phường Hải Châu, Đà Nẵng',
     contact_address = N'56 Lê Duẩn, Phường Hải Châu, Đà Nẵng',
     business_line = N'Bán nước ép trái cây lưu động', business_line_code = '5630',
@@ -1246,7 +1256,7 @@ WHERE registration_id = 10 AND id_number IS NULL;
 UPDATE BusinessRegistrations SET
     id_type = 'CCCD', id_number = '048079000002', id_issued_date = '2021-09-09',
     id_issued_place = N'Cục Cảnh sát QLHC về TTXH', owner_date_of_birth = '1990-07-25',
-    owner_gender = N'Nam', owner_ethnicity = N'Kinh',
+    owner_gender = N'MALE', owner_ethnicity = N'Kinh',
     permanent_address = N'9 Trần Phú, Phường Hải Châu, Đà Nẵng',
     contact_address = N'9 Trần Phú, Phường Hải Châu, Đà Nẵng',
     business_line = N'Bán bún, phở gánh', business_line_code = '5610',
@@ -1265,21 +1275,22 @@ IF NOT EXISTS (SELECT 1 FROM BusinessRegistrationHouseholdMembers)
         (1, N'Phạm Thị Bích',  '2003-01-09', '048303000012', N'Con',    2000000);
 GO
 
--- Recorded outcomes of the AI checks (decision support only, BR-41). Registration 2 matches;
+-- Recorded outcomes of the AI checks (decision support only, BR-41). Registration 2 passes;
 -- registration 4 does not: the card reads a different number than the one declared (which is
--- registration 2's) and the face is not the card's. The ward screen should flag it without deciding.
+-- registration 2's) and VNPT did not accept the portrait as a live person (it suspects a photo
+-- of a photo). The ward screen should flag it without deciding.
 IF NOT EXISTS (SELECT 1 FROM KycVerificationResults)
     INSERT INTO KycVerificationResults
         (user_id, registration_id, check_type, provider, is_match, similarity_percent,
          confidence_percent, extracted_id_number, warnings, created_at)
     VALUES
-        (6, 2, 'ID_CARD_OCR', 'FPT.AI', NULL, NULL, 92, '048079000002', NULL,
+        (6, 2, 'ID_CARD_OCR', N'VNPT eKYC', NULL, NULL, 92, '048079000002', NULL,
             DATEADD(DAY, -3, SYSUTCDATETIME())),
-        (6, 2, 'FACE_MATCH',  'FPT.AI', 1, 87.50, NULL, NULL, NULL,
+        (6, 2, 'LIVENESS',    N'VNPT eKYC', 1, 96.40, NULL, NULL, NULL,
             DATEADD(DAY, -3, SYSUTCDATETIME())),
-        (8, 4, 'ID_CARD_OCR', 'FPT.AI', NULL, NULL, 78, '048090000004', N'Ảnh mặt sau hơi mờ.',
+        (8, 4, 'ID_CARD_OCR', N'VNPT eKYC', NULL, NULL, 78, '048090000004', N'Ảnh mặt sau hơi mờ.',
             DATEADD(DAY, -5, SYSUTCDATETIME())),
-        (8, 4, 'FACE_MATCH',  'FPT.AI', 0, 41.20, NULL, NULL, N'Khuôn mặt không khớp ảnh trên thẻ.',
+        (8, 4, 'LIVENESS',    N'VNPT eKYC', 0, 98.70, NULL, NULL, N'Ảnh khuôn mặt không hợp lệ — nghi chụp lại từ ảnh hoặc màn hình.',
             DATEADD(DAY, -5, SYSUTCDATETIME()));
 GO
 
@@ -3270,6 +3281,20 @@ BEGIN
     SET IDENTITY_INSERT VendorComments OFF;
 
     COMMIT;
+END;
+GO
+
+-- The open ATTP file (application 3, vendor 1) carries the full dossier of Điều 36
+-- NĐ 15/2018/NĐ-CP, so the ward can forward it in the demo. Kept apart from the blocks above
+-- because those insert evidence ids explicitly.
+IF EXISTS (SELECT 1 FROM FoodSafetyApplications WHERE application_id = 3 AND vendor_id = 1)
+   AND NOT EXISTS (SELECT 1 FROM FoodSafetyEvidence WHERE application_id = 3 AND evidence_type = 'APPLICATION_FORM')
+BEGIN
+    INSERT INTO FoodSafetyEvidence (application_id, evidence_type, file_url, uploaded_at) VALUES
+        (3, 'APPLICATION_FORM',      '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME())),
+        (3, 'BUSINESS_REGISTRATION', '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME())),
+        (3, 'PREMISES_DESCRIPTION',  '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME())),
+        (3, 'TRAINING',              '/api/uploads/evidence/5/0000000000000000000000000000ab07.pdf', DATEADD(HOUR, -5, SYSUTCDATETIME()));
 END;
 GO
 

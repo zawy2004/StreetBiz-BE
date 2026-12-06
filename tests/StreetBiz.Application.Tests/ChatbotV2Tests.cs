@@ -65,7 +65,9 @@ public sealed class ChatbotV2Tests
         f.Sender.Verify(s => s.Send(It.Is<ListStorefrontsQuery>(q => q.Latitude == 16.068m && q.Longitude == 108.223m), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         f.Store.Verify(s => s.StartAsync(It.IsAny<ChatbotActor>(), "conversation", It.Is<ChatbotSendRequest>(r => r.Location == null), It.IsAny<CancellationToken>()));
         // Exact dish name first, then open stalls, then distance.
-        Assert.Equal(["Quầy 2", "Quầy 1", "Quầy 3"], result.AssistantMessage.Cards.Select(c => c.Title));
+        // Quầy 3 lists "Bún thịt nướng", not the asked dish, so it follows as a stall rather than a dish card.
+        Assert.Equal(["Quầy 2", "Quầy 1", "Quầy 3"], result.AssistantMessage.Cards.Select(c => c.Kind == "dish" ? c.Subtitle : c.Title));
+        Assert.Equal(["dish", "dish", "stall"], result.AssistantMessage.Cards.Select(c => c.Kind));
         Assert.Contains(result.AssistantMessage.Cards[0].Fields, x => x.Label == "Khoảng cách" && x.Value == "~900 m");
         Assert.Contains("đang trong giờ mở cửa", result.AssistantMessage.Content);
     }
@@ -156,7 +158,7 @@ public sealed class ChatbotV2Tests
         var briefing = await tools.BriefingAsync(new(1, 2, "VENDOR", null, 4), default);
 
         Assert.Equal(3, briefing.Items.Count);
-        Assert.Contains(briefing.Items, i => i.Tone == "warning" && i.Detail.Contains("500.000 ₫") && i.Action!.Route == "/vendor/finance");
+        Assert.Contains(briefing.Items, i => i.Tone == "warning" && i.Detail.Contains("500.000 VND") && i.Action!.Route == "/vendor/finance");
         Assert.Contains(briefing.Items, i => i.Action!.Route == "/vendor/slots/contracts/11");
         Assert.Contains(briefing.Items, i => i.Action!.Route == "/vendor/registrations/21");
     }

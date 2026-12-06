@@ -269,7 +269,7 @@ public static class DependencyInjection
         services.AddTransient<IGeocodingService, FallbackGeocodingService>();
 
         // Key comes from configuration (dotnet user-secrets / env var) only --
-        // never hardcode AiCompliance:Gemini:ApiKey/FptAi:ApiKey/Groq:ApiKeys in
+        // never hardcode AiCompliance:Gemini:ApiKey/Vnpt:*/Groq:ApiKeys in
         // appsettings*.json. A prior draft of this feature did exactly that and
         // leaked live keys twice.
         //
@@ -279,7 +279,7 @@ public static class DependencyInjection
         // would reset every request and never actually round-robin across calls.
         services.AddSingleton<AiKeyPools>();
         services.AddChatbotInfrastructure(configuration);
-        // Shared by AiComplianceService and FptAiKycService's Gemini fallback -- see
+        // Shared by AiComplianceService and VnptEkycService's Gemini fallback -- see
         // GeminiVisionClient's remarks for why this was pulled out of AiComplianceService.
         services.AddHttpClient<GeminiVisionClient>(client =>
         {
@@ -290,12 +290,15 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(30);
         });
 
-        // REG-02 eKYC (CCCD OCR + Facematch). Same rule as above: the FPT.AI keys come from
-        // user-secrets / env vars, never from a checked-in appsettings file.
-        services.AddHttpClient<IKycVerificationService, FptAiKycService>(client =>
+        // REG-02 eKYC (CCCD OCR + liveness) and the ward's CCCD check, on VNPT eKYC. Same rule as
+        // above: AiCompliance:Vnpt:TokenId / TokenKey / AccessToken come from user-secrets / env
+        // vars, never from a checked-in appsettings file. VnptEkycService holds no HttpClient of
+        // its own: VNPT goes through VnptEkycClient and Gemini through GeminiVisionClient.
+        services.AddHttpClient<VnptEkycClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
         });
+        services.AddTransient<IKycVerificationService, VnptEkycService>();
 
         // X01 "Kể chuyện là xong": speech to text + extraction for the voice registration interview.
         // Same keys and rotation as the services above (AiKeyPools).
