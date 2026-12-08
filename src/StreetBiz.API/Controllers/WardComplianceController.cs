@@ -183,6 +183,23 @@ public sealed class WardComplianceController(ISender sender) : ControllerBase
         CancellationToken ct) =>
         Ok(await sender.Send(new DeliverWardViolationCommand(id, request), ct));
 
+    /// <summary>Điều 125 Luật XLVPHC: an exhibit held at the scene, added before the decision.</summary>
+    [HttpPost("violations/{id:long}/exhibits")]
+    public async Task<ActionResult<WardViolationDetailDto>> AddExhibit(
+        long id,
+        ViolationExhibitInput request,
+        CancellationToken ct) =>
+        Ok(await sender.Send(new AddViolationExhibitCommand(id, request), ct));
+
+    /// <summary>Gives back an exhibit held by mistake, before the decision.</summary>
+    [HttpPost("violations/{id:long}/exhibits/{exhibitId:long}/return")]
+    public async Task<ActionResult<WardViolationDetailDto>> ReturnExhibit(
+        long id,
+        long exhibitId,
+        ReturnViolationExhibitRequest request,
+        CancellationToken ct) =>
+        Ok(await sender.Send(new ReturnViolationExhibitCommand(id, exhibitId, request), ct));
+
     [HttpPost("violations/{id:long}/sanction")]
     public async Task<ActionResult<WardViolationDetailDto>> SanctionViolation(
         long id,

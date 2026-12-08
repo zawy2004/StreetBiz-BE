@@ -850,10 +850,16 @@ CREATE TABLE DigitalPermits (
     issued_at             DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
     suspended_at          DATETIME2             NULL,
     suspension_reason     NVARCHAR(500)         NULL,
+    -- Điều 25 Luật XLVPHC: a suspension imposed as a sanction runs for a set time (1-24
+    -- months). Its last day, a Vietnam date: the permit is back in force the day after
+    -- (PermitSuspensionExpiry lifts it). NULL: suspended until the ward lifts it.
+    suspended_until       DATE                  NULL,
     revoked_at            DATETIME2             NULL,
     revocation_reason     NVARCHAR(500)         NULL,
     CONSTRAINT CK_DigitalPermits_Status
         CHECK (permit_status IN ('ACTIVE','SUSPENDED','REVOKED')),
+    CONSTRAINT CK_DigitalPermits_SuspendedUntil
+        CHECK (suspended_until IS NULL OR permit_status = 'SUSPENDED'),
     CONSTRAINT CK_DigitalPermits_StatusCoherent
         CHECK (
             (permit_status = 'ACTIVE'    AND revoked_at IS NULL)
@@ -1343,11 +1349,28 @@ CREATE TABLE Penalties (
     -- amount is kept when it was reduced; a waiver also sets WAIVED below.
     relief_decision_number  NVARCHAR(50)        NULL,
     amount_before_relief    DECIMAL(18,0)       NULL,
+    -- Điều 21-22 Luật XLVPHC: the main sanction is a warning (cảnh cáo) or a fine. A warning
+    -- carries no money (amount 0, status WARNED, no due date, nothing to pay) but still cites
+    -- the ward's rate row for its legal basis, and says why a warning was chosen.
+    sanction_form           NVARCHAR(20)        NOT NULL DEFAULT 'FINE',
+    warning_reason          NVARCHAR(500)       NULL,
+    -- Điều 25: the additional sanction of suspending the sidewalk permit for 1-24 months,
+    -- written into the same decision (the permit itself carries the dates). NULL: none.
+    permit_suspension_months INT                NULL,
     CONSTRAINT CK_Penalties_Relief
         CHECK (amount_before_relief IS NULL
             OR (relief_decision_number IS NOT NULL AND amount_before_relief > amount)),
     CONSTRAINT CK_Penalties_Status
-        CHECK (penalty_status IN ('UNPAID','PAID','WAIVED','CANCELLED')),
+        CHECK (penalty_status IN ('UNPAID','PAID','WAIVED','CANCELLED','WARNED')),
+    CONSTRAINT CK_Penalties_SanctionForm
+        CHECK (sanction_form IN ('WARNING','FINE')),
+    -- WARNED belongs to a warning and to nothing else; a warning is never owed or paid.
+    CONSTRAINT CK_Penalties_FormCoherent
+        CHECK ((sanction_form = 'WARNING' AND amount = 0 AND warning_reason IS NOT NULL
+                AND penalty_status IN ('WARNED','CANCELLED'))
+            OR (sanction_form = 'FINE' AND penalty_status <> 'WARNED')),
+    CONSTRAINT CK_Penalties_SuspensionMonths
+        CHECK (permit_suspension_months IS NULL OR permit_suspension_months BETWEEN 1 AND 24),
     -- a penalty recorded in error, or forgiven on appeal, has to leave a reason
     -- and a name behind: this is the money side of a public-authority workflow
     CONSTRAINT CK_Penalties_WaiverEvidence
@@ -1385,6 +1408,43 @@ BEGIN
         RETURN;
     END
 END;
+GO
+
+-- Điều 125-126 Luật XLVPHC: things held at the scene as exhibits of a violation (tang vật,
+-- phương tiện vi phạm), as written on the record. Each is HELD from the record until the
+-- sanction decision confiscates it (tịch thu, an additional sanction) or gives it back; one
+-- held by mistake may be given back before the decision. Who held and who resolved each
+-- one must be a ward officer.
+CREATE TABLE ViolationExhibits (
+    exhibit_id         BIGINT IDENTITY(1,1)  PRIMARY KEY,
+    violation_id       BIGINT                NOT NULL,
+    description        NVARCHAR(300)         NOT NULL,
+    quantity           DECIMAL(18,2)         NOT NULL,
+    unit               NVARCHAR(30)          NOT NULL,
+    photo_url          NVARCHAR(500)         NULL,
+    exhibit_status     NVARCHAR(20)          NOT NULL DEFAULT 'HELD',
+    held_at            DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
+    held_by            BIGINT                NOT NULL,
+    holder_role        AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
+    resolved_at        DATETIME2             NULL,
+    resolved_by        BIGINT                NULL,
+    resolver_role      AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
+    resolution_note    NVARCHAR(500)         NULL,
+    CONSTRAINT CK_ViolationExhibits_Quantity
+        CHECK (quantity > 0),
+    CONSTRAINT CK_ViolationExhibits_Status
+        CHECK (exhibit_status IN ('HELD','CONFISCATED','RETURNED')),
+    CONSTRAINT CK_ViolationExhibits_Resolved
+        CHECK ((exhibit_status = 'HELD' AND resolved_at IS NULL AND resolved_by IS NULL)
+            OR (exhibit_status <> 'HELD' AND resolved_at IS NOT NULL AND resolved_by IS NOT NULL)),
+    CONSTRAINT FK_ViolationExhibits_Violation
+        FOREIGN KEY (violation_id) REFERENCES Violations(violation_id),
+    CONSTRAINT FK_ViolationExhibits_HeldBy
+        FOREIGN KEY (held_by, holder_role) REFERENCES UserAccounts(user_id, role_code),
+    CONSTRAINT FK_ViolationExhibits_ResolvedBy
+        FOREIGN KEY (resolved_by, resolver_role) REFERENCES UserAccounts(user_id, role_code)
+);
+CREATE INDEX IX_ViolationExhibits_Violation ON ViolationExhibits(violation_id);
 GO
 
 -- SYS-03: generated per contract from start_date + vendor-selected term (BR-18).
@@ -3072,9 +3132,9 @@ GO
                                       SlotTransferRequests, PermitScanLogs,
                                       RenewalRequests, AddressChangeRequests)
    4  Buyer Trust & Verification . 2  (VendorComments, VendorReports)
-   5  Fee, Penalty & Invoicing ... 13 (ViolationTypes, PenaltyFeeSchedules,
+   5  Fee, Penalty & Invoicing ... 14 (ViolationTypes, PenaltyFeeSchedules,
                                       WardCompliancePolicies, Violations,
-                                      Penalties, FeeSchedules,
+                                      Penalties, ViolationExhibits, FeeSchedules,
                                       FeeScheduleItems, DepositRefunds,
                                       Invoices, PayeeAccounts,
                                       PaymentTransactions,
@@ -3101,7 +3161,7 @@ GO
                                       TaxDeclarations, TaxReferrals,
                                       TaxAnnouncements)
    ------------------------------------------------------------
-   TOTAL: 75 tables (plus __EFMigrationsHistory), 6 triggers, 2 views
+   TOTAL: 76 tables (plus __EFMigrationsHistory), 6 triggers, 2 views
 
    Use-case coverage: the 70 Core and 31 Phase 2 use cases of the actor
    specification. AIAssistanceLogs backs AIC-01 (document check), AIC-02

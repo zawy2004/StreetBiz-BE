@@ -199,7 +199,11 @@ public sealed record WardPermitActionRequest(
     /// <summary>Phase A: true when the officer is acting on the advisory revoke-threshold
     /// banner -- recorded in the AuditLog detail so there is a clear trail distinguishing a
     /// policy-driven revoke from one based on the officer's own independent judgement.</summary>
-    bool BasedOnComplianceThreshold = false);
+    bool BasedOnComplianceThreshold = false,
+    /// <summary>SUSPEND only: how long the suspension runs, 1-24 months (Điều 25 Luật XLVPHC).
+    /// The permit is back in force the day after the last day. Null suspends it until the ward
+    /// lifts it (an administrative measure, not a sanction with a term).</summary>
+    int? SuspensionMonths = null);
 #endregion
 
 #region DTOs - Violations & Sanctions
@@ -240,7 +244,32 @@ public sealed record RecordWardViolationRequest(
     /// <summary>WARD-19: the citizen report this record is raised from. It must be PENDING, in the
     /// officer's ward and about the same vendor or slot; the record is then CUSTOMER_REPORT and the
     /// report closes as VIOLATION_RECORDED in the same transaction. One record per report.</summary>
-    long? SourceReportId = null);
+    long? SourceReportId = null,
+    /// <summary>Điều 125 Luật XLVPHC: things held at the scene as exhibits, listed on the record.
+    /// Each stays HELD until the sanction decision confiscates it or gives it back.</summary>
+    IReadOnlyList<ViolationExhibitInput>? Exhibits = null);
+
+/// <summary>One exhibit as written on the record: what it is, how many, of what unit, and its
+/// photo (a file the officer uploaded).</summary>
+public sealed record ViolationExhibitInput(
+    string Description,
+    decimal Quantity,
+    string Unit,
+    string? PhotoUrl = null);
+
+/// <summary>Gives back an exhibit held by mistake, before the sanction decision.</summary>
+public sealed record ReturnViolationExhibitRequest(string Note);
+
+public sealed record ViolationExhibitDto(
+    long ExhibitId,
+    string Description,
+    decimal Quantity,
+    string Unit,
+    string? PhotoUrl,
+    string Status,
+    DateTime HeldAt,
+    DateTime? ResolvedAt,
+    string? ResolutionNote);
 
 public sealed record RecordExplanationRequest(string Content);
 
@@ -271,7 +300,18 @@ public sealed record SanctionWardViolationRequest(
     long? AmountOverride = null,
     string? AmountReason = null,
     /// <summary>Days the decision gives to pay (Điều 73 Luật XLVPHC: at least 10). Null means 10.</summary>
-    int? PaymentDueDays = null);
+    int? PaymentDueDays = null,
+    /// <summary>The main sanction (Điều 21-22): FINE, the default, or WARNING. A warning still
+    /// cites the chosen rate row's legal basis, but costs nothing, takes no amount override and
+    /// needs <see cref="WarningReason"/> (first, minor violation, mitigating circumstances).</summary>
+    string SanctionForm = "FINE",
+    string? WarningReason = null,
+    /// <summary>Additional sanction (Điều 25): suspend the contract's permit for 1-24 months from
+    /// today. Null imposes none. Needs a record against a contract with a permit in force.</summary>
+    int? PermitSuspensionMonths = null,
+    /// <summary>Additional sanction (Điều 26): the held exhibits this decision confiscates. Every
+    /// other exhibit still held is given back by the same decision.</summary>
+    IReadOnlyList<long>? ConfiscatedExhibitIds = null);
 
 public sealed record WardViolationListItemDto(
     long ViolationId,
@@ -332,7 +372,15 @@ public sealed record WardViolationDetailDto(
     bool DeliveryRefused,
     string? DeliveryRefusalReason,
     // ---- Phase A: advisory-only permit-revocation flag (WardCompliancePolicies) ----
-    WardComplianceFlagDto ComplianceFlag);
+    WardComplianceFlagDto ComplianceFlag,
+    // ---- Forms of the sanction (Điều 21-26 Luật XLVPHC) ----
+    /// <summary>WARNING or FINE once a decision is issued; null while the record awaits one.</summary>
+    string? SanctionForm = null,
+    string? WarningReason = null,
+    int? PermitSuspensionMonths = null,
+    /// <summary>The last day of the permit's current suspension, when it has a term.</summary>
+    DateOnly? PermitSuspendedUntil = null,
+    IReadOnlyList<ViolationExhibitDto>? Exhibits = null);
 
 /// <summary>Advisory only -- never blocks or auto-triggers anything (BR-41). Null thresholds
 /// mean the ward has not configured that part of the policy, so that half of the flag never
@@ -566,6 +614,10 @@ public interface IWardComplianceService
     /// <summary>Mẫu 01's handover block / the refusal-to-receive record.</summary>
     Task<WardViolationDetailDto> DeliverViolationAsync(WardActor actor, long violationId, DeliverViolationRequest request, CancellationToken ct);
     Task<WardViolationDetailDto> SanctionViolationAsync(WardActor actor, long violationId, SanctionWardViolationRequest request, CancellationToken ct);
+    /// <summary>Điều 125: an exhibit held at the scene, added to a record still awaiting its decision.</summary>
+    Task<WardViolationDetailDto> AddExhibitAsync(WardActor actor, long violationId, ViolationExhibitInput request, CancellationToken ct);
+    /// <summary>Gives back an exhibit held by mistake, before the decision.</summary>
+    Task<WardViolationDetailDto> ReturnExhibitAsync(WardActor actor, long violationId, long exhibitId, ReturnViolationExhibitRequest request, CancellationToken ct);
     /// <summary>Fills Mẫu biên bản số 01 (Điều 58 Luật XLVPHC, NĐ 118/2021/NĐ-CP) with this
     /// violation's recorded data and returns it as a downloadable .docx.</summary>
     Task<WardViolationDocumentDto> GenerateViolationDocumentAsync(WardActor actor, long violationId, CancellationToken ct);

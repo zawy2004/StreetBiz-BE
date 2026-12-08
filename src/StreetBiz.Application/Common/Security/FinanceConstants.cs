@@ -43,10 +43,40 @@ public static class PenaltyStatuses
     public const string Waived = "WAIVED";
     public const string Cancelled = "CANCELLED";
 
-    /// <summary>Only an UNPAID penalty can be paid; WAIVED and CANCELLED are closed.</summary>
+    /// <summary>A decision whose main sanction is a warning: nothing is owed (CK_Penalties_FormCoherent).</summary>
+    public const string Warned = "WARNED";
+
+    /// <summary>Only an UNPAID penalty can be paid; WAIVED, CANCELLED and WARNED are closed.</summary>
     public static bool IsPayable(string value) => value == Unpaid;
 
-    public static bool IsValid(string value) => value is Unpaid or Paid or Waived or Cancelled;
+    public static bool IsValid(string value) => value is Unpaid or Paid or Waived or Cancelled or Warned;
+}
+
+/// <summary>Penalties.sanction_form: the main sanction of a decision (Điều 21-22 Luật XLVPHC).</summary>
+public static class SanctionForms
+{
+    public const string Warning = "WARNING";
+    public const string Fine = "FINE";
+
+    public static bool IsValid(string? value) => value is Warning or Fine;
+}
+
+/// <summary>Bounds of a permit suspension as a sanction (Điều 25 Luật XLVPHC: 1 to 24 months).</summary>
+public static class PermitSuspensionTerms
+{
+    public const int MinMonths = 1;
+    public const int MaxMonths = 24;
+
+    /// <summary>The last day of a suspension of <paramref name="months"/> months starting on <paramref name="from"/>.</summary>
+    public static DateOnly LastDay(DateOnly from, int months) => from.AddMonths(months).AddDays(-1);
+}
+
+/// <summary>ViolationExhibits.exhibit_status (Điều 125-126 Luật XLVPHC).</summary>
+public static class ExhibitStatuses
+{
+    public const string Held = "HELD";
+    public const string Confiscated = "CONFISCATED";
+    public const string Returned = "RETURNED";
 }
 
 /// <summary>PaymentTransactions.transaction_status values (DB CHECK CK_PaymentTransactions_Status).</summary>

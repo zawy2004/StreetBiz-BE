@@ -33,6 +33,12 @@ public partial class Penalty
 
     public decimal? amount_before_relief { get; set; }
 
+    public string sanction_form { get; set; } = null!;
+
+    public string? warning_reason { get; set; }
+
+    public int? permit_suspension_months { get; set; }
+
     public DateTime created_at { get; set; }
 
     public DateTime? paid_at { get; set; }

@@ -24,7 +24,7 @@ namespace StreetBiz.Infrastructure.Tests;
 /// transaction at all, letting two officers double-book the same slot. These
 /// tests exist specifically to guard against that regression.
 /// </summary>
-public sealed class WardComplianceServiceTests
+public sealed partial class WardComplianceServiceTests
 {
     [Fact]
     public async Task Concurrent_approvals_for_the_same_slot_only_one_succeeds()
