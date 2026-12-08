@@ -106,6 +106,26 @@ public sealed class WardConfigurationServiceTests
     }
 
     [Fact]
+    public async Task A_rate_carries_what_the_decree_allows_besides_the_fine_into_new_rows_and_corrections()
+    {
+        using var f = await Fixture.Create();
+        var service = f.Service();
+        var first = await service.SetPenaltyRateAsync(f.Actor,
+            Rate("HYGIENE_LITTERING", 1_000_000, 2_000_000, Today, null) with
+            {
+                AllowsWarning = true, PermitSuspensionMinMonths = 1, PermitSuspensionMaxMonths = 3, AllowsConfiscation = true,
+            }, default);
+        Assert.Equal((true, (int?)1, (int?)3, true),
+            (first.Current!.AllowsWarning, first.Current.PermitSuspensionMinMonths, first.Current.PermitSuspensionMaxMonths, first.Current.AllowsConfiscation));
+
+        var corrected = await service.SetPenaltyRateAsync(f.Actor,
+            Rate("HYGIENE_LITTERING", 1_000_000, 2_000_000, Today, first.Current.ScheduleId), default);
+        Assert.Equal((false, (int?)null, (int?)null, false),
+            (corrected.Current!.AllowsWarning, corrected.Current.PermitSuspensionMinMonths, corrected.Current.PermitSuspensionMaxMonths, corrected.Current.AllowsConfiscation));
+        Assert.Equal(1, await f.AuditCount("PENALTY_RATE_REVISED"));
+    }
+
+    [Fact]
     public async Task A_same_day_correction_edits_the_unused_row_instead_of_breaking_the_date_check()
     {
         using var f = await Fixture.Create();

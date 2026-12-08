@@ -90,4 +90,6 @@ public partial class Violation
     public virtual Vendor? vendor { get; set; }
 
     public virtual ViolationType violation_typeNavigation { get; set; } = null!;
+
+    public virtual ICollection<ViolationExhibit> ViolationExhibits { get; set; } = new List<ViolationExhibit>();
 }

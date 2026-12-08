@@ -13,6 +13,10 @@ public static class WorkNotificationTypes
     /// <summary>A violation record was made: to the ward (a decision is due) and to the household.</summary>
     public const string ViolationRecorded = "VIOLATION_RECORDED";
 
+    /// <summary>To the ward's sanction authorities: exhibits were held without a hold decision,
+    /// which must issue within 24 hours or the things go back (Điều 125 khoản 2 Luật XLVPHC).</summary>
+    public const string ExhibitHeld = "VIOLATION_EXHIBIT_HELD";
+
     /// <summary>To the ward: a household gave a slot back.</summary>
     public const string SlotReturned = "SLOT_RETURNED";
 

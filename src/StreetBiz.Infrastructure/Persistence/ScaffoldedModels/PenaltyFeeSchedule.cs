@@ -27,6 +27,14 @@ public partial class PenaltyFeeSchedule
 
     public DateTime created_at { get; set; }
 
+    public bool allows_warning { get; set; }
+
+    public int? permit_suspension_min_months { get; set; }
+
+    public int? permit_suspension_max_months { get; set; }
+
+    public bool allows_confiscation { get; set; }
+
     public virtual AdministrativeUnit? AdministrativeUnit { get; set; }
 
     public virtual ICollection<Penalty> Penalties { get; set; } = new List<Penalty>();

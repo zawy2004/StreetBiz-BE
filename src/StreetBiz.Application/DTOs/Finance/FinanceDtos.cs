@@ -60,7 +60,9 @@ public sealed record PenaltyListDto(
     /// <summary>The date the sanction decision gives for paying (Điều 73 Luật XLVPHC); null on old fines.</summary>
     DateOnly? PaymentDueDate = null,
     /// <summary>A Treasury receipt was sent and the ward has not checked it yet.</summary>
-    bool ReceiptWaiting = false);
+    bool ReceiptWaiting = false,
+    /// <summary>WARNING (nothing to pay, status WARNED) or FINE: the decision's main sanction.</summary>
+    string SanctionForm = "FINE");
 
 /// <summary>FinanceHome's top summary card.</summary>
 public sealed record FinanceSummaryDto(
@@ -199,7 +201,8 @@ public static class FinanceMapper
         DateTime.SpecifyKind(row.IssuedAt, DateTimeKind.Utc),
         row.PaidAt is null ? null : DateTime.SpecifyKind(row.PaidAt.Value, DateTimeKind.Utc),
         row.PaymentDueDate,
-        row.ReceiptWaiting);
+        row.ReceiptWaiting,
+        row.SanctionForm);
 
     public static FinanceSummaryDto ToDto(this FinanceSummaryRow row) => new(
         row.FeeDue, row.PenaltyDue, row.FeeDue + row.PenaltyDue, row.OverdueCount, row.NextDueDate);

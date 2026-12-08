@@ -63,6 +63,9 @@ public static class DependencyInjection
         services.Configure<Services.PermitExpiryReminderOptions>(configuration.GetSection(Services.PermitExpiryReminderOptions.SectionName));
         services.AddScoped<Services.PermitExpiryReminderSweeper>();
         services.AddHostedService<Services.PermitExpiryReminderService>();
+        services.Configure<Services.PermitSuspensionExpiryOptions>(configuration.GetSection(Services.PermitSuspensionExpiryOptions.SectionName));
+        services.AddScoped<Services.PermitSuspensionExpirySweeper>();
+        services.AddHostedService<Services.PermitSuspensionExpiryService>();
         services.AddSingleton<Notifications.Push.NotificationPushInterceptor>();
         services.AddHttpClient<Notifications.Push.ExpoPushSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
         services.AddHostedService<Notifications.Push.PushDispatcherService>();
