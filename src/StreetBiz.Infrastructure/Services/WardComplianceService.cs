@@ -1841,25 +1841,23 @@ public sealed class WardComplianceService(
         }
 
         var newStatus = isSuspend ? PermitStatuses.Suspended : isReinstate ? PermitStatuses.Active : PermitStatuses.Revoked;
+        var suspendedUntil = isSuspend && request.SuspensionMonths is { } months
+            ? PermitSuspensionTerms.LastDay(TodayVn, months)
+            : (DateOnly?)null;
 
-        permit.permit_status = newStatus;
         if (isReinstate)
         {
             // Who suspended it, when and why stay in AuditLogs.
-            permit.suspended_at = null;
-            permit.suspension_reason = null;
-            permit.contract.contract_status = ContractStatuses.Active;
+            LiftSuspension(permit);
         }
         else if (isSuspend)
         {
-            permit.suspended_at = Now;
-            permit.suspension_reason = request.Reason.Trim();
-            // Contract stays legally in force but under suspension -- the slot remains
-            // occupied (not returned to AVAILABLE), since this isn't a termination.
-            permit.contract.contract_status = ContractStatuses.Suspended;
+            SuspendPermit(permit, request.Reason.Trim(), suspendedUntil);
         }
         else
         {
+            permit.permit_status = newStatus;
+            permit.suspended_until = null;
             permit.revoked_at = Now;
             permit.revocation_reason = request.Reason.Trim();
             // A prior version only ever wrote DigitalPermit.permit_status here, leaving
@@ -1886,6 +1884,9 @@ public sealed class WardComplianceService(
             entity_type = "DigitalPermit",
             entity_id = permit.permit_id,
             details = $"Cán bộ {actor.Name} quyết định {(isReinstate ? "gỡ đình chỉ" : newStatus)} giấy phép. Lý do: {request.Reason.Trim()}" +
+                      (suspendedUntil is { } auditUntil
+                          ? $"{EndOfSentence(request.Reason)} Thời hạn đình chỉ {request.SuspensionMonths} tháng, đến hết ngày {auditUntil:dd/MM/yyyy}."
+                          : "") +
                       (request.BasedOnComplianceThreshold
                           ? " Thu hồi theo điều kiện giấy phép do đạt ngưỡng vi phạm phường đã cấu hình."
                           : ""),
@@ -1903,7 +1904,10 @@ public sealed class WardComplianceService(
             notification_type = isReinstate ? "PERMIT_REINSTATED" : "PERMIT_STATUS_SUSPENDED",
             title = isReinstate ? "Giấy phép sử dụng hè phố đã được gỡ đình chỉ"
                 : isSuspend ? "Giấy phép sử dụng hè phố bị tạm đình chỉ" : "Giấy phép sử dụng hè phố đã bị thu hồi",
-            body = $"UBND Phường đã {(isReinstate ? "gỡ đình chỉ" : isSuspend ? "tạm đình chỉ" : "thu hồi")} giấy phép tại ô {permit.contract.slot.slot_code}. Lý do: {request.Reason.Trim()}",
+            body = $"UBND Phường đã {(isReinstate ? "gỡ đình chỉ" : isSuspend ? "tạm đình chỉ" : "thu hồi")} giấy phép tại ô {permit.contract.slot.slot_code}. Lý do: {request.Reason.Trim()}" +
+                   (suspendedUntil is { } noticeUntil
+                       ? $"{EndOfSentence(request.Reason)} Giấy phép có hiệu lực trở lại từ ngày {noticeUntil.AddDays(1):dd/MM/yyyy}."
+                       : ""),
             related_entity_type = "DigitalPermit",
             related_entity_id = permit.permit_id,
             is_read = false,
@@ -1912,6 +1916,31 @@ public sealed class WardComplianceService(
 
         await db.SaveChangesAsync(ct);
         return true;
+    }
+
+    /// <summary>Suspends a permit and its contract, for a set time when <paramref name="until"/> is
+    /// given (its last day; PermitSuspensionExpiry lifts it the day after). The contract stays
+    /// legally in force under suspension -- the slot stays occupied, since this is no termination.</summary>
+    private void SuspendPermit(DigitalPermit permit, string reason, DateOnly? until)
+    {
+        permit.permit_status = PermitStatuses.Suspended;
+        permit.suspended_at = Now;
+        permit.suspension_reason = reason;
+        permit.suspended_until = until;
+        permit.contract.contract_status = ContractStatuses.Suspended;
+    }
+
+    /// <summary>The full stop a free-text reason needs before another sentence follows it.</summary>
+    private static string EndOfSentence(string text) => text.TrimEnd().EndsWith('.') ? "" : ".";
+
+    /// <summary>Puts a suspended permit and its contract back in force.</summary>
+    internal static void LiftSuspension(DigitalPermit permit)
+    {
+        permit.permit_status = PermitStatuses.Active;
+        permit.suspended_at = null;
+        permit.suspension_reason = null;
+        permit.suspended_until = null;
+        permit.contract.contract_status = ContractStatuses.Active;
     }
     #endregion
 
@@ -1934,7 +1963,11 @@ public sealed class WardComplianceService(
                 s.violation_type,
                 s.violation_typeNavigation.description,
                 s.penalty_amount,
-                s.legal_basis))
+                s.legal_basis,
+                s.allows_warning,
+                s.permit_suspension_min_months,
+                s.permit_suspension_max_months,
+                s.allows_confiscation))
             .ToListAsync(ct);
 
         return list;
@@ -2045,6 +2078,17 @@ public sealed class WardComplianceService(
 
         var status = v.Penalty?.penalty_status ?? "PENDING_SANCTION";
         var complianceFlag = await BuildComplianceFlagAsync(actor, v.vendor_id, ct);
+        var exhibits = await db.ViolationExhibits.AsNoTracking()
+            .Where(e => e.violation_id == v.violation_id)
+            .OrderBy(e => e.exhibit_id)
+            .ToListAsync(ct);
+        var exhibitDtos = exhibits.Select(ToExhibitDto).ToList();
+        var suspendedUntil = v.contract_id is { } permitContractId
+            ? await db.DigitalPermits.AsNoTracking()
+                .Where(p => p.contract_id == permitContractId && p.permit_status == PermitStatuses.Suspended)
+                .Select(p => p.suspended_until)
+                .FirstOrDefaultAsync(ct)
+            : null;
 
         return new WardViolationDetailDto(
             v.violation_id,
@@ -2091,8 +2135,27 @@ public sealed class WardComplianceService(
             v.delivered_to_name,
             v.delivery_refused,
             v.delivery_refusal_reason,
-            complianceFlag);
+            complianceFlag,
+            v.Penalty?.sanction_form,
+            v.Penalty?.warning_reason,
+            v.Penalty?.permit_suspension_months,
+            suspendedUntil,
+            exhibitDtos,
+            v.Penalty?.permit_suspension_reason,
+            MinorWarningAge.Applies(v.violator_date_of_birth, ToVnDate(v.recorded_at)));
     }
+
+    private ViolationExhibitDto ToExhibitDto(ViolationExhibit e) => new(
+        e.exhibit_id, e.description, e.quantity, e.unit, e.photo_url, e.exhibit_status,
+        e.held_at, e.resolved_at, e.resolution_note,
+        e.condition_note, e.hold_ground, e.is_sealed, e.unsealed_reason,
+        e.held_with_record, e.violator_signed, e.witness_name,
+        e.hold_until, e.hold_decision_number, e.hold_decided_at,
+        e.hold_extension_ground, e.hold_extension_decision_number, e.hold_extension_reason,
+        HoldDecisionOverdue: e.exhibit_status == ExhibitStatuses.Held
+            && e.hold_decision_number is null
+            && Now > e.held_at.AddHours(ExhibitHoldTerms.DecisionHours),
+        HoldExpired: e.exhibit_status == ExhibitStatuses.Held && TodayVn > e.hold_until);
 
     /// <summary>Phase A. Advisory only (BR-41) -- never blocks or auto-triggers REVOKE. A ward
     /// that has not configured WardCompliancePolicies gets an all-off flag.</summary>
@@ -2265,6 +2328,11 @@ public sealed class WardComplianceService(
                 explanation_method = explanationMethod,
                 explanation_deadline_at = explanationDeadline,
             };
+            foreach (var exhibit in request.Exhibits ?? [])
+            {
+                violation.ViolationExhibits.Add(NewExhibit(actor, exhibit, withRecord: true));
+            }
+
             db.Violations.Add(violation);
             await SaveViolationAsync(request.SourceReportId, ct);
 
@@ -2277,10 +2345,14 @@ public sealed class WardComplianceService(
                 action = "VIOLATION_RECORDED",
                 entity_type = "Violation",
                 entity_id = violation.violation_id,
-                details = $"Cán bộ {actor.Name} lập biên bản {violation.bien_ban_so} vi phạm hành vi {request.ViolationType}: {request.Description.Trim()}",
+                details = $"Cán bộ {actor.Name} lập biên bản {violation.bien_ban_so} vi phạm hành vi {request.ViolationType}: {request.Description.Trim()}" +
+                          (violation.ViolationExhibits.Count > 0
+                              ? $" Tạm giữ tang vật: {DescribeExhibits(violation.ViolationExhibits)}."
+                              : ""),
                 created_at = Now
             });
             await NotifyViolationRecordedAsync(actor, violation, violatorName, ct);
+            await NotifyExhibitsHeldAsync(actor, violation, violation.ViolationExhibits.ToList(), ct);
 
             if (source is not null)
             {
@@ -2453,12 +2525,26 @@ public sealed class WardComplianceService(
 
         var violation = await db.Violations
             .Include(v => v.Penalty)
+            .Include(v => v.ViolationExhibits)
             .Where(InWard(actor.WardId))
             .SingleOrDefaultAsync(v => v.violation_id == violationId, ct);
 
         if (violation is null)
         {
             throw new NotFoundException("Không tìm thấy biên bản vi phạm.");
+        }
+
+        // One decision per record: a second one would rewrite a fine already owed or paid and
+        // suspend or confiscate twice. A decision is changed by its own relief decision instead.
+        if (violation.Penalty is not null)
+        {
+            throw new ConflictException("Biên bản này đã có quyết định xử phạt.");
+        }
+
+        var isWarning = request.SanctionForm == SanctionForms.Warning;
+        if (isWarning && request.AmountOverride is not null)
+        {
+            throw new WardException(400, "warning_has_no_amount", "Hình thức cảnh cáo không kèm số tiền phạt.");
         }
 
         // Điều 61 Luật XLVPHC: a violation flagged as requiring giải trình gets that window
@@ -2502,6 +2588,42 @@ public sealed class WardComplianceService(
             throw new ConflictException("Vi phạm này chưa có căn cứ pháp lý hoặc mức phạt hiệu lực. Vui lòng cấu hình Bảng phạt trước.");
         }
 
+        // Điều 22: a warning only where the decree provides one for this behaviour, or for a
+        // violator aged 14 to under 16 on the day of the violation.
+        if (isWarning && !schedule.allows_warning
+            && !MinorWarningAge.Applies(violation.violator_date_of_birth, violationDate))
+        {
+            throw new WardException(400, "warning_not_provided",
+                "Điều khoản đã dẫn không quy định hình thức cảnh cáo cho hành vi này, nên chỉ được phạt tiền (cảnh cáo chỉ áp dụng khi nghị định quy định, hoặc người vi phạm từ đủ 14 đến dưới 16 tuổi).");
+        }
+
+        // Điều 25: tước quyền sử dụng giấy phép only where the decree provides it, for a term
+        // inside its frame -- the middle of the frame unless circumstances move it, with the reason.
+        string? suspensionReason = null;
+        if (request.PermitSuspensionMonths is { } termMonths)
+        {
+            if (schedule.permit_suspension_min_months is not { } frameMin
+                || schedule.permit_suspension_max_months is not { } frameMax)
+            {
+                throw new WardException(400, "suspension_not_provided",
+                    "Điều khoản đã dẫn không quy định hình thức tước quyền sử dụng giấy phép cho hành vi này.");
+            }
+
+            if (termMonths < frameMin || termMonths > frameMax)
+            {
+                throw new WardException(400, "suspension_out_of_frame",
+                    $"Thời hạn tước quyền sử dụng giấy phép phải trong khung {frameMin} - {frameMax} tháng của điều khoản đã dẫn.");
+            }
+
+            var midpoint = PermitSuspensionTerms.Midpoint(frameMin, frameMax);
+            suspensionReason = NullIfBlank(request.PermitSuspensionReason)?.Trim();
+            if (termMonths != midpoint && suspensionReason is null)
+            {
+                throw new WardException(400, "suspension_reason_required",
+                    $"Thời hạn tước giấy phép mặc định là mức trung bình của khung ({midpoint} tháng). Ghi rõ tình tiết giảm nhẹ/tăng nặng khi áp dụng thời hạn khác.");
+            }
+        }
+
         // BR-33 still holds: the amount is the configured rate unless the officer moves it, and
         // then only inside the bracket the cited provision allows, with the reason on record.
         var fineAmount = schedule.penalty_amount;
@@ -2531,37 +2653,127 @@ public sealed class WardComplianceService(
         // UserAccounts/Penalties notes in db/StreetBiz_SQL_Server.sql).
         var signerName = actor.Name;
         var signerTitle = actor.SanctionAuthorityTitle;
+        var decisionNumber = request.DecisionNumber.Trim();
 
-        // Điều 73: the decision is carried out within 10 days (or the longer time it gives), into
-        // the Treasury account it names (Điều 78) — the ward's, copied so a later change of the
-        // ward's account does not rewrite a decision already issued.
-        var dueDate = PenaltyPaymentTerms.DueDate(TodayVn, request.PaymentDueDays);
-        var treasury = await db.AdministrativeUnits.AsNoTracking()
-            .Where(u => u.unit_id == actor.WardId)
-            .Select(u => new { u.treasury_account_number, u.treasury_account_name, u.treasury_bank_name })
-            .SingleOrDefaultAsync(ct);
-
-        var penalty = violation.Penalty;
-        if (penalty is null)
+        // Điều 26: the exhibits this decision confiscates must be ones still held on this record;
+        // every other one still held is given back by the same decision.
+        var held = violation.ViolationExhibits.Where(e => e.exhibit_status == ExhibitStatuses.Held).ToList();
+        var confiscatedIds = (request.ConfiscatedExhibitIds ?? []).ToHashSet();
+        if (confiscatedIds.Any(id => held.All(e => e.exhibit_id != id)))
         {
-            penalty = new Penalty
-            {
-                violation_id = violation.violation_id,
-                created_at = Now
-            };
-            db.Penalties.Add(penalty);
+            throw new WardException(400, "exhibit_not_held",
+                "Chỉ tịch thu được tang vật đang tạm giữ theo biên bản này.");
         }
 
-        penalty.penalty_schedule_id = schedule.penalty_schedule_id;
-        penalty.amount = fineAmount;
-        penalty.decision_number = request.DecisionNumber.Trim();
-        penalty.signer_name = signerName;
-        penalty.signer_title = signerTitle;
-        penalty.penalty_status = "UNPAID";
-        penalty.payment_due_date = dueDate;
-        penalty.treasury_account_number = treasury?.treasury_account_number;
-        penalty.treasury_account_name = treasury?.treasury_account_name;
-        penalty.treasury_bank_name = treasury?.treasury_bank_name;
+        if (confiscatedIds.Count > 0)
+        {
+            if (!schedule.allows_confiscation)
+            {
+                throw new WardException(400, "confiscation_not_provided",
+                    "Điều khoản đã dẫn không quy định hình thức tịch thu tang vật cho hành vi này.");
+            }
+
+            if (!request.ConfiscationIntentional)
+            {
+                throw new WardException(400, "confiscation_intent_required",
+                    "Chỉ tịch thu tang vật khi vi phạm là nghiêm trọng và do lỗi cố ý (Điều 26 Luật XLVPHC).");
+            }
+
+            if (held.Any(e => confiscatedIds.Contains(e.exhibit_id) && e.hold_decision_number is null))
+            {
+                throw new WardException(400, "exhibit_hold_undecided",
+                    "Chỉ tịch thu được tang vật đã có quyết định tạm giữ (Điều 125 khoản 2).");
+            }
+        }
+
+        // Điều 25: suspending the permit for a set time, as an additional sanction of this decision.
+        DigitalPermit? suspendedPermit = null;
+        DateOnly? suspendedUntil = null;
+        if (request.PermitSuspensionMonths is { } suspensionMonths)
+        {
+            suspendedPermit = violation.contract_id is { } suspendContractId
+                ? await db.DigitalPermits
+                    .Include(p => p.contract)
+                    .Where(p => p.contract_id == suspendContractId && p.permit_status != PermitStatuses.Revoked)
+                    .FirstOrDefaultAsync(ct)
+                : null;
+            if (suspendedPermit is null
+                || suspendedPermit.permit_status != PermitStatuses.Active
+                || suspendedPermit.contract.contract_status != ContractStatuses.Active
+                || suspendedPermit.contract.end_date < TodayVn)
+            {
+                throw new ConflictException(
+                    "Hộ vi phạm không có giấy phép đang hiệu lực theo biên bản này (hoặc giấy phép đang bị đình chỉ), nên không ghi đình chỉ giấy phép vào quyết định được.");
+            }
+
+            suspendedUntil = PermitSuspensionTerms.LastDay(TodayVn, suspensionMonths);
+            SuspendPermit(suspendedPermit,
+                $"Theo Quyết định xử phạt số {decisionNumber}: tước quyền sử dụng giấy phép {suspensionMonths} tháng.",
+                suspendedUntil);
+        }
+
+        foreach (var exhibit in held)
+        {
+            exhibit.exhibit_status = confiscatedIds.Contains(exhibit.exhibit_id) ? ExhibitStatuses.Confiscated : ExhibitStatuses.Returned;
+            exhibit.resolved_at = Now;
+            exhibit.resolved_by = actor.UserId;
+            exhibit.resolution_note = $"Theo Quyết định xử phạt số {decisionNumber}.";
+        }
+
+        var penalty = new Penalty
+        {
+            violation_id = violation.violation_id,
+            created_at = Now,
+            penalty_schedule_id = schedule.penalty_schedule_id,
+            decision_number = decisionNumber,
+            signer_name = signerName,
+            signer_title = signerTitle,
+            permit_suspension_months = request.PermitSuspensionMonths,
+            permit_suspension_reason = suspensionReason,
+        };
+        db.Penalties.Add(penalty);
+
+        DateOnly? dueDate = null;
+        string? treasuryAccount = null;
+        if (isWarning)
+        {
+            // Điều 22: a warning is a decision in writing, with nothing to pay.
+            fineAmount = 0;
+            penalty.sanction_form = SanctionForms.Warning;
+            penalty.warning_reason = request.WarningReason!.Trim();
+            penalty.amount = 0;
+            penalty.penalty_status = PenaltyStatuses.Warned;
+        }
+        else
+        {
+            // Điều 73: the decision is carried out within 10 days (or the longer time it gives), into
+            // the Treasury account it names (Điều 78) — the ward's, copied so a later change of the
+            // ward's account does not rewrite a decision already issued.
+            dueDate = PenaltyPaymentTerms.DueDate(TodayVn, request.PaymentDueDays);
+            var treasury = await db.AdministrativeUnits.AsNoTracking()
+                .Where(u => u.unit_id == actor.WardId)
+                .Select(u => new { u.treasury_account_number, u.treasury_account_name, u.treasury_bank_name })
+                .SingleOrDefaultAsync(ct);
+            treasuryAccount = treasury?.treasury_account_number;
+            penalty.sanction_form = SanctionForms.Fine;
+            penalty.amount = fineAmount;
+            penalty.penalty_status = PenaltyStatuses.Unpaid;
+            penalty.payment_due_date = dueDate;
+            penalty.treasury_account_number = treasury?.treasury_account_number;
+            penalty.treasury_account_name = treasury?.treasury_account_name;
+            penalty.treasury_bank_name = treasury?.treasury_bank_name;
+        }
+
+        // The additional sanctions, said once for the audit trail and the household's notice.
+        var confiscated = held.Where(e => e.exhibit_status == ExhibitStatuses.Confiscated).ToList();
+        var returned = held.Where(e => e.exhibit_status == ExhibitStatuses.Returned).ToList();
+        var additional =
+            (suspendedUntil is { } lastDay
+                ? $" Tước quyền sử dụng giấy phép {request.PermitSuspensionMonths} tháng, đến hết ngày {lastDay:dd/MM/yyyy}" +
+                  (suspensionReason is null ? "." : $" (lý do: {suspensionReason}).")
+                : "") +
+            (confiscated.Count > 0 ? $" Tịch thu tang vật: {DescribeExhibits(confiscated)}." : "") +
+            (returned.Count > 0 ? $" Trả lại tang vật: {DescribeExhibits(returned)}." : "");
 
         // Phase A: tell the vendor where this sanction puts them against the ward's own
         // configured threshold, if any -- due-process transparency, not a warning of an
@@ -2588,9 +2800,13 @@ public sealed class WardComplianceService(
             action = "SANCTION_DECISION_ISSUED",
             entity_type = "Penalty",
             entity_id = violation.violation_id,
-            details = $"{signerTitle} {signerName} ban hành Quyết định xử phạt số {request.DecisionNumber.Trim()} " +
-                      $"({schedule.legal_basis ?? schedule.violation_type}). Mức phạt: {fineAmount:N0} VND." +
+            details = $"{signerTitle} {signerName} ban hành Quyết định xử phạt số {decisionNumber} " +
+                      $"({schedule.legal_basis ?? schedule.violation_type}). " +
+                      (isWarning
+                          ? $"Hình thức: cảnh cáo. Lý do: {penalty.warning_reason}."
+                          : $"Mức phạt: {fineAmount:N0} VND.") +
                       amountNote +
+                      additional +
                       (request.AcknowledgeEarlySanction && violation.explanation_received_at is null
                           ? " Ký trước khi hết hạn giải trình theo xác nhận của cán bộ."
                           : ""),
@@ -2611,10 +2827,13 @@ public sealed class WardComplianceService(
                     user_id = vendorUser,
                     notification_type = "PENALTY_SANCTION_ISSUED",
                     title = "Thông báo Quyết định xử phạt vi phạm hành chính",
-                    body = $"UBND Phường đã ban hành Quyết định xử phạt số {request.DecisionNumber.Trim()}. " +
-                           $"Số tiền phạt: {fineAmount:N0} VND, nộp vào Kho bạc Nhà nước" +
-                           (treasury?.treasury_account_number is { Length: > 0 } account ? $" (tài khoản {account})" : "") +
-                           $" trước ngày {dueDate:dd/MM/yyyy}. StreetBiz không thu tiền phạt." +
+                    body = $"UBND Phường đã ban hành Quyết định xử phạt số {decisionNumber}. " +
+                           (isWarning
+                               ? "Hình thức xử phạt: cảnh cáo, không phải nộp tiền phạt."
+                               : $"Số tiền phạt: {fineAmount:N0} VND, nộp vào Kho bạc Nhà nước" +
+                                 (treasuryAccount is { Length: > 0 } account ? $" (tài khoản {account})" : "") +
+                                 $" trước ngày {dueDate:dd/MM/yyyy}. StreetBiz không thu tiền phạt.") +
+                           additional +
                            complianceCountNote,
                     // The id is the violation's (a new penalty has no id before save).
                     related_entity_type = "Violation",
@@ -2629,41 +2848,378 @@ public sealed class WardComplianceService(
         return await GetViolationDetailAsync(actor, violationId, ct);
     }
 
+    public async Task<WardViolationDetailDto> AddExhibitAsync(
+        WardActor actor, long violationId, ViolationExhibitInput request, CancellationToken ct)
+    {
+        var violation = await RequireOpenViolationAsync(actor, violationId, ct);
+        if (violation.ViolationExhibits.Count >= ViolationExhibitRules.MaxPerRecord)
+        {
+            throw new WardException(400, "too_many_exhibits",
+                $"Mỗi biên bản ghi tối đa {ViolationExhibitRules.MaxPerRecord} tang vật.");
+        }
+
+        var exhibit = NewExhibit(actor, request, withRecord: false);
+        violation.ViolationExhibits.Add(exhibit);
+        db.AuditLogs.Add(new AuditLog
+        {
+            actor_user_id = actor.UserId,
+            action = "VIOLATION_EXHIBIT_HELD",
+            entity_type = "Violation",
+            entity_id = violation.violation_id,
+            details = $"Cán bộ {actor.Name} tạm giữ thêm tang vật theo biên bản {violation.bien_ban_so}: {DescribeExhibits([exhibit])}.",
+            created_at = Now
+        });
+        await NotifyExhibitsHeldAsync(actor, violation, [exhibit], ct);
+        await db.SaveChangesAsync(ct);
+        return await GetViolationDetailAsync(actor, violationId, ct);
+    }
+
+    public async Task<WardViolationDetailDto> DecideExhibitHoldAsync(
+        WardActor actor, long violationId, ExhibitHoldDecisionRequest request, CancellationToken ct)
+    {
+        RequireHoldAuthority(actor);
+        var violation = await RequireOpenViolationAsync(actor, violationId, ct);
+        var exhibits = RequireHeldExhibits(violation, request.ExhibitIds);
+        if (exhibits.Any(e => e.hold_decision_number is not null))
+        {
+            throw new ConflictException("Tang vật đã có quyết định tạm giữ.");
+        }
+
+        // Điều 125 khoản 2: a hold not decided within 24 hours ends; the things go back at once.
+        if (exhibits.Any(e => Now > e.held_at.AddHours(ExhibitHoldTerms.DecisionHours)))
+        {
+            throw new WardException(400, "hold_decision_late",
+                "Đã quá 24 giờ kể từ khi tạm giữ mà chưa có quyết định tạm giữ: phải trả lại tang vật ngay (Điều 125 khoản 2 Luật XLVPHC).");
+        }
+
+        var number = request.DecisionNumber.Trim();
+        foreach (var exhibit in exhibits)
+        {
+            exhibit.hold_decision_number = number;
+            exhibit.hold_decided_at = Now;
+            exhibit.hold_decided_by = actor.UserId;
+        }
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            actor_user_id = actor.UserId,
+            action = "VIOLATION_EXHIBIT_HOLD_DECIDED",
+            entity_type = "Violation",
+            entity_id = violation.violation_id,
+            details = $"{actor.SanctionAuthorityTitle} {actor.Name} ban hành Quyết định tạm giữ số {number} theo biên bản {violation.bien_ban_so}: {DescribeExhibits(exhibits)}.",
+            created_at = Now
+        });
+        await db.SaveChangesAsync(ct);
+        return await GetViolationDetailAsync(actor, violationId, ct);
+    }
+
+    public async Task<WardViolationDetailDto> ExtendExhibitHoldAsync(
+        WardActor actor, long violationId, ExtendExhibitHoldRequest request, CancellationToken ct)
+    {
+        RequireHoldAuthority(actor);
+        var violation = await RequireOpenViolationAsync(actor, violationId, ct);
+        var exhibits = RequireHeldExhibits(violation, request.ExhibitIds);
+        if (exhibits.Any(e => e.hold_decision_number is null))
+        {
+            throw new WardException(400, "exhibit_hold_undecided",
+                "Chỉ kéo dài thời hạn tạm giữ cho tang vật đã có quyết định tạm giữ.");
+        }
+
+        if (exhibits.Any(e => TodayVn > e.hold_until))
+        {
+            throw new WardException(400, "hold_expired",
+                "Thời hạn tạm giữ đã hết: phải trả lại tang vật, không kéo dài được nữa.");
+        }
+
+        foreach (var exhibit in exhibits)
+        {
+            var limit = ExhibitHoldTerms.ExtensionLimit(ToVnDate(exhibit.held_at), request.Ground);
+            if (request.Until <= exhibit.hold_until || request.Until > limit)
+            {
+                throw new WardException(400, "extension_out_of_range",
+                    $"Hạn tạm giữ mới của \"{exhibit.description}\" phải sau {exhibit.hold_until:dd/MM/yyyy} và không quá {limit:dd/MM/yyyy} " +
+                    (request.Ground == ExhibitHoldTerms.Complex ? "(02 tháng kể từ ngày tạm giữ)." : "(01 tháng kể từ ngày tạm giữ)."));
+            }
+        }
+
+        var number = request.DecisionNumber.Trim();
+        var reason = request.Reason.Trim();
+        foreach (var exhibit in exhibits)
+        {
+            exhibit.hold_until = request.Until;
+            exhibit.hold_extension_ground = request.Ground;
+            exhibit.hold_extension_decision_number = number;
+            exhibit.hold_extension_reason = reason;
+        }
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            actor_user_id = actor.UserId,
+            action = "VIOLATION_EXHIBIT_HOLD_EXTENDED",
+            entity_type = "Violation",
+            entity_id = violation.violation_id,
+            details = $"{actor.SanctionAuthorityTitle} {actor.Name} ban hành Quyết định kéo dài thời hạn tạm giữ số {number} đến hết ngày {request.Until:dd/MM/yyyy}: {DescribeExhibits(exhibits)}. Lý do: {reason}",
+            created_at = Now
+        });
+        await db.SaveChangesAsync(ct);
+        return await GetViolationDetailAsync(actor, violationId, ct);
+    }
+
+    /// <summary>Điều 125 khoản 2 and 8: only a holder of the power to sanction decides or extends a hold.</summary>
+    private static void RequireHoldAuthority(WardActor actor)
+    {
+        if (actor.SanctionAuthorityTitle is null)
+        {
+            throw new ForbiddenException(
+                "Chỉ Chủ tịch, Phó Chủ tịch UBND phường hoặc người được uỷ quyền bằng văn bản mới được ra quyết định tạm giữ hoặc kéo dài thời hạn tạm giữ.");
+        }
+    }
+
+    private static List<ViolationExhibit> RequireHeldExhibits(Violation violation, IReadOnlyList<long> ids)
+    {
+        var wanted = ids.ToHashSet();
+        var exhibits = violation.ViolationExhibits.Where(e => wanted.Contains(e.exhibit_id)).ToList();
+        if (exhibits.Count != wanted.Count)
+        {
+            throw new NotFoundException("Không tìm thấy tang vật trong biên bản này.");
+        }
+
+        if (exhibits.Any(e => e.exhibit_status != ExhibitStatuses.Held))
+        {
+            throw new ConflictException("Tang vật này đã được xử lý rồi.");
+        }
+
+        return exhibits;
+    }
+
+    /// <summary>
+    /// Điều 125 khoản 2: exhibits held without a decision are reported to the ward's holders of
+    /// the power to hold, who must decide within 24 hours or have the things given back.
+    /// </summary>
+    private async Task NotifyExhibitsHeldAsync(
+        WardActor actor, Violation violation, IReadOnlyCollection<ViolationExhibit> exhibits, CancellationToken ct)
+    {
+        if (exhibits.Count == 0)
+        {
+            return;
+        }
+
+        var deadline = TimeZoneInfo.ConvertTimeFromUtc(Now.AddHours(ExhibitHoldTerms.DecisionHours), VietnamTimeZone);
+        await WorkNotices.AddForWardAsync(
+            db, actor.WardId,
+            new(WorkNotificationTypes.ExhibitHeld, "Tang vật tạm giữ chờ quyết định tạm giữ",
+                $"{actor.Name} tạm giữ theo biên bản {violation.bien_ban_so}: {DescribeExhibits(exhibits)}. " +
+                $"Cần ra quyết định tạm giữ trước {deadline:HH:mm dd/MM/yyyy}, nếu không phải trả lại ngay (Điều 125 khoản 2 Luật XLVPHC).",
+                "Violation", violation.violation_id),
+            Now, ct, actingOfficerId: actor.UserId, authorityOnly: true);
+    }
+
+    public async Task<WardViolationDetailDto> ReturnExhibitAsync(
+        WardActor actor, long violationId, long exhibitId, ReturnViolationExhibitRequest request, CancellationToken ct)
+    {
+        var violation = await RequireOpenViolationAsync(actor, violationId, ct);
+        var exhibit = violation.ViolationExhibits.SingleOrDefault(e => e.exhibit_id == exhibitId)
+            ?? throw new NotFoundException("Không tìm thấy tang vật trong biên bản này.");
+        if (exhibit.exhibit_status != ExhibitStatuses.Held)
+        {
+            throw new ConflictException("Tang vật này đã được xử lý rồi.");
+        }
+
+        exhibit.exhibit_status = ExhibitStatuses.Returned;
+        exhibit.resolved_at = Now;
+        exhibit.resolved_by = actor.UserId;
+        exhibit.resolution_note = request.Note.Trim();
+        db.AuditLogs.Add(new AuditLog
+        {
+            actor_user_id = actor.UserId,
+            action = "VIOLATION_EXHIBIT_RETURNED",
+            entity_type = "Violation",
+            entity_id = violation.violation_id,
+            details = $"Cán bộ {actor.Name} trả lại tang vật {DescribeExhibits([exhibit])} trước khi ra quyết định. Lý do: {request.Note.Trim()}",
+            created_at = Now
+        });
+        await db.SaveChangesAsync(ct);
+        return await GetViolationDetailAsync(actor, violationId, ct);
+    }
+
+    /// <summary>A record of the officer's ward that still awaits its sanction decision, with its exhibits.</summary>
+    private async Task<Violation> RequireOpenViolationAsync(WardActor actor, long violationId, CancellationToken ct)
+    {
+        var violation = await db.Violations
+            .Include(v => v.Penalty)
+            .Include(v => v.ViolationExhibits)
+            .Where(InWard(actor.WardId))
+            .SingleOrDefaultAsync(v => v.violation_id == violationId, ct)
+            ?? throw new NotFoundException("Không tìm thấy biên bản vi phạm.");
+        if (violation.Penalty is not null)
+        {
+            throw new ConflictException("Biên bản đã có quyết định xử phạt; tang vật được xử lý theo quyết định đó.");
+        }
+
+        return violation;
+    }
+
+    /// <summary>An exhibit held now by this officer. Its photo, opened by the household and other
+    /// officers, must be a file this officer uploaded -- never a planted link.</summary>
+    private ViolationExhibit NewExhibit(WardActor actor, ViolationExhibitInput input, bool withRecord)
+    {
+        if (input.PhotoUrl is { Length: > 0 } photo && !EvidenceFiles.IsOwnUpload(photo, actor.UserId))
+        {
+            throw new WardException(400, "evidence_invalid", "Ảnh tang vật không hợp lệ; vui lòng tải ảnh lên lại.");
+        }
+
+        return new ViolationExhibit
+        {
+            description = input.Description.Trim(),
+            quantity = input.Quantity,
+            unit = input.Unit.Trim(),
+            condition_note = input.Condition!.Trim(),
+            hold_ground = input.HoldGround!,
+            is_sealed = input.Sealed,
+            unsealed_reason = input.Sealed ? null : NullIfBlank(input.UnsealedReason)?.Trim(),
+            photo_url = NullIfBlank(input.PhotoUrl),
+            held_with_record = withRecord,
+            // On the record the record's own signatures stand; a later hold names who signed.
+            violator_signed = withRecord ? null : input.ViolatorSigned == true,
+            witness_name = withRecord ? null : NullIfBlank(input.WitnessName)?.Trim(),
+            exhibit_status = ExhibitStatuses.Held,
+            held_at = Now,
+            held_by = actor.UserId,
+            // Điều 125 khoản 8: 7 working days from the day held, unless a decision extends it.
+            hold_until = BusinessCalendar.AddWorkingDays(TodayVn, ExhibitHoldTerms.WorkingDays),
+            // Computed in SQL Server (never written there); set so the model is complete anywhere else.
+            holder_role = RoleCodes.WardAuthority,
+            hold_decider_role = RoleCodes.WardAuthority,
+            resolver_role = RoleCodes.WardAuthority,
+        };
+    }
+
+    /// <summary>"2 cái Bàn nhựa; 1 chiếc Xe đẩy" -- exhibits as the record and the decision list them.</summary>
+    internal static string DescribeExhibits(IEnumerable<ViolationExhibit> exhibits) =>
+        string.Join("; ", exhibits.Select(e =>
+            $"{e.quantity.ToString("0.##", CultureInfo.GetCultureInfo("vi-VN"))} {e.unit} {e.description}"));
+
     public async Task<WardViolationDocumentDto> GenerateViolationDocumentAsync(
         WardActor actor, long violationId, CancellationToken ct)
     {
         var v = await db.Violations.AsNoTracking()
             .Include(x => x.Penalty)
+            .Include(x => x.ViolationExhibits)
             .Include(x => x.violation_typeNavigation)
-            .Include(x => x.slot).ThenInclude(s => s!.zone)
             .Include(x => x.vendor).ThenInclude(vnd => vnd!.BusinessRegistrations)
             .Where(InWard(actor.WardId))
             .SingleOrDefaultAsync(x => x.violation_id == violationId, ct)
             ?? throw new NotFoundException("Không tìm thấy biên bản vi phạm.");
 
-        var wardName = await db.AdministrativeUnits.AsNoTracking()
-            .Where(u => u.unit_id == actor.WardId).Select(u => u.unit_name).SingleOrDefaultAsync(ct)
-            ?? "UBND Phường";
-        var violationTypeName = v.violation_typeNavigation?.description ?? v.violation_type;
-        var vendorName = v.violator_full_name
-            ?? v.vendor?.BusinessRegistrations.FirstOrDefault()?.display_name
-            ?? "..........................................";
-        var recordedVn = TimeZoneInfo.ConvertTimeFromUtc(v.recorded_at, VietnamTimeZone);
-
-        var content = BuildBienBanDocx(wardName, violationTypeName, vendorName, recordedVn, v);
+        var form = new RecordFormData(
+            await WardNameAsync(actor.WardId, ct),
+            ViolatorName(v),
+            await OfficerAsync(v.recorded_by, ct),
+            await LegalBasisAsync(actor.WardId, v, ct));
+        var content = BuildBienBanDocx(form, v.violation_typeNavigation?.description ?? v.violation_type, v);
         return new WardViolationDocumentDto(content, $"BienBan_{(v.bien_ban_so ?? v.violation_id.ToString()).Replace('/', '-')}.docx");
     }
 
+    /// <summary>What both biên bản forms print besides the record itself.</summary>
+    private sealed record RecordFormData(string WardName, string ViolatorName, (string? Name, string? Title) Officer, string? LegalBasis);
+
+    private async Task<string> WardNameAsync(int wardId, CancellationToken ct) =>
+        await db.AdministrativeUnits.AsNoTracking()
+            .Where(u => u.unit_id == wardId).Select(u => u.unit_name).SingleOrDefaultAsync(ct)
+        ?? "UBND Phường";
+
+    private async Task<(string? Name, string? Title)> OfficerAsync(long userId, CancellationToken ct)
+    {
+        var officer = await db.UserAccounts.AsNoTracking()
+            .Where(u => u.user_id == userId)
+            .Select(u => new { u.full_name, u.sanction_authority_title })
+            .SingleOrDefaultAsync(ct);
+        return (NullIfBlank(officer?.full_name), NullIfBlank(officer?.sanction_authority_title));
+    }
+
+    private static string ViolatorName(Violation v) =>
+        v.violator_full_name ?? v.vendor?.BusinessRegistrations.FirstOrDefault()?.display_name ?? Dots;
+
     /// <summary>
-    /// Composes Mẫu biên bản số 01 (Điều 58 Luật XLVPHC; NĐ 118/2021/NĐ-CP) from scratch with
-    /// this violation's data, rather than editing the government-supplied .docx binary in place
-    /// (that file has no merge fields, and DocumentFormat.OpenXml has no reliable way to locate
-    /// "blank" runs to fill). The section order, headings and numbered-item wording below mirror
-    /// that template verbatim except for footnotes (1)-(16), which are usage instructions for
-    /// whoever fills the paper form by hand and have no place in an already-filled record.
+    /// Item 3 of the record, "Quy định tại": the provision of the rate the decision applied or,
+    /// before any decision, of the one rate in force for this violation on its day. Null (left
+    /// blank for the officer) when no single provision is known.
     /// </summary>
-    private static byte[] BuildBienBanDocx(
-        string wardName, string violationTypeName, string vendorName, DateTime recordedVn, Violation v)
+    private async Task<string?> LegalBasisAsync(int wardId, Violation v, CancellationToken ct)
+    {
+        if (v.Penalty is { } penalty)
+        {
+            return await db.PenaltyFeeSchedules.AsNoTracking()
+                .Where(s => s.penalty_schedule_id == penalty.penalty_schedule_id)
+                .Select(s => s.legal_basis).SingleOrDefaultAsync(ct);
+        }
+
+        var day = ToVnDate(v.recorded_at);
+        var rows = await db.PenaltyFeeSchedules.AsNoTracking()
+            .Where(s => s.ward_unit_id == wardId && s.violation_type == v.violation_type && s.legal_basis != null)
+            .Select(s => new { s.legal_basis, s.effective_from, s.effective_to })
+            .ToListAsync(ct);
+        var bases = rows.Where(s => PenaltyRates.IsInForce(s.effective_from, s.effective_to, day))
+            .Select(s => s.legal_basis!.Trim()).Distinct().ToList();
+        return bases.Count == 1 ? bases[0] : null;
+    }
+
+    /// <summary>"Nữ" for FEMALE; the blank when unknown.</summary>
+    private static string GenderText(string? gender) => gender switch
+    {
+        "MALE" => "Nam",
+        "FEMALE" => "Nữ",
+        null or "" => Dots,
+        _ => gender,
+    };
+
+    private static string Or(string? value, string blank = Dots) => string.IsNullOrWhiteSpace(value) ? blank : value;
+
+    /// <summary>The violator's particulars, item 1 of both forms, in the forms' own order.</summary>
+    private static IEnumerable<Paragraph> ViolatorParticulars(Violation v, string violatorName)
+    {
+        yield return P($"1. Họ và tên: {violatorName}\tGiới tính: {GenderText(v.violator_gender)}");
+        yield return P($"Ngày, tháng, năm sinh: {v.violator_date_of_birth?.ToString("dd/MM/yyyy") ?? DateDots}\tQuốc tịch: {Or(v.violator_nationality)}");
+        yield return P($"Nghề nghiệp: {Dots}");
+        yield return P($"Nơi ở hiện tại: {Or(v.violator_address)}");
+        yield return P(
+            $"Số định danh cá nhân/CMND/Hộ chiếu: {Or(v.violator_id_number)}; " +
+            $"ngày cấp: {v.violator_id_issued_date?.ToString("dd/MM/yyyy") ?? DateDots}; nơi cấp: {Or(v.violator_id_issued_place)}");
+    }
+
+    /// <summary>Who gets the violator's copy: a parent or guardian when the violator is a minor.</summary>
+    private static string ViolatorCopy(Violation v, string violatorName)
+    {
+        var minor = v.violator_date_of_birth is { } dob && dob.AddYears(18) > ToVnDate(v.recorded_at);
+        return minor
+            ? $"giao cho cha mẹ/người giám hộ của người chưa thành niên vi phạm là ông (bà) {violatorName} 01 bản, 01 bản lưu hồ sơ."
+            : $"giao cho ông (bà) {violatorName} là cá nhân vi phạm 01 bản, 01 bản lưu hồ sơ.";
+    }
+
+    /// <summary>"<In ở mặt sau>": proof the record was handed over, signed by whoever took it.</summary>
+    private static IEnumerable<OpenXmlElement> DeliveryBackPage(DateTime? deliveredAtUtc, string? receiverName, string? refusalReason)
+    {
+        if (refusalReason is not null)
+        {
+            yield return OnNewPage(P($"Người vi phạm từ chối nhận biên bản. Lý do: {refusalReason}"));
+            yield break;
+        }
+
+        var at = deliveredAtUtc is { } d ? TimeZoneInfo.ConvertTimeFromUtc(d, VietnamTimeZone) : (DateTime?)null;
+        yield return OnNewPage(P(at is { } t
+            ? $"Biên bản đã giao trực tiếp cho {receiverName} là cá nhân vi phạm vào hồi {t:HH} giờ {t:mm} phút, ngày {t:dd/MM/yyyy}."
+            : $"Biên bản đã giao trực tiếp cho cá nhân vi phạm vào hồi .... giờ .... phút, ngày {DateDots}"));
+        yield return SignatureGrid((null, new Signer("NGƯỜI NHẬN BIÊN BẢN", "(Ký, ghi rõ họ và tên)", at is null ? null : receiverName)));
+    }
+
+    /// <summary>
+    /// Mẫu biên bản số 01 (Điều 58 Luật XLVPHC; Phụ lục NĐ 118/2021/NĐ-CP), composed with this
+    /// violation's data rather than by editing the government .docx (it has no merge fields).
+    /// Every heading and numbered item of the form is kept in its order and wording; a field the
+    /// system does not hold is printed blank, as on the paper form, for the officer to fill by
+    /// hand. Footnotes (1)-(16) are instructions for filling the form and are left out.
+    /// </summary>
+    private static byte[] BuildBienBanDocx(RecordFormData f, string violationTypeName, Violation v)
     {
         using var stream = new MemoryStream();
         using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
@@ -2671,126 +3227,280 @@ public sealed class WardComplianceService(
             var mainPart = doc.AddMainDocumentPart();
             mainPart.Document = new Document();
             var body = mainPart.Document.AppendChild(new Body());
+            var recordedVn = TimeZoneInfo.ConvertTimeFromUtc(v.recorded_at, VietnamTimeZone);
+            var name = f.ViolatorName;
 
-            body.AppendChild(NationalHeaderTable(wardName, $"Số: {v.bien_ban_so ?? "..../BB-VPHC"}"));
-
-            body.AppendChild(P("BIÊN BẢN VI PHẠM HÀNH CHÍNH", bold: true, align: JustificationValues.Center, size: 28));
-            body.AppendChild(P($"Về {violationTypeName}", italic: true, align: JustificationValues.Center));
+            body.AppendChild(FormNumber("Mẫu biên bản số 01"));
+            body.AppendChild(NationalHeaderTable(f.WardName, $"Số: {v.bien_ban_so ?? "..../BB-VPHC"}"));
             body.AppendChild(P(""));
+            body.AppendChild(P("BIÊN BẢN VI PHẠM HÀNH CHÍNH", bold: true, align: JustificationValues.Center, size: 28));
+            body.AppendChild(P($"Về {violationTypeName}", bold: true, align: JustificationValues.Center));
+            body.AppendChild(P("_____________", align: JustificationValues.Center));
 
             body.AppendChild(P(
-                $"Hôm nay, hồi {recordedVn:HH} giờ {recordedVn:mm} phút, ngày {recordedVn:dd/MM/yyyy}, " +
-                $"tại {v.prepared_location ?? "…………………………………"}."));
+                $"Hôm nay, hồi {recordedVn:HH} giờ {recordedVn:mm} phút, ngày {recordedVn:dd/MM/yyyy}, tại {Or(v.prepared_location)}"));
+            body.AppendChild(P($"Căn cứ: {RecordGrounds(v)}"));
+            body.AppendChild(P("Chúng tôi gồm:"));
+            body.AppendChild(P("1. Người có thẩm quyền lập biên bản:"));
+            body.AppendChild(P($"Họ và tên: {Or(f.Officer.Name)}\tChức vụ: {Or(f.Officer.Title)}"));
+            body.AppendChild(P($"Cơ quan: {f.WardName}"));
 
-            body.AppendChild(P("Chúng tôi gồm:", bold: true));
-            body.AppendChild(P($"1. Người có thẩm quyền lập biên bản: {wardName}"));
-
-            if (!string.IsNullOrWhiteSpace(v.witness_name))
+            body.AppendChild(P("2. Với sự chứng kiến của:"));
+            if (v.witness_role == "WARD_REPRESENTATIVE")
             {
-                body.AppendChild(P("2. Với sự chứng kiến của:"));
-                var roleLabel = v.witness_role == "WARD_REPRESENTATIVE" ? "Đại diện chính quyền địa phương" : "Người chứng kiến";
-                body.AppendChild(P($"Họ và tên: {v.witness_name} ({roleLabel})"));
-                if (!string.IsNullOrWhiteSpace(v.witness_occupation))
-                {
-                    body.AppendChild(P($"Nghề nghiệp: {v.witness_occupation}"));
-                }
-                if (!string.IsNullOrWhiteSpace(v.witness_address))
-                {
-                    body.AppendChild(P($"Địa chỉ: {v.witness_address}"));
-                }
+                body.AppendChild(P($"Họ và tên: {Or(v.witness_name)}\tChức vụ: {Or(v.witness_occupation)}"));
+                body.AppendChild(P($"Cơ quan: {f.WardName}"));
+            }
+            else
+            {
+                body.AppendChild(P($"Họ và tên: {Or(v.witness_name)}\tNghề nghiệp: {Or(v.witness_occupation)}"));
+                body.AppendChild(P($"Địa chỉ: {Or(v.witness_address)}"));
             }
 
-            body.AppendChild(P(""));
-            body.AppendChild(P("Tiến hành lập biên bản vi phạm hành chính đối với ông (bà) có tên sau đây:", bold: true));
-            body.AppendChild(P($"Họ và tên: {vendorName}"));
-            if (v.violator_gender is not null)
-            {
-                body.AppendChild(P($"Giới tính: {(v.violator_gender == "MALE" ? "Nam" : v.violator_gender == "FEMALE" ? "Nữ" : v.violator_gender)}"));
-            }
-            if (v.violator_date_of_birth is { } dob)
-            {
-                body.AppendChild(P($"Ngày, tháng, năm sinh: {dob:dd/MM/yyyy}"));
-            }
-            if (!string.IsNullOrWhiteSpace(v.violator_nationality))
-            {
-                body.AppendChild(P($"Quốc tịch: {v.violator_nationality}"));
-            }
-            if (!string.IsNullOrWhiteSpace(v.violator_address))
-            {
-                body.AppendChild(P($"Nơi ở hiện tại: {v.violator_address}"));
-            }
-            if (!string.IsNullOrWhiteSpace(v.violator_id_number))
-            {
-                var issued = v.violator_id_issued_date is { } d ? $"; ngày cấp: {d:dd/MM/yyyy}" : "";
-                var place = !string.IsNullOrWhiteSpace(v.violator_id_issued_place) ? $"; nơi cấp: {v.violator_id_issued_place}" : "";
-                body.AppendChild(P($"Số định danh cá nhân/CMND/Hộ chiếu: {v.violator_id_number}{issued}{place}"));
-            }
+            body.AppendChild(P("3. Người phiên dịch:"));
+            body.AppendChild(P($"Họ và tên: {Dots}\tNghề nghiệp: {Dots}"));
+            body.AppendChild(P($"Địa chỉ: {Dots}"));
 
-            body.AppendChild(P(""));
-            body.AppendChild(P("2. Đã có các hành vi vi phạm hành chính:", bold: true));
-            body.AppendChild(P(v.description ?? ""));
+            body.AppendChild(P("Tiến hành lập biên bản vi phạm hành chính đối với ông (bà) có tên sau đây:"));
+            foreach (var line in ViolatorParticulars(v, name)) body.AppendChild(line);
 
-            body.AppendChild(P("3. Quy định tại:", bold: true));
-            body.AppendChild(P(v.Penalty is { } penalty
-                ? $"Khung xử phạt đã áp dụng (mức {penalty.amount:N0} VND)."
-                : "Chưa xác định căn cứ xử phạt tại thời điểm lập biên bản này."));
+            body.AppendChild(P("2. Đã có các hành vi vi phạm hành chính:"));
+            body.AppendChild(P(Or(v.description)));
+            body.AppendChild(P("3. Quy định tại:"));
+            body.AppendChild(P(Or(f.LegalBasis)));
+            body.AppendChild(P("4. Cá nhân/tổ chức bị thiệt hại (nếu có):"));
+            body.AppendChild(P(Dots));
+            body.AppendChild(P("5. Ý kiến trình bày của cá nhân vi phạm:"));
+            body.AppendChild(P(Dots));
+            body.AppendChild(P("6. Ý kiến trình bày của đại diện chính quyền, người chứng kiến (nếu có):"));
+            body.AppendChild(P(Dots));
+            body.AppendChild(P("7. Ý kiến trình bày của cá nhân/tổ chức bị thiệt hại (nếu có):"));
+            body.AppendChild(P(Dots));
+            body.AppendChild(P("8. Chúng tôi đã yêu cầu cá nhân vi phạm chấm dứt ngay hành vi vi phạm."));
 
+            body.AppendChild(P("9. Các biện pháp ngăn chặn và bảo đảm xử lý vi phạm hành chính được áp dụng, gồm:"));
+            // Things held later have their own biên bản tạm giữ (Mẫu 15); this record lists only its own.
+            var heldOnRecord = v.ViolationExhibits.Where(e => e.held_with_record).OrderBy(e => e.exhibit_id).ToList();
             if (!string.IsNullOrWhiteSpace(v.containment_measures))
             {
-                body.AppendChild(P("9. Các biện pháp ngăn chặn và bảo đảm xử lý vi phạm hành chính được áp dụng, gồm:", bold: true));
                 body.AppendChild(P(v.containment_measures));
+            }
+            if (heldOnRecord.Count > 0)
+            {
+                body.AppendChild(P("Tạm giữ tang vật, phương tiện vi phạm hành chính:"));
+                var n = 0;
+                foreach (var exhibit in heldOnRecord)
+                {
+                    body.AppendChild(P($"{++n}. {DescribeExhibitForRecord(exhibit)}"));
+                }
+            }
+            if (string.IsNullOrWhiteSpace(v.containment_measures) && heldOnRecord.Count == 0)
+            {
+                body.AppendChild(P(Dots));
             }
 
             if (v.explanation_required)
             {
                 var days = v.explanation_method == "DIRECT" ? "02 ngày làm việc" : "05 ngày làm việc";
-                var form = v.explanation_method == "DIRECT" ? "văn bản yêu cầu được giải trình trực tiếp" : "văn bản giải trình";
-                body.AppendChild(P("10. Quyền và thời hạn giải trình:", bold: true));
+                var paper = v.explanation_method == "DIRECT" ? "văn bản yêu cầu được giải trình trực tiếp" : "văn bản giải trình";
                 body.AppendChild(P(
-                    $"Trong thời hạn {days}, kể từ ngày lập biên bản này, ông (bà) {vendorName} có quyền gửi " +
-                    $"{form} đến {wardName} để thực hiện quyền giải trình."));
-                if (v.explanation_deadline_at is { } deadline)
-                {
-                    var deadlineVn = TimeZoneInfo.ConvertTimeFromUtc(deadline, VietnamTimeZone);
-                    body.AppendChild(P($"Hạn giải trình: {deadlineVn:HH:mm} ngày {deadlineVn:dd/MM/yyyy}."));
-                }
-                if (v.explanation_received_at is { } received)
-                {
-                    var receivedVn = TimeZoneInfo.ConvertTimeFromUtc(received, VietnamTimeZone);
-                    body.AppendChild(P($"Đã nhận giải trình lúc {receivedVn:HH:mm} ngày {receivedVn:dd/MM/yyyy}: {v.explanation_content}"));
-                }
+                    $"10. Quyền và thời hạn giải trình: Trong thời hạn {days}, kể từ ngày lập biên bản này, ông (bà) {name} " +
+                    $"là cá nhân vi phạm có quyền gửi {paper} đến {f.WardName} để thực hiện quyền giải trình."));
+            }
+            else
+            {
+                body.AppendChild(P(
+                    "10. Quyền và thời hạn giải trình: Vụ việc không thuộc trường hợp được giải trình " +
+                    "theo khoản 1 Điều 61 Luật Xử lý vi phạm hành chính."));
             }
 
-            body.AppendChild(P(""));
             body.AppendChild(P(
-                $"Biên bản lập xong hồi {recordedVn:HH} giờ {recordedVn:mm} phút, ngày {recordedVn:dd/MM/yyyy}, " +
-                "được lập thành 02 bản có nội dung và giá trị như nhau; đã đọc lại cho những người có tên nêu trên " +
-                "cùng nghe, công nhận là đúng và cùng ký tên dưới đây; giao cho ông (bà) " +
-                $"{vendorName} 01 bản, 01 bản lưu hồ sơ."));
+                $"11. Yêu cầu ông (bà) {name} là cá nhân vi phạm có mặt vào hồi .... giờ .... phút, ngày {DateDots}, " +
+                $"tại {Dots} để giải quyết vụ việc."));
+
+            body.AppendChild(P(
+                $"Biên bản lập xong hồi {recordedVn:HH} giờ {recordedVn:mm} phút, ngày {recordedVn:dd/MM/yyyy}, gồm .... tờ, " +
+                "được lập thành 02 bản có nội dung và giá trị như nhau; đã đọc lại cho những người có tên nêu trên cùng nghe, " +
+                $"công nhận là đúng và cùng ký tên dưới đây; {ViolatorCopy(v, name)}"));
+            body.AppendChild(P(""));
+
+            body.AppendChild(SignatureGrid(
+                (new Signer("CÁ NHÂN/NGƯỜI ĐẠI DIỆN CỦA TỔ CHỨC VI PHẠM", "(Ký, ghi rõ họ và tên)"),
+                 new Signer("NGƯỜI LẬP BIÊN BẢN", "(Ký, ghi rõ chức vụ, họ và tên)", f.Officer.Name)),
+                (new Signer("CÁ NHÂN/NGƯỜI ĐẠI DIỆN CỦA TỔ CHỨC BỊ THIỆT HẠI", "(Ký, ghi rõ họ và tên)"),
+                 new Signer("ĐẠI DIỆN CHÍNH QUYỀN", "(Ký, ghi rõ chức vụ, họ và tên)")),
+                (new Signer("NGƯỜI PHIÊN DỊCH", "(Ký, ghi rõ họ và tên)"),
+                 new Signer("NGƯỜI CHỨNG KIẾN", "(Ký, ghi rõ họ và tên)"))));
 
             // A refusal is recorded with the time of the attempt in delivered_at too, so it is checked
             // first: otherwise the record would claim it was handed to nobody.
-            if (v.delivery_refused)
+            foreach (var element in DeliveryBackPage(
+                v.delivery_refused ? null : v.delivered_at,
+                v.delivered_to_name,
+                v.delivery_refused ? v.delivery_refusal_reason ?? "" : null))
             {
-                body.AppendChild(P($"Người vi phạm từ chối nhận biên bản. Lý do: {v.delivery_refusal_reason}"));
-            }
-            else if (v.delivered_at is { } deliveredAt)
-            {
-                var deliveredVn = TimeZoneInfo.ConvertTimeFromUtc(deliveredAt, VietnamTimeZone);
-                body.AppendChild(P(
-                    $"Biên bản đã giao trực tiếp cho {v.delivered_to_name} vào hồi {deliveredVn:HH:mm} ngày {deliveredVn:dd/MM/yyyy}."));
+                body.AppendChild(element);
             }
 
-            body.AppendChild(P(""));
-            body.AppendChild(SignatureTable(
-                ("CÁ NHÂN/NGƯỜI ĐẠI DIỆN VI PHẠM", "(Ký, ghi rõ họ và tên)"),
-                ("NGƯỜI LẬP BIÊN BẢN", "(Ký, ghi rõ chức vụ, họ và tên)")));
-
+            ApplyOfficialFormat(mainPart, body);
             mainPart.Document.Save();
         }
         return stream.ToArray();
     }
 
+    /// <summary>"Căn cứ" of the record (footnote 4 of Mẫu 01): what the violation was found from.</summary>
+    private static string RecordGrounds(Violation v)
+    {
+        var found = v.source == ViolationSources.CustomerReport && v.source_report_id is { } reportId
+            ? $"Phản ánh của người dân số {reportId} trên hệ thống StreetBiz và kết quả kiểm tra thực tế tại hiện trường"
+            : "Kết quả tuần tra, kiểm tra thực tế tại hiện trường";
+        return string.IsNullOrWhiteSpace(v.evidence_url) ? $"{found}." : $"{found}; hình ảnh ghi nhận hành vi vi phạm.";
+    }
+
+    /// <summary>"2 cái Bàn nhựa; tình trạng: ...; căn cứ: ...; đã niêm phong" -- one line of a hold record.</summary>
+    private static string DescribeExhibitForRecord(ViolationExhibit e) =>
+        $"{DescribeExhibits([e])}; tình trạng: {e.condition_note}; căn cứ tạm giữ: {HoldGroundText(e.hold_ground)}; " +
+        (e.is_sealed ? "đã niêm phong trước sự chứng kiến của người vi phạm" : $"không niêm phong, lý do: {e.unsealed_reason}") +
+        $"; thời hạn tạm giữ đến hết ngày {e.hold_until:dd/MM/yyyy}.";
+
+    private static string HoldGroundText(string ground) => ground switch
+    {
+        ExhibitHoldGrounds.Verify => "để xác minh tình tiết làm căn cứ ra quyết định xử lý (điểm a khoản 1 Điều 125)",
+        ExhibitHoldGrounds.Prevent => "để ngăn chặn ngay vi phạm hành chính (điểm b khoản 1 Điều 125)",
+        _ => "để bảo đảm thi hành quyết định xử phạt (điểm c khoản 1 Điều 125)",
+    };
+
+    public async Task<WardViolationDocumentDto> GenerateExhibitHoldDocumentAsync(
+        WardActor actor, long violationId, long exhibitId, CancellationToken ct)
+    {
+        var v = await db.Violations.AsNoTracking()
+            .Include(x => x.ViolationExhibits)
+            .Include(x => x.vendor).ThenInclude(vnd => vnd!.BusinessRegistrations)
+            .Where(InWard(actor.WardId))
+            .SingleOrDefaultAsync(x => x.violation_id == violationId, ct)
+            ?? throw new NotFoundException("Không tìm thấy biên bản vi phạm.");
+        var exhibit = v.ViolationExhibits.SingleOrDefault(e => e.exhibit_id == exhibitId)
+            ?? throw new NotFoundException("Không tìm thấy tang vật trong biên bản này.");
+        if (exhibit.held_with_record)
+        {
+            throw new WardException(400, "exhibit_on_record",
+                "Tang vật này được ghi tại mục 9 của biên bản vi phạm; tải biên bản vi phạm để xem.");
+        }
+
+        var form = new RecordFormData(
+            await WardNameAsync(actor.WardId, ct), ViolatorName(v), await OfficerAsync(exhibit.held_by, ct), null);
+        var content = BuildExhibitHoldDocx(form, v, exhibit);
+        return new WardViolationDocumentDto(content, $"BienBanTamGiu_{exhibit.exhibit_id}.docx");
+    }
+
+    /// <summary>
+    /// Mẫu biên bản số 15 (Điều 125 Luật XLVPHC; Phụ lục NĐ 118/2021/NĐ-CP), for a thing held
+    /// after the violation record: its items, tables and closing in the form's own order and
+    /// wording. What the law adds beyond the form's columns -- the ground for holding, the
+    /// sealing, the term and the hold decision (Điều 125 khoản 1, 3, 8) -- goes in the table's
+    /// "Ghi chú". Fields the system does not hold are printed blank for the officer.
+    /// </summary>
+    private static byte[] BuildExhibitHoldDocx(RecordFormData f, Violation v, ViolationExhibit e)
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            var mainPart = doc.AddMainDocumentPart();
+            mainPart.Document = new Document();
+            var body = mainPart.Document.AppendChild(new Body());
+            var heldVn = TimeZoneInfo.ConvertTimeFromUtc(e.held_at, VietnamTimeZone);
+            var name = f.ViolatorName;
+
+            body.AppendChild(FormNumber("Mẫu biên bản số 15"));
+            body.AppendChild(NationalHeaderTable(f.WardName, $"Số: {e.exhibit_id}/BB-TG"));
+            body.AppendChild(P(""));
+            body.AppendChild(P("BIÊN BẢN", bold: true, align: JustificationValues.Center, size: 28));
+            body.AppendChild(P("Tạm giữ tang vật, phương tiện vi phạm hành chính,", bold: true, align: JustificationValues.Center));
+            body.AppendChild(P("giấy phép, chứng chỉ hành nghề", bold: true, align: JustificationValues.Center));
+            body.AppendChild(P("____________", align: JustificationValues.Center));
+
+            // Where the hold record is made is not stored: left for the officer to write.
+            body.AppendChild(P($"Hôm nay, hồi {heldVn:HH} giờ {heldVn:mm} phút, ngày {heldVn:dd/MM/yyyy}, tại {Dots}"));
+            body.AppendChild(P("Chúng tôi gồm:"));
+            body.AppendChild(P("1. Người có thẩm quyền lập biên bản:"));
+            body.AppendChild(P($"Họ và tên: {Or(f.Officer.Name)}\tChức vụ: {Or(f.Officer.Title)}"));
+            body.AppendChild(P($"Cơ quan: {f.WardName}"));
+            body.AppendChild(P("2. Với sự chứng kiến của:"));
+            body.AppendChild(P($"Họ và tên: {Or(e.witness_name)}\tNghề nghiệp: {Dots}"));
+            body.AppendChild(P($"Địa chỉ: {Dots}"));
+
+            body.AppendChild(P(
+                "Tiến hành tạm giữ và lập biên bản tạm giữ tang vật, phương tiện vi phạm hành chính " +
+                "của ông (bà) có tên sau đây:"));
+            foreach (var line in ViolatorParticulars(v, name)) body.AppendChild(line);
+
+            body.AppendChild(P("2. Tang vật, phương tiện vi phạm hành chính bị tạm giữ, gồm:"));
+            body.AppendChild(GridTable(
+                ["STT", "Tên tang vật, phương tiện vi phạm hành chính", "Đơn vị tính", "Số lượng", "Chủng loại", "Tình trạng, đặc điểm", "Ghi chú"],
+                [[
+                    "1",
+                    e.description,
+                    e.unit,
+                    e.quantity.ToString("0.##", CultureInfo.GetCultureInfo("vi-VN")),
+                    "",
+                    e.condition_note ?? "",
+                    HoldNote(e),
+                ]]));
+            body.AppendChild(P("3. Giấy phép, chứng chỉ hành nghề bị tạm giữ, gồm:"));
+            body.AppendChild(GridTable(
+                ["STT", "Tên giấy phép, chứng chỉ hành nghề", "Số lượng", "Tình trạng, đặc điểm", "Ghi chú"],
+                [["", "", "", "", ""]]));
+            body.AppendChild(P(
+                "Ngoài những tang vật, phương tiện vi phạm hành chính và các giấy tờ nêu trên, " +
+                "chúng tôi không tạm giữ thêm thứ gì khác."));
+
+            body.AppendChild(P("4. Ý kiến trình bày của cá nhân vi phạm:"));
+            body.AppendChild(P(Dots));
+            body.AppendChild(P("5. Ý kiến trình bày của người chứng kiến (nếu có):"));
+            body.AppendChild(P(Dots));
+            body.AppendChild(P("6. Ý kiến bổ sung (nếu có):"));
+            body.AppendChild(P(Dots));
+
+            body.AppendChild(P(
+                $"Biên bản lập xong hồi {heldVn:HH} giờ {heldVn:mm} phút, ngày {heldVn:dd/MM/yyyy}, gồm .... tờ, " +
+                "được lập thành 02 bản có nội dung và giá trị như nhau; đã đọc lại cho những người có tên nêu trên cùng nghe, " +
+                $"công nhận là đúng và cùng ký tên dưới đây; {ViolatorCopy(v, name)}"));
+            // Điều 125 khoản 9: without the violator's signature, a witness signs.
+            if (e.violator_signed != true)
+            {
+                body.AppendChild(P($"Lý do ông (bà) {name} là cá nhân vi phạm không ký biên bản: {Dots}"));
+            }
+            body.AppendChild(P(""));
+
+            body.AppendChild(SignatureGrid(
+                (new Signer("CÁ NHÂN/NGƯỜI ĐẠI DIỆN CỦA TỔ CHỨC VI PHẠM", "(Ký, ghi rõ họ và tên)"),
+                 new Signer("NGƯỜI LẬP BIÊN BẢN", "(Ký, ghi rõ chức vụ, họ và tên)", f.Officer.Name)),
+                (new Signer("NGƯỜI CHỨNG KIẾN", "(Ký, ghi rõ họ và tên)"), null)));
+
+            foreach (var element in DeliveryBackPage(null, null, null))
+            {
+                body.AppendChild(element);
+            }
+
+            ApplyOfficialFormat(mainPart, body);
+            mainPart.Document.Save();
+        }
+        return stream.ToArray();
+    }
+
+    /// <summary>The "Ghi chú" of a held thing: why, how sealed, until when, and under which decisions.</summary>
+    private static string HoldNote(ViolationExhibit e)
+    {
+        var parts = new List<string>
+        {
+            $"Tạm giữ {HoldGroundText(e.hold_ground)}",
+            e.is_sealed ? "Đã niêm phong trước sự chứng kiến của người vi phạm" : $"Không niêm phong, lý do: {e.unsealed_reason}",
+            $"Tạm giữ đến hết ngày {e.hold_until:dd/MM/yyyy}",
+        };
+        if (e.hold_decision_number is { } decision) parts.Add($"Quyết định tạm giữ số {decision}");
+        if (e.hold_extension_decision_number is { } extension) parts.Add($"Kéo dài theo Quyết định số {extension}");
+        return string.Join("; ", parts) + ".";
+    }
     #endregion
 
     #region Insights (rule-based, explainable -- no LLM)

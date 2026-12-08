@@ -29,17 +29,19 @@ internal static class WorkNotices
         });
 
     /// <summary>
-    /// Every active officer of the ward. The officer who did it is left out when a colleague is
-    /// there to act, but not when they are the ward's only officer: the work is still theirs.
+    /// Every active officer of the ward (with <paramref name="authorityOnly"/>, only those holding a
+    /// sanction authority title). The officer who did it is left out when a colleague is there to
+    /// act, but not when they are the only one: the work is still theirs.
     /// </summary>
     public static async Task AddForWardAsync(
         StreetBizDbContext db, int wardId, WorkNotice notice, DateTime nowUtc, CancellationToken cancellationToken,
-        long? actingOfficerId = null)
+        long? actingOfficerId = null, bool authorityOnly = false)
     {
         var officers = await db.UserAccounts.AsNoTracking()
             .Where(u => u.role_code == RoleCodes.WardAuthority
                 && u.ward_unit_id == wardId
-                && u.account_status == AccountStatuses.Active)
+                && u.account_status == AccountStatuses.Active
+                && (!authorityOnly || u.sanction_authority_title != null))
             .Select(u => u.user_id)
             .ToListAsync(cancellationToken);
         var others = officers.Where(id => id != actingOfficerId).ToList();

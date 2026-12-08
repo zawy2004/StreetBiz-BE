@@ -61,6 +61,25 @@ public sealed class SetWardPenaltyRateCommandValidator : AbstractValidator<SetWa
             .LessThanOrEqualTo(LegalBasisText.MaxLength)
             .WithName("LegalBasis")
             .WithMessage("Căn cứ pháp lý sau khi ghép vượt quá 500 ký tự, hãy rút gọn mô tả hành vi.");
+        RuleFor(x => x.Request.PermitSuspensionMinMonths)
+            .NotNull()
+            .When(x => x.Request.PermitSuspensionMaxMonths is not null)
+            .WithMessage("Nhập đủ khung thời hạn tước giấy phép (từ ... đến ... tháng).");
+        RuleFor(x => x.Request.PermitSuspensionMaxMonths)
+            .NotNull()
+            .When(x => x.Request.PermitSuspensionMinMonths is not null)
+            .WithMessage("Nhập đủ khung thời hạn tước giấy phép (từ ... đến ... tháng).");
+        RuleFor(x => x.Request.PermitSuspensionMinMonths)
+            .InclusiveBetween(PermitSuspensionTerms.MinMonths, PermitSuspensionTerms.MaxMonths)
+            .When(x => x.Request.PermitSuspensionMinMonths is not null)
+            .WithMessage("Khung tước giấy phép từ 1 đến 24 tháng (Điều 25 Luật XLVPHC).");
+        RuleFor(x => x.Request.PermitSuspensionMaxMonths)
+            .InclusiveBetween(PermitSuspensionTerms.MinMonths, PermitSuspensionTerms.MaxMonths)
+            .When(x => x.Request.PermitSuspensionMaxMonths is not null)
+            .WithMessage("Khung tước giấy phép từ 1 đến 24 tháng (Điều 25 Luật XLVPHC).")
+            .GreaterThanOrEqualTo(x => x.Request.PermitSuspensionMinMonths ?? 0)
+            .When(x => x.Request.PermitSuspensionMaxMonths is not null)
+            .WithMessage("Thời hạn tối đa không được nhỏ hơn thời hạn tối thiểu.");
     }
 }
 

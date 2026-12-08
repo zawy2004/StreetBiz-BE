@@ -1386,7 +1386,8 @@ public sealed class FinanceRepository(
                 penalty.paid_at,
                 penalty.payment_due_date,
                 db.PenaltyPaymentReceipts.Any(receipt =>
-                    receipt.penalty_id == penalty.penalty_id && receipt.status == PenaltyReceiptStatuses.Submitted)))
+                    receipt.penalty_id == penalty.penalty_id && receipt.status == PenaltyReceiptStatuses.Submitted),
+                penalty.sanction_form))
             .ToListAsync(cancellationToken);
     }
 

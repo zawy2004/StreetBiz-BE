@@ -431,6 +431,14 @@ public sealed class ExecuteWardPermitActionCommandValidator : AbstractValidator<
             .WithMessage("Hành động phải là SUSPEND, REVOKE hoặc REINSTATE.");
         RuleFor(x => x.Request.Reason).NotEmpty().WithMessage("Lý do xử lý giấy phép không được để trống.")
             .MaximumLength(500).WithMessage("Lý do không quá 500 ký tự.");
+        RuleFor(x => x.Request.SuspensionMonths)
+            .InclusiveBetween(PermitSuspensionTerms.MinMonths, PermitSuspensionTerms.MaxMonths)
+            .When(x => x.Request.SuspensionMonths is not null)
+            .WithMessage("Thời hạn đình chỉ từ 1 đến 24 tháng.");
+        RuleFor(x => x.Request.SuspensionMonths)
+            .Null()
+            .When(x => x.Request.Action != "SUSPEND")
+            .WithMessage("Chỉ ghi thời hạn khi đình chỉ giấy phép.");
     }
 }
 
@@ -481,7 +489,7 @@ public static class WardViolationListStatuses
     public static bool IsValid(string value) => value == PendingSanction || PenaltyStatuses.IsValid(value);
 
     /// <summary>
-    /// "?status=" takes one stage or several, comma-separated (e.g. "UNPAID,PAID,WAIVED,CANCELLED"
+    /// "?status=" takes one stage or several, comma-separated (e.g. "UNPAID,PAID,WARNED,WAIVED,CANCELLED"
     /// for every decided case), case-insensitive. Empty means every stage.
     /// </summary>
     public static IReadOnlyList<string> Parse(string? status) =>
@@ -501,7 +509,7 @@ public sealed class ListWardViolationsQueryValidator : AbstractValidator<ListWar
         // An unknown stage is refused rather than ignored: ignoring it silently returned every case.
         RuleFor(x => x.Status)
             .Must(s => WardViolationListStatuses.Parse(s).All(WardViolationListStatuses.IsValid))
-            .WithMessage("Trạng thái chỉ được là PENDING_SANCTION, UNPAID, PAID, WAIVED hoặc CANCELLED.");
+            .WithMessage("Trạng thái chỉ được là PENDING_SANCTION, UNPAID, PAID, WARNED, WAIVED hoặc CANCELLED.");
     }
 }
 
@@ -561,6 +569,186 @@ public sealed class RecordWardViolationCommandValidator : AbstractValidator<Reco
             .When(x => x.Request.WitnessRole is not null)
             .WithMessage("Vai trò người chứng kiến không hợp lệ.");
         RuleFor(x => x.Request.SourceReportId).GreaterThan(0).When(x => x.Request.SourceReportId.HasValue);
+        RuleFor(x => x.Request.Exhibits)
+            .Must(e => e!.Count <= ViolationExhibitRules.MaxPerRecord)
+            .When(x => x.Request.Exhibits is not null)
+            .WithMessage($"Mỗi biên bản ghi tối đa {ViolationExhibitRules.MaxPerRecord} tang vật.");
+        RuleForEach(x => x.Request.Exhibits).SetValidator(new ViolationExhibitInputValidator());
+    }
+}
+
+/// <summary>Limits of the exhibits written on one record.</summary>
+public static class ViolationExhibitRules
+{
+    public const int MaxPerRecord = 20;
+}
+
+public sealed class ViolationExhibitInputValidator : AbstractValidator<ViolationExhibitInput>
+{
+    public ViolationExhibitInputValidator()
+    {
+        RuleFor(x => x.Description).NotEmpty().WithMessage("Ghi rõ tang vật, phương tiện bị tạm giữ.")
+            .MaximumLength(300).WithMessage("Mô tả tang vật không quá 300 ký tự.");
+        RuleFor(x => x.Quantity).GreaterThan(0).WithMessage("Số lượng tang vật phải lớn hơn 0.")
+            .LessThan(1_000_000).WithMessage("Số lượng tang vật quá lớn.");
+        RuleFor(x => x.Unit).NotEmpty().WithMessage("Ghi đơn vị tính của tang vật (cái, chiếc, kg...).")
+            .MaximumLength(30).WithMessage("Đơn vị tính không quá 30 ký tự.");
+        RuleFor(x => x.Condition).NotEmpty().WithMessage("Ghi tình trạng của tang vật khi tạm giữ (Điều 125 khoản 9 Luật XLVPHC).")
+            .MaximumLength(300).WithMessage("Tình trạng tang vật không quá 300 ký tự.");
+        RuleFor(x => x.HoldGround).Must(ExhibitHoldGrounds.IsValid)
+            .WithMessage("Chọn căn cứ tạm giữ: xác minh tình tiết, ngăn chặn ngay vi phạm, hoặc bảo đảm thi hành quyết định xử phạt (Điều 125 khoản 1).");
+        RuleFor(x => x.UnsealedReason).NotEmpty()
+            .When(x => !x.Sealed)
+            .WithMessage("Tang vật không niêm phong thì ghi rõ lý do (Điều 125 khoản 3).");
+        RuleFor(x => x.UnsealedReason).MaximumLength(300).WithMessage("Lý do không niêm phong không quá 300 ký tự.");
+        RuleFor(x => x.WitnessName).MaximumLength(150).WithMessage("Tên người chứng kiến không quá 150 ký tự.");
+    }
+}
+
+/// <summary>Things held after the record get their own biên bản tạm giữ, signed by the violator
+/// or, when the violator does not sign, by at least one witness (Điều 125 khoản 9).</summary>
+public sealed class LaterExhibitInputValidator : AbstractValidator<ViolationExhibitInput>
+{
+    public LaterExhibitInputValidator()
+    {
+        Include(new ViolationExhibitInputValidator());
+        RuleFor(x => x.WitnessName).NotEmpty()
+            .When(x => x.ViolatorSigned != true)
+            .WithMessage("Người vi phạm không ký biên bản tạm giữ thì phải có ít nhất một người chứng kiến ký (Điều 125 khoản 9).");
+    }
+}
+
+public sealed record AddViolationExhibitCommand(
+    long ViolationId,
+    ViolationExhibitInput Request) : IRequest<WardViolationDetailDto>;
+
+public sealed class AddViolationExhibitCommandValidator : AbstractValidator<AddViolationExhibitCommand>
+{
+    public AddViolationExhibitCommandValidator()
+    {
+        RuleFor(x => x.ViolationId).GreaterThan(0);
+        RuleFor(x => x.Request).SetValidator(new LaterExhibitInputValidator());
+    }
+}
+
+public sealed class AddViolationExhibitCommandHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<AddViolationExhibitCommand, WardViolationDetailDto>
+{
+    public async Task<WardViolationDetailDto> Handle(AddViolationExhibitCommand request, CancellationToken ct)
+    {
+        var actor = await actorContext.RequireAsync(ct);
+        return await complianceService.AddExhibitAsync(actor, request.ViolationId, request.Request, ct);
+    }
+}
+
+public sealed record ReturnViolationExhibitCommand(
+    long ViolationId,
+    long ExhibitId,
+    ReturnViolationExhibitRequest Request) : IRequest<WardViolationDetailDto>;
+
+public sealed class ReturnViolationExhibitCommandValidator : AbstractValidator<ReturnViolationExhibitCommand>
+{
+    public ReturnViolationExhibitCommandValidator()
+    {
+        RuleFor(x => x.ViolationId).GreaterThan(0);
+        RuleFor(x => x.ExhibitId).GreaterThan(0);
+        RuleFor(x => x.Request.Note).NotEmpty().WithMessage("Ghi lý do trả lại tang vật.")
+            .MaximumLength(500).WithMessage("Lý do không quá 500 ký tự.");
+    }
+}
+
+public sealed record DecideExhibitHoldCommand(
+    long ViolationId,
+    ExhibitHoldDecisionRequest Request) : IRequest<WardViolationDetailDto>;
+
+public sealed class DecideExhibitHoldCommandValidator : AbstractValidator<DecideExhibitHoldCommand>
+{
+    public DecideExhibitHoldCommandValidator()
+    {
+        RuleFor(x => x.ViolationId).GreaterThan(0);
+        RuleFor(x => x.Request.DecisionNumber).NotEmpty().WithMessage("Số quyết định tạm giữ không được để trống.")
+            .MaximumLength(50).WithMessage("Số quyết định không quá 50 ký tự.");
+        RuleFor(x => x.Request.ExhibitIds).NotEmpty().WithMessage("Chọn tang vật thuộc quyết định tạm giữ.");
+    }
+}
+
+public sealed class DecideExhibitHoldCommandHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<DecideExhibitHoldCommand, WardViolationDetailDto>
+{
+    public async Task<WardViolationDetailDto> Handle(DecideExhibitHoldCommand request, CancellationToken ct)
+    {
+        var actor = await actorContext.RequireAsync(ct);
+        return await complianceService.DecideExhibitHoldAsync(actor, request.ViolationId, request.Request, ct);
+    }
+}
+
+public sealed record ExtendExhibitHoldCommand(
+    long ViolationId,
+    ExtendExhibitHoldRequest Request) : IRequest<WardViolationDetailDto>;
+
+public sealed class ExtendExhibitHoldCommandValidator : AbstractValidator<ExtendExhibitHoldCommand>
+{
+    public ExtendExhibitHoldCommandValidator()
+    {
+        RuleFor(x => x.ViolationId).GreaterThan(0);
+        RuleFor(x => x.Request.ExhibitIds).NotEmpty().WithMessage("Chọn tang vật được kéo dài thời hạn tạm giữ.");
+        RuleFor(x => x.Request.Ground).Must(ExhibitHoldTerms.IsValidExtension)
+            .WithMessage("Chọn căn cứ kéo dài: vụ việc phải giải trình/xác minh thêm (đến 01 tháng) hoặc vụ việc phức tạp (đến 02 tháng).");
+        RuleFor(x => x.Request.DecisionNumber).NotEmpty().WithMessage("Số quyết định kéo dài thời hạn tạm giữ không được để trống.")
+            .MaximumLength(50).WithMessage("Số quyết định không quá 50 ký tự.");
+        RuleFor(x => x.Request.Reason).NotEmpty().WithMessage("Ghi lý do kéo dài thời hạn tạm giữ.")
+            .MaximumLength(500).WithMessage("Lý do không quá 500 ký tự.");
+    }
+}
+
+public sealed class ExtendExhibitHoldCommandHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<ExtendExhibitHoldCommand, WardViolationDetailDto>
+{
+    public async Task<WardViolationDetailDto> Handle(ExtendExhibitHoldCommand request, CancellationToken ct)
+    {
+        var actor = await actorContext.RequireAsync(ct);
+        return await complianceService.ExtendExhibitHoldAsync(actor, request.ViolationId, request.Request, ct);
+    }
+}
+
+public sealed record GenerateExhibitHoldDocumentQuery(long ViolationId, long ExhibitId) : IRequest<WardViolationDocumentDto>;
+
+public sealed class GenerateExhibitHoldDocumentQueryValidator : AbstractValidator<GenerateExhibitHoldDocumentQuery>
+{
+    public GenerateExhibitHoldDocumentQueryValidator()
+    {
+        RuleFor(x => x.ViolationId).GreaterThan(0);
+        RuleFor(x => x.ExhibitId).GreaterThan(0);
+    }
+}
+
+public sealed class GenerateExhibitHoldDocumentQueryHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<GenerateExhibitHoldDocumentQuery, WardViolationDocumentDto>
+{
+    public async Task<WardViolationDocumentDto> Handle(GenerateExhibitHoldDocumentQuery request, CancellationToken ct)
+    {
+        var actor = await actorContext.RequireAsync(ct);
+        return await complianceService.GenerateExhibitHoldDocumentAsync(actor, request.ViolationId, request.ExhibitId, ct);
+    }
+}
+
+public sealed class ReturnViolationExhibitCommandHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<ReturnViolationExhibitCommand, WardViolationDetailDto>
+{
+    public async Task<WardViolationDetailDto> Handle(ReturnViolationExhibitCommand request, CancellationToken ct)
+    {
+        var actor = await actorContext.RequireAsync(ct);
+        return await complianceService.ReturnExhibitAsync(actor, request.ViolationId, request.ExhibitId, request.Request, ct);
     }
 }
 
@@ -651,6 +839,24 @@ public sealed class SanctionWardViolationCommandValidator : AbstractValidator<Sa
                 StreetBiz.Application.Features.PenaltyReceipts.PenaltyPaymentTerms.MaxDueDays)
             .When(x => x.Request.PaymentDueDays is not null)
             .WithMessage("Thời hạn nộp phạt từ 10 đến 180 ngày (Điều 73 Luật XLVPHC: tối thiểu 10 ngày).");
+        RuleFor(x => x.Request.SanctionForm).Must(SanctionForms.IsValid)
+            .WithMessage("Hình thức xử phạt chính phải là cảnh cáo hoặc phạt tiền.");
+        RuleFor(x => x.Request.WarningReason).NotEmpty()
+            .When(x => x.Request.SanctionForm == SanctionForms.Warning)
+            .WithMessage("Ghi rõ lý do áp dụng hình thức cảnh cáo (vi phạm lần đầu, không nghiêm trọng, có tình tiết giảm nhẹ...).");
+        RuleFor(x => x.Request.WarningReason).MaximumLength(500).WithMessage("Lý do cảnh cáo không quá 500 ký tự.");
+        RuleFor(x => x.Request.AmountOverride).Null()
+            .When(x => x.Request.SanctionForm == SanctionForms.Warning)
+            .WithMessage("Hình thức cảnh cáo không kèm số tiền phạt.");
+        RuleFor(x => x.Request.PermitSuspensionMonths)
+            .InclusiveBetween(PermitSuspensionTerms.MinMonths, PermitSuspensionTerms.MaxMonths)
+            .When(x => x.Request.PermitSuspensionMonths is not null)
+            .WithMessage("Thời hạn tước quyền sử dụng giấy phép từ 1 đến 24 tháng (Điều 25 Luật XLVPHC).");
+        RuleFor(x => x.Request.PermitSuspensionReason).MaximumLength(500)
+            .WithMessage("Lý do áp dụng thời hạn tước giấy phép không quá 500 ký tự.");
+        RuleFor(x => x.Request.ConfiscationIntentional).Equal(true)
+            .When(x => x.Request.ConfiscatedExhibitIds is { Count: > 0 })
+            .WithMessage("Chỉ tịch thu tang vật khi vi phạm là nghiêm trọng và do lỗi cố ý (Điều 26 Luật XLVPHC); xác nhận điều này trước khi tịch thu.");
     }
 }
 
