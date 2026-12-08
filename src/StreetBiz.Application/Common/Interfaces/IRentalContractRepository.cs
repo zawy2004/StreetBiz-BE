@@ -1,4 +1,5 @@
 using StreetBiz.Application.Common.Models;
+using StreetBiz.Application.DTOs.Sidewalk;
 
 namespace StreetBiz.Application.Common.Interfaces;
 
@@ -10,6 +11,9 @@ public interface IRentalContractRepository
     Task<IReadOnlyList<RentalContractRow>> ListByVendorAsync(long vendorId, string? status, CancellationToken cancellationToken);
 
     Task<RentalContractRow?> GetByIdAsync(long contractId, CancellationToken cancellationToken);
+
+    /// <summary>The ground the contract lets, with its neighbours and landmarks.</summary>
+    Task<SlotSurveyDto?> GetSlotSurveyAsync(long contractId, CancellationToken cancellationToken);
 
     /// <summary>True when the contract has an OVERDUE fee item or an UNPAID penalty (blocks SIDE-07 return).</summary>
     Task<bool> HasOutstandingDebtAsync(long contractId, CancellationToken cancellationToken);

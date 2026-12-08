@@ -184,4 +184,6 @@ public sealed record SlotHoldRow(
     DateTime ExpiresAt);
 
 /// <summary>Where a slot is and how big it is, for overlap checks.</summary>
-public sealed record SlotFootprintRow(string SlotCode, decimal Latitude, decimal Longitude, decimal? WidthMeters, decimal? LengthMeters);
+/// <param name="BearingDegrees">The slot's effective orientation: its own, else its street's. null = unknown.</param>
+public sealed record SlotFootprintRow(string SlotCode, decimal Latitude, decimal Longitude, decimal? WidthMeters, decimal? LengthMeters,
+    double? BearingDegrees = null);

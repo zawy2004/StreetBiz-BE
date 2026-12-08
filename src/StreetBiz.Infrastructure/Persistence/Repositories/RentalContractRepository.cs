@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
+using StreetBiz.Application.DTOs.Sidewalk;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
 
 namespace StreetBiz.Infrastructure.Persistence.Repositories;
@@ -49,6 +50,9 @@ public sealed class RentalContractRepository(StreetBizDbContext dbContext) : IRe
             .Where(c => c.contract_id == contractId)
             .Select(ToRowExpression)
             .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<SlotSurveyDto?> GetSlotSurveyAsync(long contractId, CancellationToken cancellationToken) =>
+        SlotSurveys.ForContractAsync(dbContext, contractId, cancellationToken);
 
     public async Task<bool> HasOutstandingDebtAsync(long contractId, CancellationToken cancellationToken)
     {

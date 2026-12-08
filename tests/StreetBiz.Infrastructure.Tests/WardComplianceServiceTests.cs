@@ -2618,6 +2618,72 @@ public sealed class WardComplianceServiceTests
         public Task<AiPriceAdvice?> AdviseZonePriceAsync(ZonePriceFacts facts, CancellationToken ct) => inner.AdviseZonePriceAsync(facts, ct);
     }
 
+    /// <summary>Slot A-01 as a 1.5 x 2 m north-south rectangle, a neighbour ~3 m north and a tree ~5 m east.</summary>
+    private static async Task MeasureSlot100(Fixture f)
+    {
+        using var db = f.NewDb();
+        var slot = await db.SidewalkSlots.SingleAsync(s => s.slot_id == 100);
+        slot.width_meters = 1.5m;
+        slot.length_meters = 2m;
+        slot.bearing_degrees = 0m;
+        db.SidewalkSlots.Add(new SidewalkSlot { slot_id = 105, zone_id = 1, slot_code = "A-02", source = "WARD_DEFINED", slot_status = "AVAILABLE", latitude = 10.000027m, longitude = 106m, width_meters = 1.5m, length_meters = 2m, bearing_degrees = 0m });
+        db.StreetFeatures.Add(new StreetFeature { feature_id = 50, zone_id = 1, feature_type = "TREE", label = "Cây bàng", latitude = 10m, longitude = 106.000046m });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_signed_contract_keeps_the_ground_it_let_even_if_the_slot_changes_later()
+    {
+        using var f = await Fixture.Create();
+        await MeasureSlot100(f);
+        await f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 1, new WardRentalApplicationDecision("APPROVE", "Đạt yêu cầu", "PENDING"), default);
+
+        long contractId;
+        using (var db = f.NewDb())
+        {
+            var contract = await db.RentalContracts.SingleAsync(c => c.application_id == 1);
+            contractId = contract.contract_id;
+            Assert.Equal((10m, 106m, 1.5m, 2m, 0m), (contract.slot_latitude!.Value, contract.slot_longitude!.Value,
+                contract.slot_width_meters!.Value, contract.slot_length_meters!.Value, contract.slot_bearing_degrees!.Value));
+            (await db.SidewalkSlots.SingleAsync(s => s.slot_id == 100)).width_meters = 3m;
+            await db.SaveChangesAsync();
+        }
+
+        using var read = f.NewDb();
+        var survey = (await new RentalContractRepository(read).GetSlotSurveyAsync(contractId, default))!;
+
+        Assert.Equal("CONTRACT", survey.Source);
+        Assert.Equal(1.5m, survey.WidthMeters);
+        Assert.Equal(3m, survey.AreaSquareMeters);
+        var neighbor = Assert.Single(survey.Neighbors);
+        Assert.Equal("A-02", neighbor.SlotCode);
+        Assert.InRange(neighbor.EdgeGapMeters, 0.9, 1.1);
+        Assert.Equal(0, neighbor.DirectionDegrees);
+        var tree = Assert.Single(survey.Landmarks);
+        Assert.Equal("Cây bàng", tree.Label);
+        Assert.Equal(0, tree.AlongMeters);
+        Assert.InRange(tree.CrossMeters, 4.2, 4.4);
+        Assert.Equal(90, tree.DirectionDegrees);
+    }
+
+    [Fact]
+    public async Task An_inspection_shows_the_survey_in_the_officers_ward_only()
+    {
+        using var f = await Fixture.Create();
+        var (own, other) = await SeedPermitsInTwoWards(f);
+        await MeasureSlot100(f);
+
+        var mine = await f.NewService().InspectPermitAsync(f.Actor, new InspectWardPermitRequest(own, null, null, null), default);
+        var theirs = await f.NewService().InspectPermitAsync(f.Actor, new InspectWardPermitRequest(other, null, null, null), default);
+
+        // Seeded straight into the table, so the contract recorded no ground of its own.
+        Assert.Equal("SLOT", mine.Survey!.Source);
+        Assert.Equal("A-02", Assert.Single(mine.Survey.Neighbors).SlotCode);
+        Assert.True(theirs.Found);
+        Assert.Null(theirs.Survey);
+    }
+
     private sealed class Fixture : IDisposable
     {
         public SqliteConnection Connection { get; } = new("Data Source=:memory:");

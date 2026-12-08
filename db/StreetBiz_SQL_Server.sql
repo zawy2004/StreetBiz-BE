@@ -725,6 +725,17 @@ CREATE TABLE RentalContracts (
     cancelled_at          DATETIME2             NULL,
     created_at            DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
     updated_at            DATETIME2             NULL,
+    -- The ground as it was let: the slot's position, size and orientation copied at signing,
+    -- so a later dispute is settled against what the contract was made on, not against what
+    -- the grid says today. NULL = not recorded (signed before these columns, or unmeasured).
+    slot_latitude         DECIMAL(9,6)          NULL,
+    slot_longitude        DECIMAL(9,6)          NULL,
+    slot_width_meters     DECIMAL(5,2)          NULL,
+    slot_length_meters    DECIMAL(5,2)          NULL,
+    slot_bearing_degrees  DECIMAL(5,2)          NULL,
+    CONSTRAINT CK_RentalContracts_SlotSnapshot
+        CHECK ((slot_latitude IS NULL AND slot_longitude IS NULL)
+            OR (slot_latitude IS NOT NULL AND slot_longitude IS NOT NULL)),
     CONSTRAINT CK_RentalContracts_Status
         CHECK (contract_status IN ('ACTIVE','EXPIRED','CANCELLED','SUSPENDED','REVOKED')),
     CONSTRAINT CK_RentalContracts_DateOrder

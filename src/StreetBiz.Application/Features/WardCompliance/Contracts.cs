@@ -1,4 +1,5 @@
 using StreetBiz.Application.Features.AiAssistance;
+using StreetBiz.Application.DTOs.Sidewalk;
 using StreetBiz.Application.Features.VendorKyc;
 using StreetBiz.Application.Features.WardSlots;
 
@@ -191,7 +192,10 @@ public sealed record InspectWardPermitResult(
     AiEncroachmentResult? AiVisionResult,
     /// <summary>False when the slot belongs to another ward: only the permit's validity is shown
     /// (as the public check shows it) and the ids an officer would act on are left out.</summary>
-    bool IsOwnWard = true);
+    bool IsOwnWard = true,
+    /// <summary>Size, orientation, neighbours and landmarks to check the stall with a tape;
+    /// only for a slot of the officer's own ward.</summary>
+    SlotSurveyDto? Survey = null);
 
 public sealed record WardPermitActionRequest(
     string Action,

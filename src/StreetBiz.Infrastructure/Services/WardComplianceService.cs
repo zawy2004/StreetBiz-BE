@@ -10,6 +10,7 @@ using DocumentFormat.OpenXml.Wordprocessing;
 using Microsoft.EntityFrameworkCore;
 using static StreetBiz.Infrastructure.Services.Documents.OfficialDocumentBuilder;
 using StreetBiz.Application.Common.Exceptions;
+using StreetBiz.Application.Common.Geo;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.AiAssistance;
@@ -981,6 +982,14 @@ public sealed class WardComplianceService(
 
                 app.slot.slot_status = "ACTIVE";
 
+                var stretches = (await db.ZoneStreetSegments.AsNoTracking()
+                        .Where(z => z.zone_id == app.slot.zone_id)
+                        .ToListAsync(ct))
+                    .Select(z => new StreetStretch(
+                        (double)z.start_latitude, (double)z.start_longitude, (double)z.end_latitude, (double)z.end_longitude));
+                var bearing = SlotFootprint.EffectiveBearing(
+                    (double?)app.slot.bearing_degrees, (double)app.slot.latitude, (double)app.slot.longitude, stretches);
+
                 var contract = new RentalContract
                 {
                     application_id = app.application_id,
@@ -989,7 +998,13 @@ public sealed class WardComplianceService(
                     start_date = startDate,
                     end_date = endDate,
                     contract_status = "ACTIVE",
-                    created_at = Now
+                    created_at = Now,
+                    // The ground as it is let (see RentalContracts.slot_*): the evidence in a dispute.
+                    slot_latitude = app.slot.latitude,
+                    slot_longitude = app.slot.longitude,
+                    slot_width_meters = app.slot.width_meters,
+                    slot_length_meters = app.slot.length_meters,
+                    slot_bearing_degrees = bearing is { } degrees ? SlotBearing.Normalize((decimal)degrees) : null,
                 };
                 db.RentalContracts.Add(contract);
                 // Flush within the same transaction to obtain contract_id for the
@@ -1802,7 +1817,8 @@ public sealed class WardComplianceService(
             IsLocationMatched: isLocationMatched,
             LocationWarning: locationWarning,
             AiVisionResult: aiVision,
-            IsOwnWard: isOwnWard);
+            IsOwnWard: isOwnWard,
+            Survey: isOwnWard ? await SlotSurveys.ForContractAsync(db, validity.contract_id, ct) : null);
     }
 
     public async Task<bool> ExecutePermitActionAsync(

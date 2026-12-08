@@ -262,7 +262,9 @@ public sealed record SlotPlacementInput(
     decimal Latitude,
     decimal Longitude,
     decimal WidthMeters,
-    decimal LengthMeters);
+    decimal LengthMeters,
+    /// <summary>See <see cref="WardSlotDto.BearingDegrees"/>. null = the standing slot's, else the street's.</summary>
+    decimal? BearingDegrees = null);
 
 public sealed record PlacementCheckDto(bool BoundaryVerified, IReadOnlyList<PlacementIssue> Issues);
 

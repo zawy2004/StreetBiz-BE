@@ -129,10 +129,14 @@ so the ward's slot plan (`/ward/slots/editor` → Sơ đồ) opens ready.
 
 Section 17 adds Đà Nẵng's night markets as EVENT zones (rented by the day, 17:00-23:00,
 open from the day the seed runs for 45 days), every slot AVAILABLE: Chợ đêm Sơn Trà on Mai Hắc
-Đế (`AH-CDST`, `CDST-01..15`, ward 12 An Hải, officer `0983000003`), Chợ đêm Helio on 2 Tháng 9
+Đế (`AH-CDST`, `CDST-01..40`, ward 12 An Hải, officer `0983000003`), Chợ đêm Helio on 2 Tháng 9
 (`HCU-HELIO`, `HELIO-01..17`, ward 101 Hòa Cường) and Phố Tây An Thượng on An Thượng 2
 (`NHS-AT2`, `AT2-01..12`, ward 14 Ngũ Hành Sơn, officer `0983000014`). Hòa Cường gets its own
 officer, `0983000101` (password `Password123!`), with the same penalty rates as the other wards.
+
+In every zone slots stand edge to edge in clusters, with a walkway between clusters. The two
+markets by the Dragon Bridge have 40 stalls of 2×2 m each, 20 a side in clusters of 5: the day
+market on Bạch Đằng (`HC1-BD-EV`, `BD-EV-01..40`, 06:00-17:00, ward 10) and Chợ đêm Sơn Trà.
 
 Customers `0905140101`..`0905140103` rated every one of those stalls. All these accounts use
 `Password123!` too. On the VPS the same accounts have their own passwords (kept privately).
@@ -207,6 +211,7 @@ All in the two SQL files (no migrations):
 | `VendorTaxProfiles` | `bank_accounts_notified_at`. |
 | `TaxDeclarations` | `period_type` also accepts `HALF`. |
 | `PricingZones`, `ZoneFeeComponents` | `fee_legal_basis`, `legal_basis`: the document each fee rests on, shown on the quote and the invoice. |
+| `RentalContracts` | `slot_latitude/longitude`, `slot_width/length_meters`, `slot_bearing_degrees`: the slot's ground as it was let, copied at signing. NULL = not recorded; screens then show the slot's current figures and say so. |
 | `ZoneStreetSegments` | The stretches of street a zone's slot plan is drawn along, one plan each (a zone on a bending street, or in two places, has several), with the planned positions per side. Replaces the single axis once kept on `PricingZones` (`street_start/end_*`, `planned_slots_a/b`). |
 
 ## EF Core model
