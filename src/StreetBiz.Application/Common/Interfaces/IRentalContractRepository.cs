@@ -11,6 +11,9 @@ public interface IRentalContractRepository
 
     Task<RentalContractRow?> GetByIdAsync(long contractId, CancellationToken cancellationToken);
 
+    /// <summary>What the printed contract fills in (the ward, the household, the slot, the fees); null when no such contract.</summary>
+    Task<RentalContractDocumentData?> GetDocumentDataAsync(long contractId, CancellationToken cancellationToken);
+
     /// <summary>True when the contract has an OVERDUE fee item or an UNPAID penalty (blocks SIDE-07 return).</summary>
     Task<bool> HasOutstandingDebtAsync(long contractId, CancellationToken cancellationToken);
 
