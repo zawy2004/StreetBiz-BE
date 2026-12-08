@@ -259,6 +259,13 @@ public partial class StreetBizDbContext : DbContext
                 .HasMaxLength(30)
                 .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
             entity.Property(e => e.vendor_type).HasMaxLength(20);
+            entity.Property(e => e.fee_status).HasMaxLength(10);
+            entity.Property(e => e.fee_amount).HasColumnType("decimal(18, 0)");
+            entity.Property(e => e.fee_receipt_number).HasMaxLength(50);
+            entity.Property(e => e.certificate_number).HasMaxLength(30);
+            entity.HasIndex(e => e.certificate_number, "UX_BusinessRegistrations_Certificate")
+                .IsUnique()
+                .HasFilter("([certificate_number] IS NOT NULL)");
             entity.Property(e => e.ward_unit_type)
                 .HasMaxLength(20)
                 .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);

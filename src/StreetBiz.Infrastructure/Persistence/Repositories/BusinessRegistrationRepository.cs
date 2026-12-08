@@ -127,6 +127,7 @@ public sealed class BusinessRegistrationRepository(
             return;
         }
 
+        await StampFilingAsync(registrationId, cancellationToken);
         await RecordVendorEventAsync(
             e.vendor_id, e, "ENROLLMENT_RESUBMITTED",
             "Hồ sơ điểm bán được nộp lại", $"Hộ kinh doanh '{e.display_name}' đã cập nhật và nộp lại hồ sơ.",
@@ -135,6 +136,7 @@ public sealed class BusinessRegistrationRepository(
 
     public async Task RecordSubmittedAsync(long registrationId, CancellationToken cancellationToken)
     {
+        await StampFilingAsync(registrationId, cancellationToken);
         var e = await dbContext.BusinessRegistrations.AsNoTracking()
             .FirstOrDefaultAsync(r => r.registration_id == registrationId, cancellationToken);
         if (e is null)
@@ -203,6 +205,48 @@ public sealed class BusinessRegistrationRepository(
     }
 
     /// <summary>Writes the vendor-side audit row (BR-46) and tells the ward a file needs attention.</summary>
+    /// <summary>
+    /// Step 1 of the procedure: the filing is received. Records when, numbers its receipt and
+    /// sets the day the result is due (03 working days), then tells the household -- the
+    /// receipt itself is downloadable from the registration (Giấy tiếp nhận hồ sơ và hẹn trả kết quả).
+    /// </summary>
+    private async Task StampFilingAsync(long registrationId, CancellationToken cancellationToken)
+    {
+        var e = await dbContext.BusinessRegistrations
+            .FirstOrDefaultAsync(r => r.registration_id == registrationId, cancellationToken);
+        if (e is null)
+        {
+            return;
+        }
+
+        var now = clock.UtcNow;
+        e.submitted_at = now;
+        e.filing_count += 1;
+        e.result_due_on = HkdProcedure.ResultDueOn(now);
+
+        var userId = await dbContext.Vendors.AsNoTracking()
+            .Where(v => v.vendor_id == e.vendor_id)
+            .Select(v => v.user_id)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (userId > 0)
+        {
+            dbContext.Notifications.Add(new Notification
+            {
+                user_id = userId,
+                notification_type = "ENROLLMENT_STATUS_UPDATE",
+                title = "Phường đã tiếp nhận hồ sơ",
+                body = $"Hồ sơ '{e.display_name}' đã được tiếp nhận (số {HkdProcedure.ReceiptNumber(e.registration_id, e.filing_count)}). "
+                    + $"Hẹn trả kết quả ngày {e.result_due_on:dd/MM/yyyy}. Bạn có thể tải Giấy tiếp nhận hồ sơ trong chi tiết hồ sơ.",
+                related_entity_type = "BusinessRegistration",
+                related_entity_id = e.registration_id,
+                is_read = false,
+                sent_at = now,
+            });
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
     private async Task RecordVendorEventAsync(
         long vendorId, BusinessRegistration registration, string action, string wardTitle, string wardBody,
         CancellationToken cancellationToken)
@@ -394,5 +438,8 @@ public sealed class BusinessRegistrationRepository(
         r.food_safety_commitment_at, r.identity_verified_by, r.identity_verified_at, r.identity_verification_note,
         r.HouseholdMembers.Select(m => new BizHouseholdMember(
             m.member_id, m.full_name, m.date_of_birth, m.id_number, m.relationship_to_owner, m.capital_contribution))
-            .ToList());
+            .ToList(),
+        new RegistrationProcedure(
+            r.submitted_at, r.filing_count, r.result_due_on, r.fee_status, r.fee_amount, r.fee_receipt_number,
+            r.fee_recorded_at, r.certificate_number, r.certificate_issued_at));
 }

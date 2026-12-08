@@ -75,6 +75,15 @@ public sealed class VendorRegistrationController(ISender sender) : ControllerBas
         return File(content, contentType, fileName);
     }
 
+    /// <summary>The filing receipt, the certificate or the notice of a decision (kind = receipt|certificate|notice), as .docx.</summary>
+    [HttpGet("{registrationId:long}/procedure-documents/{kind}")]
+    public async Task<IActionResult> GetProcedureDocument(long registrationId, string kind, CancellationToken cancellationToken)
+    {
+        var (content, fileName) = await sender.Send(
+            new GetRegistrationProcedureDocumentQuery(registrationId, kind), cancellationToken);
+        return File(content, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", fileName);
+    }
+
     /// <summary>REG-02: upload an evidence document for a registration.</summary>
     [HttpPost("{registrationId:long}/evidence")]
     public async Task<ActionResult<RegistrationEvidenceDto>> SubmitEvidence(

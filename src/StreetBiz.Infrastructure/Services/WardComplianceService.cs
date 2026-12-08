@@ -168,6 +168,7 @@ public sealed class WardComplianceService(
         }
 
         var offset = (page - 1) * 20;
+        var today = TodayVn;
         var items = await query
             // The pending queue is worked oldest-first with fast-track files ahead (REG-06); history stays newest-first.
             .OrderByDescending(x => x.fast_track_flag && (x.registration_status == RegistrationStatuses.Submitted || x.registration_status == RegistrationStatuses.UnderReview))
@@ -185,7 +186,12 @@ public sealed class WardComplianceService(
                 x.declared_address ?? "Chưa có địa chỉ",
                 x.created_at,
                 x.fast_track_flag,
-                x.vendor_id))
+                x.vendor_id,
+                x.submitted_at,
+                x.result_due_on,
+                x.result_due_on != null && x.result_due_on < today
+                    && (x.registration_status == RegistrationStatuses.Submitted
+                        || x.registration_status == RegistrationStatuses.UnderReview)))
             .ToListAsync(ct);
 
         return items;
@@ -256,8 +262,116 @@ public sealed class WardComplianceService(
                 x.feature_code == StreetBiz.Application.Features.AiAssistance.AiFeatureCodes.VoiceRegistration
                 && x.entity_type == StreetBiz.Application.Features.AiAssistance.AiLogEntities.Registration
                 && x.entity_id == reg.registration_id
-                && x.accepted == true, ct));
+                && x.accepted == true, ct),
+            await ProcedureAsync(reg, ct));
     }
+
+    /// <summary>Where the file stands in the registration procedure (HkdProcedure), with every condition checked.</summary>
+    private async Task<WardEnrollmentProcedureDto> ProcedureAsync(BusinessRegistration reg, CancellationToken ct)
+    {
+        var feeRecordedBy = reg.fee_recorded_by is { } recorderId
+            ? await db.UserAccounts.AsNoTracking().Where(u => u.user_id == recorderId).Select(u => u.full_name).SingleOrDefaultAsync(ct)
+            : null;
+        return new WardEnrollmentProcedureDto(
+            reg.submitted_at is null ? null : HkdProcedure.ReceiptNumber(reg.registration_id, Math.Max(reg.filing_count, 1)),
+            reg.submitted_at,
+            reg.result_due_on,
+            HkdProcedure.IsOverdue(reg.registration_status, reg.result_due_on, TodayVn),
+            reg.fee_status is null || reg.fee_recorded_at is null
+                ? null
+                : new WardEnrollmentFeeDto(reg.fee_status, reg.fee_amount, reg.fee_receipt_number, reg.fee_recorded_at.Value, feeRecordedBy),
+            reg.certificate_number,
+            reg.certificate_issued_at,
+            await ProcedureChecksAsync(reg, ct));
+    }
+
+    /// <summary>
+    /// The conditions the office verifies before issuing a certificate: the documents, the
+    /// officer's identity check, the name (no other household business in the ward already
+    /// registered under it), the business line (not banned by Điều 6 Luật Đầu tư) and the fee.
+    /// </summary>
+    private async Task<IReadOnlyList<WardProcedureCheckDto>> ProcedureChecksAsync(BusinessRegistration reg, CancellationToken ct)
+    {
+        var present = await db.RegistrationEvidences.AsNoTracking()
+            .Where(e => e.registration_id == reg.registration_id).Select(e => e.evidence_type).ToListAsync(ct);
+        var members = await db.BusinessRegistrationHouseholdMembers.AsNoTracking()
+            .CountAsync(m => m.registration_id == reg.registration_id, ct);
+        var missing = EvidenceTypes.Missing(members, present);
+
+        var key = HkdProcedure.NameKey(reg.display_name);
+        var namesInWard = await db.BusinessRegistrations.AsNoTracking()
+            .Where(x => x.ward_unit_id == reg.ward_unit_id
+                && x.registration_id != reg.registration_id
+                && x.registration_status == RegistrationStatuses.Approved)
+            .Select(x => new { x.registration_id, x.display_name })
+            .ToListAsync(ct);
+        var sameName = namesInWard.FirstOrDefault(x => HkdProcedure.NameKey(x.display_name) == key);
+
+        var banned = HkdProcedure.BannedLine(reg.business_line);
+
+        return
+        [
+            new("DOCUMENTS", "Thành phần hồ sơ đầy đủ", missing.Count == 0,
+                missing.Count == 0 ? "Đủ giấy tờ theo loại hộ kinh doanh." : $"Còn thiếu: {string.Join(", ", missing)}."),
+            new("IDENTITY", "Đã đối chiếu giấy tờ tùy thân", reg.identity_verified_at is not null,
+                reg.identity_verified_at is not null ? "Cán bộ đã xác nhận đối chiếu CCCD." : "Cán bộ chưa xác nhận đối chiếu CCCD."),
+            new("NAME", "Tên hộ kinh doanh không trùng trong phường", sameName is null,
+                sameName is null
+                    ? "Không có hộ kinh doanh đã đăng ký nào trong phường mang tên này."
+                    : $"Trùng tên với hộ kinh doanh đã đăng ký (hồ sơ #{sameName.registration_id}). Yêu cầu hộ đổi tên."),
+            new("BUSINESS_LINE", "Ngành, nghề không thuộc danh mục cấm", banned is null,
+                banned is null
+                    ? "Ngành, nghề kê khai không thuộc danh mục cấm đầu tư kinh doanh (Điều 6 Luật Đầu tư)."
+                    : $"Ngành, nghề kê khai có dấu hiệu thuộc danh mục cấm: {banned}."),
+            new("FEE", "Đã nộp lệ phí đăng ký", reg.fee_status is not null,
+                reg.fee_status switch
+                {
+                    HkdProcedure.FeePaid => $"Đã nộp {reg.fee_amount:N0} đồng, biên lai số {reg.fee_receipt_number}.",
+                    HkdProcedure.FeeExempt => "Miễn lệ phí.",
+                    _ => "Chưa ghi nhận lệ phí.",
+                }),
+        ];
+    }
+
+    public async Task<WardEnrollmentDetailDto> RecordEnrollmentFeeAsync(
+        WardActor actor, long registrationId, RecordEnrollmentFee request, CancellationToken ct)
+    {
+        var reg = await db.BusinessRegistrations.SingleOrDefaultAsync(x => x.registration_id == registrationId, ct);
+        if (reg is null || reg.ward_unit_id != actor.WardId || reg.registration_status == RegistrationStatuses.Draft)
+        {
+            throw new NotFoundException("Không tìm thấy hồ sơ đăng ký điểm bán tại địa bàn phường của bạn.");
+        }
+        if (reg.registration_status is not (RegistrationStatuses.Submitted or RegistrationStatuses.UnderReview))
+        {
+            throw new DomainRuleException("Chỉ ghi nhận lệ phí cho hồ sơ đang chờ xử lý.");
+        }
+
+        var now = Now;
+        reg.fee_status = request.Exempt ? HkdProcedure.FeeExempt : HkdProcedure.FeePaid;
+        reg.fee_amount = request.Exempt ? null : request.Amount;
+        reg.fee_receipt_number = request.Exempt ? NullIfBlank(request.ReceiptNumber) : request.ReceiptNumber!.Trim();
+        reg.fee_recorded_by = actor.UserId;
+        reg.fee_recorded_at = now;
+        reg.updated_at = now;
+        db.AuditLogs.Add(new AuditLog
+        {
+            actor_user_id = actor.UserId,
+            action = "ENROLLMENT_FEE_RECORDED",
+            entity_type = "BusinessRegistration",
+            entity_id = reg.registration_id,
+            details = request.Exempt
+                ? $"Cán bộ {actor.Name} ghi nhận miễn lệ phí."
+                : $"Cán bộ {actor.Name} ghi nhận lệ phí {request.Amount:N0} đồng, biên lai {reg.fee_receipt_number}.",
+            created_at = now,
+        });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+        return await GetEnrollmentDetailAsync(actor, registrationId, ct);
+    }
+
+    public Task<(byte[] Content, string FileName)> GenerateEnrollmentProcedureDocumentAsync(
+        WardActor actor, long registrationId, string kind, CancellationToken ct) =>
+        new Services.Documents.HkdProcedureDocuments(db, clock).BuildAsync(registrationId, kind, null, actor.WardId, ct);
 
     public async Task<(byte[] Content, string FileName)> GenerateEnrollmentDocumentAsync(
         WardActor actor, long registrationId, string format, CancellationToken ct)
@@ -706,6 +820,17 @@ public sealed class WardComplianceService(
                     string.Format(RegMessages.MissingRequiredEvidence, string.Join(", ", missing)));
             }
 
+            // Step 2 of the procedure: the name, the business line and the fee.
+            var failed = (await ProcedureChecksAsync(reg, ct))
+                .Where(c => !c.Passed && c.Key is "NAME" or "BUSINESS_LINE" or "FEE")
+                .ToList();
+            if (failed.Count > 0)
+            {
+                throw new DomainRuleException(
+                    "Chưa đủ điều kiện cấp Giấy chứng nhận đăng ký hộ kinh doanh: "
+                    + string.Join(" ", failed.Select(c => c.Detail)));
+            }
+
             // One household business per person: the owner and every member must not already stand
             // in another account's approved household business. The officer may see which file.
             var identities = await HouseholdIdentityConflicts.IdentitiesOfAsync(db, registrationId, ct);
@@ -725,6 +850,10 @@ public sealed class WardComplianceService(
         var now = Now;
         var reason = decision.Reason.Trim();
         var expected = reg.registration_status;
+        // Step 3: approval issues the household business registration certificate.
+        var approved = newStatus == RegistrationStatuses.Approved;
+        var certificate = approved ? HkdProcedure.CertificateNumber(reg.ward_unit_id, reg.registration_id) : null;
+        DateTime? certificateIssuedAt = approved ? now : null;
 
         // Conditional write: if the vendor withdrew or edited the file after this officer opened
         // it, the status no longer matches and the decision is refused instead of overwriting.
@@ -735,6 +864,8 @@ public sealed class WardComplianceService(
                 .SetProperty(x => x.reviewed_by, actor.UserId)
                 .SetProperty(x => x.reviewed_at, now)
                 .SetProperty(x => x.review_decision_reason, reason)
+                .SetProperty(x => x.certificate_number, certificate)
+                .SetProperty(x => x.certificate_issued_at, certificateIssuedAt)
                 .SetProperty(x => x.updated_at, now), ct);
         if (updated != 1)
         {
@@ -768,19 +899,20 @@ public sealed class WardComplianceService(
                 notification_type = "ENROLLMENT_STATUS_UPDATE",
                 title = newStatus switch
                 {
-                    RegistrationStatuses.Approved => "Hồ sơ điểm bán đã được duyệt",
+                    RegistrationStatuses.Approved => "Đã cấp Giấy chứng nhận đăng ký hộ kinh doanh",
                     // WARD-06: say plainly that the file is waiting on the vendor, not just "updated".
                     RegistrationStatuses.MoreInformationRequired => "Hồ sơ điểm bán cần bổ sung",
-                    _ => "Cập nhật hồ sơ điểm bán vỉa hè",
+                    _ => "Hồ sơ đăng ký hộ kinh doanh bị từ chối",
                 },
                 body = newStatus switch
                 {
                     RegistrationStatuses.Approved =>
-                        $"Hồ sơ điểm bán '{reg.display_name}' đã được UBND Phường xác nhận đủ điều kiện trật tự đô thị.",
+                        $"Hộ kinh doanh '{reg.display_name}' đã được cấp Giấy chứng nhận đăng ký hộ kinh doanh số {certificate}. " +
+                        "Tải giấy chứng nhận trong chi tiết hồ sơ; liên hệ cơ quan thuế để kê khai, nộp thuế và treo biển hiệu tại địa điểm kinh doanh.",
                     RegistrationStatuses.MoreInformationRequired =>
                         $"UBND Phường yêu cầu bổ sung hồ sơ '{reg.display_name}': {decision.Reason.Trim()}. " +
-                        "Hãy cập nhật và nộp lại hồ sơ để Phường xét tiếp.",
-                    _ => $"UBND Phường đã cập nhật trạng thái hồ sơ '{reg.display_name}': {decision.Reason.Trim()}",
+                        "Hãy cập nhật và nộp lại hồ sơ để Phường xét tiếp. Thông báo bằng văn bản có trong chi tiết hồ sơ.",
+                    _ => $"UBND Phường từ chối hồ sơ '{reg.display_name}': {decision.Reason.Trim()}. Thông báo bằng văn bản có trong chi tiết hồ sơ.",
                 },
                 related_entity_type = "BusinessRegistration",
                 related_entity_id = reg.registration_id,

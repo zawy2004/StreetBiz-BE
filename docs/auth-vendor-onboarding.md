@@ -267,6 +267,29 @@ DRAFT ─submit→ SUBMITTED ─claim→ UNDER_REVIEW ─┬→ APPROVED ─→ 
 - `APPROVE` requires the officer's identity confirmation **and** every document in
   `EvidenceTypes.RequiredFor(vendorType)`.
 
+### The registration procedure (HkdProcedure)
+
+The ward's People's Committee acts as the commune-level business registration office:
+
+1. **Receiving.** Every filing (first or after a request for more information) is stamped:
+   `submitted_at`, `filing_count`, and `result_due_on` = 03 working days after the day of receipt
+   (`BusinessCalendar.AddWorkingDays`). The household is notified and can download the
+   *Giấy tiếp nhận hồ sơ và hẹn trả kết quả* (receipt number `{id}.{filing}/TNHS`).
+2. **Checking.** The ward detail lists the conditions (`Procedure.Checks`): documents complete,
+   identity confirmed, the name not already registered in the ward (prefix "Hộ kinh doanh", case and
+   spacing ignored; diacritics count), the business line not in the banned list of Điều 6 Luật Đầu
+   tư (a keyword screen) and the fee recorded (`POST /api/ward/enrollments/{id}/fee`: paid with the
+   amount and receipt number, or exempt). `APPROVE` is refused while any of them fails. The queue
+   flags files past `result_due_on` while the office owes the result (`SUBMITTED`/`UNDER_REVIEW`).
+3. **Result.** `APPROVE` issues the *Giấy chứng nhận đăng ký hộ kinh doanh* (`certificate_number`
+   `HKD-{ward}-{id}`, `certificate_issued_at`); the household is told to register with the tax
+   office, which also sees the new household in the ward's tax hand-over. `MORE_INFO` and `REJECT`
+   come with a written *Thông báo* giving the reason.
+
+Documents (.docx): `GET /api/vendor/registrations/{id}/procedure-documents/{kind}` (the household's
+own) and `GET /api/ward/enrollments/{id}/procedure-documents/{kind}` (the officer's ward), with
+`kind` = `receipt` | `certificate` | `notice`.
+
 ## Security behaviour
 
 - **OTP:** 6 digits, HMAC-SHA256 hashed with `Otp:HashKey`, valid 5 minutes, 60 s resend cooldown,

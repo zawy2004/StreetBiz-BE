@@ -64,6 +64,22 @@ public sealed class WardComplianceController(ISender sender) : ControllerBase
         CancellationToken ct) =>
         Ok(await sender.Send(new ConfirmEnrollmentIdentityCommand(id, request), ct));
 
+    /// <summary>Records the registration fee (paid with its receipt, or exempt) before approval.</summary>
+    [HttpPost("enrollments/{id:long}/fee")]
+    public async Task<ActionResult<WardEnrollmentDetailDto>> RecordEnrollmentFee(
+        long id,
+        RecordEnrollmentFee request,
+        CancellationToken ct) =>
+        Ok(await sender.Send(new RecordEnrollmentFeeCommand(id, request), ct));
+
+    /// <summary>The filing receipt, the certificate or the notice of a decision (kind = receipt|certificate|notice), as .docx.</summary>
+    [HttpGet("enrollments/{id:long}/procedure-documents/{kind}")]
+    public async Task<IActionResult> GetEnrollmentProcedureDocument(long id, string kind, CancellationToken ct)
+    {
+        var (content, fileName) = await sender.Send(new GenerateEnrollmentProcedureDocumentQuery(id, kind), ct);
+        return File(content, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", fileName);
+    }
+
     /// <summary>Mẫu số 01 Phụ lục II, TT 68/2025/TT-BTC, filled with this registration's own data,
     /// as a downloadable .docx or .pdf (?format=docx|pdf, default docx).</summary>
     [HttpGet("enrollments/{id:long}/document")]

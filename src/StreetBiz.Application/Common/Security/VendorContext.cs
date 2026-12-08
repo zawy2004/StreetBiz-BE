@@ -70,7 +70,19 @@ public static class RegistrationMapper
         r.FoodSafetyCommitmentAt, r.IdentityVerifiedAt, r.IdentityVerificationNote,
         r.HouseholdMembersOrEmpty.Select(m => new HouseholdMemberDto(
             m.MemberId, m.FullName, m.DateOfBirth, m.IdNumber, m.RelationshipToOwner, m.CapitalContribution))
-            .ToList());
+            .ToList(),
+        r.Procedure is { SubmittedAt: { } submittedAt } p
+            ? new RegistrationProcedureDto(
+                HkdProcedure.ReceiptNumber(r.RegistrationId, Math.Max(p.FilingCount, 1)),
+                submittedAt,
+                p.ResultDueOn,
+                HkdProcedure.IsOverdue(r.RegistrationStatus, p.ResultDueOn, BusinessCalendar.Today(DateTime.UtcNow)),
+                p.FeeStatus,
+                p.FeeAmount,
+                p.FeeReceiptNumber,
+                p.CertificateNumber,
+                p.CertificateIssuedAt)
+            : null);
 
     public static RegistrationEvidenceDto ToDto(this BizRegistrationEvidence e) => new(
         e.EvidenceId, e.RegistrationId, e.EvidenceType, e.FileUrl, e.UploadedAt);
