@@ -918,16 +918,18 @@ public sealed class WardConfigurationService(
         var context = await LoadPlacementContextAsync(actor, ct);
         var standing = ignoreSlotId is { } id
             ? await db.SidewalkSlots.AsNoTracking().Where(s => s.slot_id == id)
-                .Select(s => new { s.zone_id, s.latitude, s.longitude }).SingleOrDefaultAsync(ct)
+                .Select(s => new { s.zone_id, s.latitude, s.longitude, s.bearing_degrees }).SingleOrDefaultAsync(ct)
             : null;
         var moved = standing is null || standing.zone_id != input.ZoneId
                     || standing.latitude != input.Latitude || standing.longitude != input.Longitude;
-        return Evaluate(actor, input, ignoreSlotId, context, checkZoneArea: moved);
+        return Evaluate(actor, input with { BearingDegrees = input.BearingDegrees ?? standing?.bearing_degrees },
+            ignoreSlotId, context, checkZoneArea: moved);
     }
 
     public async Task<SlotMutationResultDto> CreateSlotAsync(WardActor actor, CreateSlotRequest request, CancellationToken ct)
     {
-        var input = new SlotPlacementInput(request.ZoneId, request.Latitude, request.Longitude, request.WidthMeters, request.LengthMeters);
+        var input = new SlotPlacementInput(request.ZoneId, request.Latitude, request.Longitude, request.WidthMeters, request.LengthMeters,
+            SlotBearing.Normalize(request.BearingDegrees));
         var imageUrls = NormalizeImageUrls(request.ImageUrls);
         long slotId = 0;
         PlacementCheckDto check = null!;
@@ -1004,7 +1006,7 @@ public sealed class WardConfigurationService(
                 var moved = slot.zone_id != request.ZoneId || slot.latitude != request.Latitude
                             || slot.longitude != request.Longitude;
                 check = Evaluate(actor,
-                    new SlotPlacementInput(request.ZoneId, request.Latitude, request.Longitude, request.WidthMeters, request.LengthMeters),
+                    new SlotPlacementInput(request.ZoneId, request.Latitude, request.Longitude, request.WidthMeters, request.LengthMeters, bearing),
                     slot.slot_id, await LoadPlacementContextAsync(actor, ct), checkZoneArea: moved);
                 EnsurePlacementAccepted(check, request.AcknowledgeWarnings);
                 if (slot.slot_code != request.SlotCode.Trim())
@@ -1088,10 +1090,11 @@ public sealed class WardConfigurationService(
         var codes = await NextSlotCodesAsync(zone, positions.Count, ct);
         var context = await LoadPlacementContextAsync(actor, ct);
         var verified = true;
+        var lineBearing = SlotBearing.OfLine(positions);
 
         var candidates = positions.Select((p, i) =>
         {
-            var check = Evaluate(actor, new SlotPlacementInput(zone.zone_id, p.Latitude, p.Longitude, request.WidthMeters, request.LengthMeters), null, context);
+            var check = Evaluate(actor, new SlotPlacementInput(zone.zone_id, p.Latitude, p.Longitude, request.WidthMeters, request.LengthMeters, lineBearing), null, context);
             verified &= check.BoundaryVerified;
             return new BatchCandidateDto(i, codes[i], p.Latitude, p.Longitude, check.Issues);
         }).ToList();
@@ -1105,9 +1108,12 @@ public sealed class WardConfigurationService(
         {
             var zone = await RequireZoneAsync(actor, request.ZoneId, ct);
             var context = await LoadPlacementContextAsync(actor, ct);
+            // The batch lays slots end to end along one segment: that segment is their street.
+            var lineBearing = SlotBearing.OfLine(request.Positions);
             var checks = request.Positions
-                .Select(p => Evaluate(actor, new SlotPlacementInput(zone.zone_id, p.Latitude, p.Longitude, request.WidthMeters, request.LengthMeters), null, context))
+                .Select(p => Evaluate(actor, new SlotPlacementInput(zone.zone_id, p.Latitude, p.Longitude, request.WidthMeters, request.LengthMeters, lineBearing), null, context))
                 .ToList();
+            EnsureBatchSlotsApart(request, lineBearing, context.Areas[zone.zone_id]);
 
             var blocked = checks.Select((c, i) => (c, i)).Where(x => x.c.Issues.Any(IsBlock)).Select(x => x.i + 1).ToList();
             if (blocked.Count > 0)
@@ -1116,8 +1122,6 @@ public sealed class WardConfigurationService(
                 throw new WardException(400, "placement_warnings", "Có vị trí đang có cảnh báo. Hãy xem lại và xác nhận kèm lý do.");
 
             var codes = await NextSlotCodesAsync(zone, request.Positions.Count, ct);
-            // The batch lays slots end to end along one segment: that segment is their street.
-            var lineBearing = SlotBearing.OfLine(request.Positions);
             var slots = request.Positions.Select((p, i) => new SidewalkSlot
             {
                 slot_code = codes[i],
@@ -1366,17 +1370,39 @@ public sealed class WardConfigurationService(
         f.note = NullIfBlank(r.Note);
     }
 
-    private sealed record PlacedSlot(long SlotId, string Code, double Latitude, double Longitude, double Radius, double HalfDiagonal);
+    private sealed record PlacedSlot(long SlotId, string Code, double Latitude, double Longitude, double Radius, double HalfDiagonal,
+        SlotFootprint Footprint);
 
     private sealed record PlacementContext(List<PlacedSlot> Slots, List<StreetFeature> Features, Dictionary<int, ZoneArea> Areas);
 
     /// <summary>A zone's area: a rectangle along each of its centre lines, HalfWidth either side.</summary>
     private sealed record ZoneArea(string ZoneName, double HalfWidth, List<ZoneStreetSegment> Stretches);
 
+    private static SlotFootprint Footprint(double lat, double lng, double width, double length, decimal? bearing, ZoneArea? area) =>
+        new(lat, lng, width, length, SlotFootprint.EffectiveBearing((double?)bearing, lat, lng,
+            (area?.Stretches ?? []).Select(s => new StreetStretch(
+                (double)s.start_latitude, (double)s.start_longitude, (double)s.end_latitude, (double)s.end_longitude))));
+
+    /// <summary>The positions of one batch are not saved yet, so they are checked against each other here.</summary>
+    private static void EnsureBatchSlotsApart(BatchCreateRequest request, decimal? bearing, ZoneArea area)
+    {
+        var footprints = request.Positions.Select(p => Footprint((double)p.Latitude, (double)p.Longitude,
+            (double)request.WidthMeters, (double)request.LengthMeters, bearing, area)).ToList();
+        for (var i = 0; i < footprints.Count; i++)
+        {
+            for (var j = i + 1; j < footprints.Count; j++)
+            {
+                if (footprints[i].IsMeasured && footprints[j].IsMeasured
+                    && SlotFootprint.Penetration(footprints[i], footprints[j]) > SlotFootprint.OverlapToleranceMeters)
+                    throw new WardException(400, "placement_blocked", $"Các vị trí số {i + 1} và {j + 1} chồng lên nhau.");
+            }
+        }
+    }
+
     private async Task<PlacementContext> LoadPlacementContextAsync(WardActor actor, CancellationToken ct)
     {
         var slots = await GridSlotsQuery(actor)
-            .Select(s => new { s.slot_id, s.slot_code, s.latitude, s.longitude, s.width_meters, s.length_meters })
+            .Select(s => new { s.slot_id, s.slot_code, s.zone_id, s.latitude, s.longitude, s.width_meters, s.length_meters, s.bearing_degrees })
             .ToListAsync(ct);
         var features = await db.StreetFeatures.AsNoTracking()
             .Where(f => f.zone.ward_unit_id == actor.WardId)
@@ -1385,23 +1411,25 @@ public sealed class WardConfigurationService(
             .Where(z => z.ward_unit_id == actor.WardId)
             .Select(z => new { z.zone_id, z.zone_name, z.area_half_width_meters, z.ZoneStreetSegments })
             .ToListAsync(ct);
+        var areas = zones.ToDictionary(z => z.zone_id,
+            z => new ZoneArea(z.zone_name, (double)z.area_half_width_meters, z.ZoneStreetSegments.ToList()));
         return new PlacementContext(
             slots.Select(s =>
             {
                 var w = (double)(s.width_meters ?? 0);
                 var l = (double)(s.length_meters ?? 0);
                 return new PlacedSlot(s.slot_id, s.slot_code, (double)s.latitude, (double)s.longitude,
-                    Math.Max(w, l) / 2, Math.Sqrt(w * w + l * l) / 2);
+                    Math.Max(w, l) / 2, Math.Sqrt(w * w + l * l) / 2,
+                    Footprint((double)s.latitude, (double)s.longitude, w, l, s.bearing_degrees, areas.GetValueOrDefault(s.zone_id)));
             }).ToList(),
             features,
-            zones.ToDictionary(z => z.zone_id,
-                z => new ZoneArea(z.zone_name, (double)z.area_half_width_meters, z.ZoneStreetSegments.ToList())));
+            areas);
     }
 
     /// <summary>
-    /// A slot is a point plus width/length with no stored orientation, so its footprint is
-    /// approximated by circles: the half-diagonal (conservative) for features, and half the longer
-    /// side for slot-to-slot overlap so a normal row of slots is not flagged.
+    /// Slots are compared as turned rectangles (<see cref="SlotFootprint"/>): a real overlap blocks.
+    /// Where a size or an orientation is unknown there is only a guess (circles of half the longer
+    /// side), which warns. Features are points, checked against the half-diagonal (conservative).
     /// </summary>
     private PlacementCheckDto Evaluate(WardActor actor, SlotPlacementInput input, long? ignoreSlotId, PlacementContext context,
         bool checkZoneArea = true)
@@ -1432,12 +1460,24 @@ public sealed class WardConfigurationService(
         foreach (var feature in context.Features)
             issues.AddRange(FeatureIssue(feature, lat, lng, halfDiagonal));
 
+        var footprint = Footprint(lat, lng, w, l, input.BearingDegrees, context.Areas.GetValueOrDefault(input.ZoneId));
         foreach (var other in context.Slots.Where(s => s.SlotId != ignoreSlotId))
         {
             var d = GeoMath.DistanceMeters(lat, lng, other.Latitude, other.Longitude);
-            if (d < radius + other.Radius)
+            if (footprint.IsMeasured && other.Footprint.IsMeasured)
+            {
+                // Centres farther apart than both half-diagonals cannot touch.
+                if (d > halfDiagonal + other.HalfDiagonal + 1) continue;
+                var depth = SlotFootprint.Penetration(footprint, other.Footprint);
+                if (depth > SlotFootprint.OverlapToleranceMeters)
+                    issues.Add(new PlacementIssue(PlacementSeverities.Block, "slot_overlap",
+                        $"Chồng lấn ô {other.Code}: hai ô đè lên nhau {depth:0.0} m.", null, other.SlotId, Math.Round(d, 1)));
+            }
+            else if (d < radius + other.Radius)
+            {
                 issues.Add(new PlacementIssue(PlacementSeverities.Warn, "slot_overlap",
                     $"Có thể chồng lấn ô {other.Code} (cách {d:0.0} m).", null, other.SlotId, Math.Round(d, 1)));
+            }
         }
 
         return new PlacementCheckDto(boundaryVerified, issues);

@@ -26,6 +26,9 @@ public sealed class GetContractQueryHandler(
             throw new ForbiddenException(AppMessages.Forbidden);
         }
 
-        return contract.ToDto();
+        return contract.ToDto() with
+        {
+            Survey = await contracts.GetSlotSurveyAsync(contract.ContractId, cancellationToken),
+        };
     }
 }

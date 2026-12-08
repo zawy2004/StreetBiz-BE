@@ -1,3 +1,4 @@
+using StreetBiz.Application.Common.Geo;
 using StreetBiz.Application.Common.Models;
 
 namespace StreetBiz.Application.Common.Interfaces;
@@ -25,6 +26,9 @@ public interface ISidewalkSlotRepository
     /// what a new proposal must not land on (SIDE-11).
     /// </summary>
     Task<IReadOnlyList<SlotFootprintRow>> ListFootprintsInAsync(SlotSearchArea area, CancellationToken cancellationToken);
+
+    /// <summary>The zone's street centre lines, which orient a slot with no bearing of its own.</summary>
+    Task<IReadOnlyList<StreetStretch>> ListZoneStretchesAsync(int zoneId, CancellationToken cancellationToken);
 
     Task<SlotProposalRow?> GetProposalByIdAsync(long slotId, CancellationToken cancellationToken);
 

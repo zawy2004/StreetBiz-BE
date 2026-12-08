@@ -1,4 +1,5 @@
 using StreetBiz.Application.Common.Models;
+using StreetBiz.Application.DTOs.Sidewalk;
 
 namespace StreetBiz.Application.Common.Interfaces;
 
@@ -10,6 +11,9 @@ public interface IRentalContractRepository
     Task<IReadOnlyList<RentalContractRow>> ListByVendorAsync(long vendorId, string? status, CancellationToken cancellationToken);
 
     Task<RentalContractRow?> GetByIdAsync(long contractId, CancellationToken cancellationToken);
+
+    /// <summary>The ground the contract lets, with its neighbours and landmarks.</summary>
+    Task<SlotSurveyDto?> GetSlotSurveyAsync(long contractId, CancellationToken cancellationToken);
 
     /// <summary>What the printed contract fills in (the ward, the household, the slot, the fees); null when no such contract.</summary>
     Task<RentalContractDocumentData?> GetDocumentDataAsync(long contractId, CancellationToken cancellationToken);

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using StreetBiz.Application.Common.Geo;
 using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
@@ -101,13 +102,32 @@ public sealed class SidewalkSlotRepository(StreetBizDbContext dbContext, IDateTi
         return entity.slot_id;
     }
 
-    public async Task<IReadOnlyList<SlotFootprintRow>> ListFootprintsInAsync(SlotSearchArea area, CancellationToken cancellationToken) =>
-        await dbContext.SidewalkSlots.AsNoTracking()
+    public async Task<IReadOnlyList<SlotFootprintRow>> ListFootprintsInAsync(SlotSearchArea area, CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.SidewalkSlots.AsNoTracking()
             .Where(s => s.proposal_review_status == null || s.proposal_review_status != ProposalReviewStatuses.Rejected)
             .Where(s => s.latitude >= area.MinLatitude && s.latitude <= area.MaxLatitude
                      && s.longitude >= area.MinLongitude && s.longitude <= area.MaxLongitude)
-            .Select(s => new SlotFootprintRow(s.slot_code, s.latitude, s.longitude, s.width_meters, s.length_meters))
+            .Select(s => new { s.slot_code, s.zone_id, s.latitude, s.longitude, s.width_meters, s.length_meters, s.bearing_degrees })
             .ToListAsync(cancellationToken);
+
+        var zoneIds = rows.Select(r => r.zone_id).Distinct().ToList();
+        var segments = await dbContext.ZoneStreetSegments.AsNoTracking()
+            .Where(z => zoneIds.Contains(z.zone_id))
+            .ToListAsync(cancellationToken);
+        var stretches = segments.ToLookup(z => z.zone_id, ToStretch);
+
+        return rows.Select(r => new SlotFootprintRow(r.slot_code, r.latitude, r.longitude, r.width_meters, r.length_meters,
+                SlotFootprint.EffectiveBearing((double?)r.bearing_degrees, (double)r.latitude, (double)r.longitude, stretches[r.zone_id])))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<StreetStretch>> ListZoneStretchesAsync(int zoneId, CancellationToken cancellationToken) =>
+        (await dbContext.ZoneStreetSegments.AsNoTracking().Where(z => z.zone_id == zoneId).ToListAsync(cancellationToken))
+        .Select(ToStretch).ToList();
+
+    private static StreetStretch ToStretch(ScaffoldedModels.ZoneStreetSegment z) =>
+        new((double)z.start_latitude, (double)z.start_longitude, (double)z.end_latitude, (double)z.end_longitude);
 
     public Task<SlotProposalRow?> GetProposalByIdAsync(long slotId, CancellationToken cancellationToken) =>
         dbContext.SidewalkSlots.AsNoTracking()

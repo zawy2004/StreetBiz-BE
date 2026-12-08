@@ -1074,6 +1074,11 @@ public partial class StreetBizDbContext : DbContext
                 .HasMaxLength(20)
                 .HasDefaultValue("ACTIVE");
             entity.Property(e => e.created_at).HasDefaultValueSql("(sysutcdatetime())");
+            entity.Property(e => e.slot_latitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.slot_longitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.slot_width_meters).HasColumnType("decimal(5, 2)");
+            entity.Property(e => e.slot_length_meters).HasColumnType("decimal(5, 2)");
+            entity.Property(e => e.slot_bearing_degrees).HasColumnType("decimal(5, 2)");
 
             entity.HasOne(d => d.application).WithOne(p => p.RentalContract)
                 .HasForeignKey<RentalContract>(d => d.application_id)

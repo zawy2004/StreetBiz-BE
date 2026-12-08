@@ -199,7 +199,10 @@ public sealed class VerifyPublicPermitCommandHandler(
             permit.StartDate,
             permit.EndDate,
             board,
-            foodSafety);
+            foodSafety,
+            permit is { WidthMeters: { } width, LengthMeters: { } length }
+                ? new PublicSlotSizeDto(width, length, Math.Round(width * length, 2))
+                : null);
     }
 }
 
