@@ -16,7 +16,12 @@ public sealed record PenaltyRateDto(
     DateTime CreatedAt,
     bool IsInUse,
     /// <summary>The officer who set this rate (PenaltyFeeSchedules.created_by), for BR-46 traceability.</summary>
-    string ActorName);
+    string ActorName,
+    /// <summary>What the cited provision allows besides the fine (see <see cref="SetPenaltyRateRequest"/>).</summary>
+    bool AllowsWarning = false,
+    int? PermitSuspensionMinMonths = null,
+    int? PermitSuspensionMaxMonths = null,
+    bool AllowsConfiscation = false);
 
 public sealed record WardPenaltyTypeDto(
     string ViolationType,
@@ -36,7 +41,14 @@ public sealed record SetPenaltyRateRequest(
     long BracketMin,
     long BracketMax,
     DateOnly EffectiveFrom,
-    int? ExpectedCurrentScheduleId);
+    int? ExpectedCurrentScheduleId,
+    /// <summary>The cited provision provides a warning for this behaviour (Điều 22 Luật XLVPHC).</summary>
+    bool AllowsWarning = false,
+    /// <summary>The provision's tước-giấy-phép frame in months (Điều 25): both or neither, 1-24.</summary>
+    int? PermitSuspensionMinMonths = null,
+    int? PermitSuspensionMaxMonths = null,
+    /// <summary>The provision provides confiscation of exhibits (Điều 26).</summary>
+    bool AllowsConfiscation = false);
 #endregion
 
 #region WARD-02 Pricing zones

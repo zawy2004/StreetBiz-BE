@@ -116,6 +116,7 @@ public sealed class WardConfigurationService(
 
                 open.penalty_amount = amount;
                 open.legal_basis = legalBasis;
+                ApplySanctionOptions(open, request);
                 Audit(actor, "PENALTY_RATE_REVISED", PenaltyEntity, open.penalty_schedule_id, new { before, after = RateSnapshot(open) });
                 return;
             }
@@ -139,6 +140,7 @@ public sealed class WardConfigurationService(
                 creator_role = RoleCodes.WardAuthority,
                 created_at = Now,
             };
+            ApplySanctionOptions(row, request);
             db.PenaltyFeeSchedules.Add(row);
             await db.SaveChangesAsync(ct);
             Audit(actor, "PENALTY_RATE_SET", PenaltyEntity, row.penalty_schedule_id, new { before, after = RateSnapshot(row) });
@@ -219,7 +221,17 @@ public sealed class WardConfigurationService(
         var bracket = LegalBasisText.TryParseBracket(r.legal_basis);
         return new PenaltyRateDto(r.penalty_schedule_id, r.penalty_amount, bracket?.Min, bracket?.Max, r.legal_basis,
             r.effective_from, r.effective_to, DateTime.SpecifyKind(r.created_at, DateTimeKind.Utc), inUse.Contains(r.penalty_schedule_id),
-            r.UserAccount?.full_name ?? "Cán bộ phường");
+            r.UserAccount?.full_name ?? "Cán bộ phường",
+            r.allows_warning, r.permit_suspension_min_months, r.permit_suspension_max_months, r.allows_confiscation);
+    }
+
+    /// <summary>What the cited provision allows besides the fine, as the officer read it from the decree.</summary>
+    private static void ApplySanctionOptions(PenaltyFeeSchedule row, SetPenaltyRateRequest request)
+    {
+        row.allows_warning = request.AllowsWarning;
+        row.permit_suspension_min_months = request.PermitSuspensionMinMonths;
+        row.permit_suspension_max_months = request.PermitSuspensionMaxMonths;
+        row.allows_confiscation = request.AllowsConfiscation;
     }
 
     private static object RateSnapshot(PenaltyFeeSchedule r) => new
@@ -229,6 +241,10 @@ public sealed class WardConfigurationService(
         legalBasis = r.legal_basis,
         effectiveFrom = r.effective_from,
         effectiveTo = r.effective_to,
+        allowsWarning = r.allows_warning,
+        permitSuspensionMinMonths = r.permit_suspension_min_months,
+        permitSuspensionMaxMonths = r.permit_suspension_max_months,
+        allowsConfiscation = r.allows_confiscation,
     };
     #endregion
 

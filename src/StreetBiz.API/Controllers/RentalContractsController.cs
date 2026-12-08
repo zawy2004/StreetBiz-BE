@@ -7,6 +7,7 @@ using StreetBiz.Application.DTOs.RentalContracts;
 using StreetBiz.Application.Features.DigitalPermits.GetPermit;
 using StreetBiz.Application.Features.RentalContracts.CancelContract;
 using StreetBiz.Application.Features.RentalContracts.GetContract;
+using StreetBiz.Application.Features.RentalContracts.GetContractDocument;
 using StreetBiz.Application.Features.RentalContracts.ListContracts;
 using StreetBiz.Application.Features.RentalContracts.ListRenewals;
 using StreetBiz.Application.Features.RentalContracts.RequestRenewal;
@@ -29,6 +30,14 @@ public sealed class RentalContractsController(ISender sender) : ControllerBase
     [HttpGet("{contractId:long}")]
     public async Task<ActionResult<RentalContractDto>> Get(long contractId, CancellationToken cancellationToken)
         => Ok(await sender.Send(new GetContractQuery(contractId), cancellationToken));
+
+    /// <summary>SIDE-05: the contract as a .docx (hợp đồng thuê ô), filled from the household's own records.</summary>
+    [HttpGet("{contractId:long}/document")]
+    public async Task<IActionResult> Document(long contractId, CancellationToken cancellationToken)
+    {
+        var file = await sender.Send(new GetContractDocumentQuery(contractId), cancellationToken);
+        return File(file.Content, file.ContentType, file.FileName);
+    }
 
     /// <summary>SIDE-06: request a renewal of an active contract.</summary>
     [HttpPost("{contractId:long}/renewals")]

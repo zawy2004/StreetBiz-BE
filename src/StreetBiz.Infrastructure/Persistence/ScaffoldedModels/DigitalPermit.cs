@@ -19,6 +19,8 @@ public partial class DigitalPermit
 
     public string? suspension_reason { get; set; }
 
+    public DateOnly? suspended_until { get; set; }
+
     public DateTime? revoked_at { get; set; }
 
     public string? revocation_reason { get; set; }

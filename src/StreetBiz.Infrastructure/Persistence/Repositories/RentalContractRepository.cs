@@ -54,6 +54,121 @@ public sealed class RentalContractRepository(StreetBizDbContext dbContext) : IRe
     public Task<SlotSurveyDto?> GetSlotSurveyAsync(long contractId, CancellationToken cancellationToken) =>
         SlotSurveys.ForContractAsync(dbContext, contractId, cancellationToken);
 
+    public async Task<RentalContractDocumentData?> GetDocumentDataAsync(long contractId, CancellationToken cancellationToken)
+    {
+        var c = await dbContext.RentalContracts.AsNoTracking()
+            .Where(x => x.contract_id == contractId)
+            .Select(x => new
+            {
+                x.contract_id, x.vendor_id, x.contract_status, x.start_date, x.end_date, x.created_at,
+                x.application.reviewed_by, x.application.commitments_accepted_at,
+                ApplicationRegistrationId = x.application.registration_id,
+                ApplicationRegistrationVendorId = x.application.registration.vendor_id,
+                VendorUserId = x.vendor.user_id,
+                Slot = x.slot,
+                Zone = x.slot.zone,
+                Components = x.slot.zone.ZoneFeeComponents
+                    .OrderBy(k => k.sort_order).ThenBy(k => k.component_id)
+                    .Select(k => new FeeComponentRow(k.component_id, k.component_name, k.calc_basis, k.unit_amount, k.sort_order, k.legal_basis))
+                    .ToList(),
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (c is null)
+        {
+            return null;
+        }
+
+        var ward = await dbContext.AdministrativeUnits.AsNoTracking()
+            .FirstOrDefaultAsync(u => u.unit_id == c.Zone.ward_unit_id, cancellationToken);
+
+        // The ward officer who approved the application signs for Bên A.
+        var approver = c.reviewed_by is { } reviewerId
+            ? await dbContext.UserAccounts.AsNoTracking()
+                .Where(u => u.user_id == reviewerId)
+                .Select(u => new { u.full_name, u.sanction_authority_title })
+                .FirstOrDefaultAsync(cancellationToken)
+            : null;
+
+        // After a transfer the contract belongs to another household than the application's.
+        var registrations = dbContext.BusinessRegistrations.AsNoTracking();
+        var registration = c.ApplicationRegistrationVendorId == c.vendor_id
+            ? await registrations.FirstOrDefaultAsync(r => r.registration_id == c.ApplicationRegistrationId, cancellationToken)
+            : await registrations
+                .Where(r => r.vendor_id == c.vendor_id)
+                .OrderByDescending(r => r.registration_status == RegistrationStatuses.Approved)
+                .ThenByDescending(r => r.created_at)
+                .FirstOrDefaultAsync(cancellationToken);
+
+        var owner = await dbContext.UserAccounts.AsNoTracking()
+            .Where(u => u.user_id == c.VendorUserId)
+            .Select(u => new { u.full_name, u.phone_number, u.email })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var instalments = await dbContext.FeeScheduleItems.AsNoTracking()
+            .Where(i => i.fee_schedule.contract_id == contractId && i.fee_schedule.superseded_at == null)
+            .OrderBy(i => i.due_date).ThenBy(i => i.fee_item_id)
+            .Select(i => new RentalContractInstalment(i.due_date, i.amount, i.deposit_amount))
+            .ToListAsync(cancellationToken);
+
+        var pricing = new ZonePricing(c.Zone.price_per_day, c.Zone.price_per_month, c.Zone.rental_mode, c.Zone.quarter_discount_percent)
+            .WithOverride(c.Slot.price_override);
+
+        return new RentalContractDocumentData(
+            c.contract_id,
+            c.vendor_id,
+            c.contract_status,
+            c.start_date,
+            c.end_date,
+            // Both ends count; a renewal moves the end, so the term is read from the dates.
+            c.end_date.DayNumber - c.start_date.DayNumber + 1,
+            c.created_at,
+            new RentalContractLessor(
+                ward?.unit_name ?? "Ủy ban nhân dân phường",
+                approver?.full_name ?? ward?.contact_name,
+                approver?.sanction_authority_title,
+                ward?.contact_phone,
+                ward?.treasury_account_number,
+                ward?.treasury_account_name,
+                ward?.treasury_bank_name),
+            new RentalContractLessee(
+                registration?.display_name ?? owner?.full_name ?? $"Hộ kinh doanh #{c.vendor_id}",
+                owner?.full_name,
+                registration?.owner_date_of_birth,
+                registration?.owner_gender,
+                registration?.id_type,
+                registration?.id_number,
+                registration?.id_issued_date,
+                registration?.id_issued_place,
+                registration?.permanent_address,
+                registration?.contact_address ?? registration?.declared_address,
+                owner?.phone_number,
+                owner?.email,
+                registration?.business_line),
+            new RentalContractSlot(
+                c.Slot.slot_code,
+                c.Zone.zone_name,
+                c.Zone.zone_code,
+                c.Zone.segment_from,
+                c.Zone.segment_to,
+                c.Slot.latitude,
+                c.Slot.longitude,
+                c.Slot.width_meters,
+                c.Slot.length_meters,
+                c.Zone.available_from,
+                c.Zone.available_to,
+                c.Slot.has_power,
+                c.Slot.has_water,
+                c.Slot.has_trash_bin,
+                c.Slot.business_category,
+                c.Zone.regulation_ref,
+                c.Zone.fee_legal_basis),
+            pricing,
+            c.Slot.price_override is not null,
+            c.Components,
+            instalments,
+            c.commitments_accepted_at);
+    }
+
     public async Task<bool> HasOutstandingDebtAsync(long contractId, CancellationToken cancellationToken)
     {
         var hasOverdueFee = await dbContext.FeeScheduleItems.AsNoTracking()
