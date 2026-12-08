@@ -105,7 +105,7 @@ public sealed class RentalContractDocumentTests
         string[] inOrder =
         [
             "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", "HỢP ĐỒNG THUÊ Ô KINH DOANH TRÊN VỈA HÈ", "Số: 1/HĐ-TVH",
-            "Căn cứ Quyết định số 12/QĐ-UBND về quản lý vỉa hè;",
+            "Căn cứ Điều 21 Nghị định số 165/2024/NĐ-CP", "Căn cứ Quyết định số 12/QĐ-UBND về quản lý vỉa hè;",
             "1. Bên cho thuê (Bên A): ỦY BAN NHÂN DÂN PHƯỜNG MỘT", "Đại diện: Ông/bà Lê Văn Duyệt", "Chức vụ: Phó Chủ tịch UBND phường",
             "Tài khoản thu phí số: 0041000123456",
             "2. Bên thuê (Bên B): HỘ KINH DOANH QUÁN A", "Đại diện (chủ hộ): Ông/bà Trần Thị Ba", "Sinh ngày: 12/04/1985",
@@ -119,8 +119,14 @@ public sealed class RentalContractDocumentTests
             "Phí vệ sinh", "Mỗi kỳ hợp đồng",
             "Tổng số tiền Bên B phải nộp theo hợp đồng: 3.250.000 đồng, trong đó tiền đặt cọc: 500.000 đồng.",
             "01/09/2026", "1.450.000", "01/10/2026", "31/10/2026",
-            "Điều 4. Quyền và nghĩa vụ của Bên A", "Điều 5. Quyền và nghĩa vụ của Bên B",
-            "lúc 09:15 ngày 30/08/2026", "Điều 6. Chấm dứt hợp đồng", "Điều 7. Điều khoản chung",
+            "Tiền đặt cọc chỉ thu một lần ở hợp đồng đầu tiên",
+            "Điều 4. Quyền và nghĩa vụ của Bên A", "1. Bên A có các quyền sau:", "2. Bên A có các nghĩa vụ sau:",
+            "Điều 5. Quyền và nghĩa vụ của Bên B", "lúc 09:15 ngày 30/08/2026", "đ) Trực tiếp kinh doanh tại ô",
+            "Điều 6. Vi phạm hợp đồng và xử lý vi phạm", "Bên A không tính lãi và không phạt tiền đối với việc chậm nộp.",
+            "Quá 30 ngày kể từ hạn nộp", "Quá 60 ngày kể từ hạn nộp", "02 ngày làm việc nếu giải trình trực tiếp",
+            "Bên B không bị mất tiền đặt cọc.", "8. Trách nhiệm của Bên A khi vi phạm hợp đồng:",
+            "Điều 7. Chấm dứt hợp đồng và bàn giao lại ô", "Điều 8. Sự kiện bất khả kháng", "Điều 9. Thông báo giữa hai bên",
+            "Điều 10. Khiếu nại và giải quyết tranh chấp", "Điều 11. Điều khoản chung",
             "ĐẠI DIỆN BÊN B", "Trần Thị Ba", "ĐẠI DIỆN BÊN A", "Lê Văn Duyệt",
             "Bản in từ hệ thống StreetBiz lúc 10:00 ngày 08/12/2026. Tình trạng hợp đồng: đang hiệu lực.",
         ];

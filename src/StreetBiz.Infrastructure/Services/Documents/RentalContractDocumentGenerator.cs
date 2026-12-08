@@ -42,7 +42,11 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
             PaymentArticle(body, d);
             LessorArticle(body);
             LesseeArticle(body, d);
+            BreachArticle(body);
             EndingArticle(body);
+            ForceMajeureArticle(body);
+            NoticesArticle(body);
+            DisputesArticle(body);
             CommonArticle(body, d);
 
             body.AppendChild(P(""));
@@ -74,6 +78,10 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
 
         body.AppendChild(P("Căn cứ Bộ luật Dân sự ngày 24 tháng 11 năm 2015;", italic: true));
         body.AppendChild(P("Căn cứ Luật Đường bộ ngày 27 tháng 6 năm 2024;", italic: true));
+        body.AppendChild(P("Căn cứ Điều 77 Luật Trật tự, an toàn giao thông đường bộ ngày 27 tháng 6 năm 2024;", italic: true));
+        body.AppendChild(P(
+            "Căn cứ Điều 21 Nghị định số 165/2024/NĐ-CP ngày 26 tháng 12 năm 2024 của Chính phủ về sử dụng tạm thời lòng " +
+            "đường, vỉa hè vào mục đích khác;", italic: true));
         if (!string.IsNullOrWhiteSpace(d.Slot.RegulationRef))
         {
             body.AppendChild(P($"Căn cứ {d.Slot.RegulationRef.Trim().TrimEnd(';', '.')};", italic: true));
@@ -144,6 +152,10 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
         body.AppendChild(P(string.IsNullOrWhiteSpace(purpose)
             ? "- Mục đích sử dụng: kinh doanh theo ngành, nghề đã đăng ký của Bên B; không sử dụng vào mục đích khác."
             : $"- Mục đích sử dụng: kinh doanh {purpose}; không sử dụng vào mục đích khác."));
+        body.AppendChild(P(
+            "Ô kinh doanh là một phần hè phố thuộc kết cấu hạ tầng đường bộ do Nhà nước quản lý. Hợp đồng này chỉ trao cho " +
+            "Bên B quyền sử dụng tạm thời ô để kinh doanh trong thời hạn thuê, kèm theo giấy phép kinh doanh tại ô (giấy " +
+            "phép QR); không làm phát sinh quyền sở hữu, quyền sử dụng đất hoặc quyền nào khác của Bên B đối với vỉa hè."));
     }
 
     private static void TermArticle(Body body, RentalContractDocumentData d)
@@ -155,6 +167,9 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
             "2. Trước khi hết hạn, Bên B có thể đề nghị gia hạn; việc gia hạn do Bên A xem xét, quyết định. Hợp đồng hết hạn " +
             "mà không được gia hạn thì giấy phép kinh doanh tại ô (giấy phép QR) hết hiệu lực và Bên B không được tiếp tục " +
             "kinh doanh tại ô."));
+        body.AppendChild(P(
+            "3. Giá thuê nêu tại Điều 3 áp dụng cho thời hạn thuê nêu tại khoản 1 Điều này; tiền thuê của thời gian gia hạn " +
+            "được tính theo mức áp dụng tại thời điểm đề nghị gia hạn được duyệt và được bổ sung vào lịch nộp tiền."));
     }
 
     private static void PaymentArticle(Body body, RentalContractDocumentData d)
@@ -214,84 +229,250 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
             "4. Phương thức thanh toán: chuyển khoản vào tài khoản thu phí của Bên A nêu trên (quét mã VietQR trên hệ thống " +
             "StreetBiz), chậm nhất vào hạn nộp của từng kỳ. Khi tiền về tài khoản, hệ thống xác nhận và xuất biên nhận cho Bên B."));
         body.AppendChild(P(
-            "5. Tiền đặt cọc không phải là phí thuê; được Bên A hoàn trả cho Bên B khi hợp đồng kết thúc, sau khi Bên B đã nộp " +
-            "đủ các khoản tiền thuê đến hạn và tiền phạt (nếu có)."));
+            "5. Các kỳ được nộp theo thứ tự: kỳ đến hạn trước phải nộp trước. Hệ thống nhắc Bên B trước hạn nộp 03 ngày. " +
+            "Ngoài các khoản nêu tại Điều này, Bên A không thu của Bên B khoản tiền nào khác theo hợp đồng."));
+        body.AppendChild(P(
+            "6. Tiền đặt cọc chỉ thu một lần ở hợp đồng đầu tiên, không thu lại khi gia hạn; không phải là tiền thuê. Bên A " +
+            "giữ để bảo đảm việc thực hiện hợp đồng và hoàn trả cho Bên B theo khoản 6 Điều 6 khi hợp đồng chấm dứt."));
+        body.AppendChild(P(
+            "7. Khoản tiền Bên B nộp thừa hoặc nộp trùng được Bên A hoàn trả sau khi đối chiếu."));
     }
 
     private static void LessorArticle(Body body)
     {
         Article(body, "Điều 4. Quyền và nghĩa vụ của Bên A");
-        string[] duties =
+        body.AppendChild(P("1. Bên A có các quyền sau:"));
+        Lettered(body,
         [
-            "Bàn giao ô đúng vị trí, kích thước nêu tại Điều 1 và cấp giấy phép kinh doanh tại ô (giấy phép QR) cho Bên B trong thời hạn hợp đồng.",
-            "Bảo đảm các tiện ích kèm theo ô (nếu có) như đã nêu tại Điều 1.",
-            "Thu đủ, đúng các khoản tiền theo Điều 3 và xuất biên nhận cho Bên B.",
-            "Kiểm tra việc sử dụng ô; lập biên bản và xử lý vi phạm theo quy định của pháp luật.",
-            "Xem xét, trả lời đề nghị gia hạn, trả ô, chuyển nhượng quyền thuê, đổi địa chỉ kinh doanh của Bên B.",
-            "Hoàn trả tiền đặt cọc cho Bên B theo khoản 5 Điều 3.",
-            "Thông báo cho Bên B trước ít nhất 30 ngày khi cần thu hồi ô vì mục đích quốc phòng, an ninh, lợi ích công cộng hoặc " +
-            "chỉnh trang đô thị, trừ trường hợp khẩn cấp; khi đó Bên B không phải nộp các kỳ tiền thuê chưa đến hạn.",
-        ];
-        Numbered(body, duties);
+            "Thu đủ, đúng hạn các khoản tiền theo Điều 3.",
+            "Kiểm tra việc sử dụng ô; lập biên bản, yêu cầu Bên B khắc phục và xử lý vi phạm theo hợp đồng này và theo quy " +
+            "định của pháp luật.",
+            "Tạm ngưng hoặc chấm dứt hợp đồng, thu hồi ô trong các trường hợp nêu tại Điều 6 và Điều 7.",
+            "Yêu cầu Bên B bồi thường thiệt hại do Bên B gây ra cho vỉa hè, cây xanh, công trình công cộng.",
+        ]);
+        body.AppendChild(P("2. Bên A có các nghĩa vụ sau:"));
+        Lettered(body,
+        [
+            "Bàn giao ô đúng vị trí, kích thước nêu tại Điều 1 vào ngày bắt đầu thời hạn thuê và cấp giấy phép kinh doanh tại ô " +
+            "(giấy phép QR) cho Bên B trong thời hạn hợp đồng.",
+            "Bảo đảm các tiện ích kèm theo ô (nếu có) như đã nêu tại Điều 1 và quyền sử dụng ô ổn định của Bên B trong thời " +
+            "hạn thuê.",
+            "Xuất biên nhận cho mọi khoản tiền đã thu; không thu khoản nào ngoài Điều 3.",
+            "Xem xét, trả lời đề nghị gia hạn, trả ô, chuyển nhượng quyền thuê, đổi địa chỉ kinh doanh của Bên B trong thời " +
+            "hạn quy định (đề nghị gia hạn: 03 ngày làm việc) và nêu rõ lý do nếu từ chối.",
+            "Trước khi tạm ngưng hoặc chấm dứt hợp đồng do vi phạm, lập biên bản, thông báo cho Bên B và xem xét giải trình " +
+            "của Bên B theo khoản 4 Điều 6.",
+            "Thông báo cho Bên B trước ít nhất 30 ngày khi cần thu hồi ô vì mục đích quốc phòng, an ninh, lợi ích công cộng " +
+            "hoặc chỉnh trang đô thị, trừ trường hợp khẩn cấp.",
+            "Hoàn trả tiền đặt cọc và các khoản tiền phải hoàn cho Bên B đúng thời hạn nêu tại Điều 6 và Điều 7.",
+            "Chỉ sử dụng thông tin cá nhân của Bên B để quản lý hợp đồng và thực hiện nhiệm vụ quản lý nhà nước; bảo vệ thông " +
+            "tin đó theo quy định của pháp luật về bảo vệ dữ liệu cá nhân.",
+        ]);
     }
 
     private static void LesseeArticle(Body body, RentalContractDocumentData d)
     {
         Article(body, "Điều 5. Quyền và nghĩa vụ của Bên B");
+        body.AppendChild(P("1. Bên B có các quyền sau:"));
+        Lettered(body,
+        [
+            "Sử dụng ô để kinh doanh đúng mục đích trong thời hạn hợp đồng.",
+            "Đề nghị gia hạn, trả ô trước hạn, chuyển nhượng quyền thuê, đổi địa chỉ kinh doanh theo quy định của Bên A.",
+            "Được nhận biên nhận cho mọi khoản tiền đã nộp; được hoàn trả tiền đặt cọc và các khoản tiền phải hoàn theo hợp " +
+            "đồng này.",
+            "Được thông báo trước, được giải trình trước khi bị tạm ngưng hoặc chấm dứt hợp đồng; được khiếu nại, khởi kiện " +
+            "theo Điều 10.",
+            "Yêu cầu Bên A bồi thường thiệt hại do Bên A vi phạm hợp đồng gây ra.",
+        ]);
+        body.AppendChild(P("2. Bên B có các nghĩa vụ sau:"));
         if (d.CommitmentsAcceptedAt is { } accepted)
         {
             var at = ToVn(accepted);
             body.AppendChild(P(
                 $"Bên B đã đồng ý các cam kết khi thuê ô trên hệ thống StreetBiz lúc {at:HH:mm} ngày {at:dd/MM/yyyy}; " +
-                "các cam kết đó được ghi tại khoản 3 và khoản 4 dưới đây."));
+                "các cam kết đó được ghi tại các điểm b, c, d dưới đây."));
         }
-        string[] duties =
+        Lettered(body,
         [
-            "Được sử dụng ô để kinh doanh đúng mục đích trong thời hạn hợp đồng; được đề nghị gia hạn, trả ô trước hạn, chuyển " +
-            "nhượng quyền thuê, đổi địa chỉ kinh doanh theo quy định của Bên A.",
-            "Nộp đủ, đúng hạn các khoản tiền theo Điều 3. Hợp đồng còn kỳ tiền thuê quá hạn hoặc tiền phạt chưa nộp thì không " +
-            "được gia hạn, trả ô hoặc chuyển nhượng.",
-            "Kinh doanh đúng vị trí, diện tích, khung giờ được cấp và không lấn chiếm lối đi chung, lòng đường.",
-            "Giữ gìn vệ sinh, tuân thủ quy định về phòng cháy, chữa cháy, an toàn thực phẩm (nếu kinh doanh ăn uống) và quy " +
-            "định của phường.",
+            "Nộp đủ, đúng hạn các khoản tiền theo Điều 3.",
+            "Kinh doanh đúng vị trí, diện tích, khung giờ, ngành hàng được cấp; không lấn chiếm lối đi chung, lòng đường, " +
+            "không che chắn biển báo, trụ nước chữa cháy, lối ra vào nhà dân.",
+            "Giữ gìn vệ sinh, thu gom rác hằng ngày; tuân thủ quy định về phòng cháy, chữa cháy, an toàn thực phẩm (nếu kinh " +
+            "doanh ăn uống), trật tự đô thị và quy định của phường.",
             "Treo giấy phép QR còn hiệu lực tại quầy; với hàng ăn, thức uống thì niêm yết giá và bán đúng giá niêm yết.",
-            "Không xây dựng, lắp đặt công trình cố định, không tự ý cải tạo vỉa hè; không cho thuê lại, cho mượn hoặc chuyển " +
+            "Trực tiếp kinh doanh tại ô (chủ hộ hoặc thành viên hộ kinh doanh); không cho thuê lại, cho mượn hoặc chuyển " +
             "nhượng ô khi chưa được Bên A chấp thuận.",
+            "Không xây dựng, lắp đặt công trình cố định; không tự ý cải tạo, đào, khoan, làm thay đổi kết cấu vỉa hè.",
+            "Tạo điều kiện cho Bên A và cơ quan có thẩm quyền kiểm tra; xuất trình giấy phép QR khi được yêu cầu; khắc phục " +
+            "vi phạm trong thời hạn ghi trong biên bản.",
             "Bồi thường thiệt hại nếu làm hư hỏng vỉa hè, cây xanh, công trình công cộng do lỗi của mình.",
-            "Khi hợp đồng chấm dứt, thu dọn và trả lại mặt bằng sạch sẽ, nguyên trạng cho Bên A.",
-            "Chấp hành pháp luật và tự chịu trách nhiệm về hoạt động kinh doanh của mình.",
-        ];
-        Numbered(body, duties);
+            "Cập nhật trên hệ thống StreetBiz trong thời hạn 05 ngày khi thay đổi số điện thoại, địa chỉ liên hệ hoặc thông tin " +
+            "đăng ký hộ kinh doanh.",
+            "Khi hợp đồng chấm dứt, thu dọn và trả lại mặt bằng sạch sẽ, nguyên trạng cho Bên A theo khoản 4 Điều 7.",
+            "Chấp hành pháp luật, nộp thuế theo quy định và tự chịu trách nhiệm về hoạt động kinh doanh của mình.",
+        ]);
+    }
+
+    private static void BreachArticle(Body body)
+    {
+        Article(body, "Điều 6. Vi phạm hợp đồng và xử lý vi phạm");
+        body.AppendChild(P("1. Bên B chậm nộp tiền:"));
+        Lettered(body,
+        [
+            "Kỳ tiền quá hạn nộp được ghi nhận là quá hạn trên hệ thống và Bên A có thể gửi thông báo nhắc nộp, mỗi ngày " +
+            "không quá một lần. Bên A không tính lãi và không phạt tiền đối với việc chậm nộp.",
+            "Trong thời gian còn kỳ tiền quá hạn hoặc tiền phạt vi phạm hành chính liên quan đến ô chưa nộp, Bên B không được " +
+            "gia hạn, trả ô trước hạn hoặc chuyển nhượng quyền thuê.",
+            "Quá 30 ngày kể từ hạn nộp mà Bên B chưa nộp, dù đã được nhắc ít nhất một lần, Bên A có quyền tạm ngưng hợp đồng " +
+            "cho đến khi Bên B nộp đủ.",
+            "Quá 60 ngày kể từ hạn nộp mà Bên B chưa nộp, Bên A có quyền đơn phương chấm dứt hợp đồng và thu hồi ô.",
+        ]);
+        body.AppendChild(P(
+            "2. Bên B vi phạm nghĩa vụ về sử dụng ô (kinh doanh sai vị trí, vượt diện tích, ngoài khung giờ, sai ngành hàng, " +
+            "lấn chiếm lối đi, không giữ vệ sinh, không treo giấy phép QR và các nghĩa vụ khác tại khoản 2 Điều 5):"));
+        Lettered(body,
+        [
+            "Lần đầu: Bên A nhắc nhở hoặc lập biên bản, ghi rõ hành vi và thời hạn khắc phục.",
+            "Không khắc phục trong thời hạn ghi trong biên bản hoặc tái phạm: Bên A có quyền tạm ngưng hợp đồng.",
+            "Tiếp tục vi phạm sau khi đã bị tạm ngưng, hoặc số lần vi phạm trong kỳ theo dõi đạt ngưỡng xem xét thu hồi do " +
+            "Bên A công bố: Bên A có quyền đơn phương chấm dứt hợp đồng và thu hồi ô.",
+        ]);
+        body.AppendChild(P(
+            "3. Bên A có quyền đơn phương chấm dứt hợp đồng và thu hồi ô ngay sau khi lập biên bản, không phải qua các bước " +
+            "tại khoản 2, nếu Bên B có một trong các vi phạm nghiêm trọng sau:"));
+        Lettered(body,
+        [
+            "Cho thuê lại, cho mượn hoặc chuyển nhượng ô khi chưa được Bên A chấp thuận.",
+            "Xây dựng công trình cố định hoặc tự ý làm thay đổi kết cấu vỉa hè.",
+            "Kinh doanh hàng hóa, dịch vụ bị pháp luật cấm tại ô.",
+            "Dùng giấy tờ giả hoặc kê khai gian dối để được thuê ô.",
+            "Gây mất an toàn giao thông, cháy, nổ hoặc mất an toàn thực phẩm gây hậu quả nghiêm trọng.",
+            "Tiếp tục kinh doanh tại ô trong thời gian hợp đồng bị tạm ngưng.",
+            "Giấy phép kinh doanh tại ô bị thu hồi theo quyết định của cơ quan có thẩm quyền.",
+        ]);
+        body.AppendChild(P(
+            "4. Trước khi tạm ngưng hoặc chấm dứt hợp đồng do vi phạm, Bên A lập biên bản hoặc thông báo nêu rõ hành vi, căn " +
+            "cứ và biện pháp dự kiến. Bên B có quyền giải trình trong thời hạn 02 ngày làm việc nếu giải trình trực tiếp, 05 ngày " +
+            "làm việc nếu giải trình bằng văn bản, kể từ ngày nhận; Bên A xem xét giải trình rồi mới quyết định, trừ trường " +
+            "hợp phải ngăn chặn ngay hành vi gây nguy hiểm."));
+        body.AppendChild(P(
+            "5. Trong thời gian hợp đồng bị tạm ngưng, giấy phép QR không có hiệu lực và Bên B không được kinh doanh tại ô. " +
+            "Thời gian tạm ngưng do lỗi của Bên B vẫn tính vào thời hạn thuê và Bên B vẫn phải nộp tiền thuê, trừ khi Bên A " +
+            "quyết định khác. Hợp đồng được tiếp tục khi Bên B đã khắc phục xong vi phạm."));
+        body.AppendChild(P(
+            "6. Tiền đặt cọc khi hợp đồng chấm dứt: Bên A chỉ được khấu trừ vào tiền đặt cọc (a) tiền thuê và các khoản thu " +
+            "theo Điều 3 còn nợ; (b) chi phí khôi phục mặt bằng, bồi thường thiệt hại đã được lập biên bản. Phần còn lại " +
+            "được hoàn trả cho Bên B trong thời hạn 15 ngày kể từ ngày Bên B bàn giao lại ô. Ngoài các khoản khấu trừ này, " +
+            "Bên B không bị mất tiền đặt cọc. Tiền phạt vi phạm hành chính do Bên B nộp vào Kho bạc Nhà nước theo quyết định " +
+            "xử phạt, không khấu trừ vào tiền đặt cọc."));
+        body.AppendChild(P(
+            "7. Khi hợp đồng chấm dứt do vi phạm của Bên B, tiền thuê đã nộp cho kỳ đang sử dụng không được hoàn lại; các kỳ " +
+            "chưa đến không phải nộp."));
+        body.AppendChild(P("8. Trách nhiệm của Bên A khi vi phạm hợp đồng:"));
+        Lettered(body,
+        [
+            "Bàn giao ô chậm: Bên B không phải nộp tiền thuê cho những ngày chưa được bàn giao; quá 15 ngày, Bên B có quyền " +
+            "chấm dứt hợp đồng và được hoàn lại toàn bộ tiền đã nộp.",
+            "Ô không sử dụng được do lỗi của Bên A hoặc tiện ích kèm theo ô bị cắt mà không khắc phục: Bên B được giảm trừ " +
+            "tiền thuê tương ứng với số ngày không sử dụng được.",
+            "Thu hồi ô, tạm ngưng hoặc chấm dứt hợp đồng không thuộc các trường hợp của hợp đồng này: Bên A hoàn lại tiền " +
+            "thuê đã nộp cho thời gian chưa sử dụng, hoàn tiền đặt cọc và bồi thường thiệt hại thực tế cho Bên B theo quy " +
+            "định của pháp luật.",
+            "Chậm hoàn trả tiền đặt cọc hoặc khoản tiền phải hoàn: Bên A trả lãi trên số tiền chậm trả theo quy định của Bộ " +
+            "luật Dân sự.",
+        ]);
+        body.AppendChild(P(
+            "9. Hành vi vi phạm đồng thời là vi phạm hành chính thì còn bị xử lý theo pháp luật về xử lý vi phạm hành chính " +
+            "(cảnh cáo, phạt tiền theo biểu mức phạt do Bên A công bố, đình chỉ giấy phép có thời hạn, tạm giữ hoặc tịch thu " +
+            "tang vật). Tiền phạt được nộp vào Kho bạc Nhà nước. Việc xử lý theo hợp đồng này không thay thế việc xử phạt " +
+            "vi phạm hành chính và ngược lại."));
     }
 
     private static void EndingArticle(Body body)
     {
-        Article(body, "Điều 6. Chấm dứt hợp đồng");
-        body.AppendChild(P("Hợp đồng chấm dứt trong các trường hợp sau:"));
-        Numbered(body,
+        Article(body, "Điều 7. Chấm dứt hợp đồng và bàn giao lại ô");
+        body.AppendChild(P("1. Hợp đồng chấm dứt trong các trường hợp sau:"));
+        Lettered(body,
         [
             "Hết thời hạn thuê mà không được gia hạn.",
             "Bên B trả ô trước thời hạn sau khi đã nộp đủ các khoản tiền đến hạn; các kỳ tiền thuê chưa đến hạn không phải nộp.",
             "Quyền thuê được chuyển nhượng cho hộ kinh doanh khác và được Bên A phê duyệt.",
-            "Bên B vi phạm nghiêm trọng nghĩa vụ tại Điều 5, hoặc giấy phép kinh doanh tại ô bị thu hồi theo quyết định của " +
-            "cơ quan có thẩm quyền.",
-            "Bên A thu hồi ô theo khoản 7 Điều 4.",
+            "Bên A đơn phương chấm dứt hợp đồng theo Điều 6.",
+            "Bên B đơn phương chấm dứt hợp đồng theo điểm a khoản 8 Điều 6.",
+            "Bên A thu hồi ô vì mục đích quốc phòng, an ninh, lợi ích công cộng hoặc chỉnh trang đô thị.",
+            "Một bên chấm dứt hợp đồng do sự kiện bất khả kháng theo Điều 8.",
+            "Hộ kinh doanh chấm dứt hoạt động; chủ hộ chết mà không có thành viên hộ tiếp tục kinh doanh được Bên A chấp thuận.",
+        ]);
+        body.AppendChild(P(
+            "2. Khi Bên A thu hồi ô theo điểm e khoản 1, Bên B không phải nộp các kỳ chưa đến hạn; được hoàn lại tiền thuê đã " +
+            "nộp tương ứng với số ngày chưa sử dụng và toàn bộ tiền đặt cọc sau khi khấu trừ theo khoản 6 Điều 6; được Bên A " +
+            "ưu tiên xem xét bố trí ô khác nếu còn ô phù hợp."));
+        body.AppendChild(P(
+            "3. Khi hợp đồng chấm dứt, giấy phép QR hết hiệu lực. Các nghĩa vụ thanh toán đã đến hạn và nghĩa vụ bồi thường " +
+            "phát sinh trước ngày chấm dứt vẫn phải được thực hiện."));
+        body.AppendChild(P(
+            "4. Bàn giao lại ô: trong thời hạn 03 ngày kể từ ngày hợp đồng chấm dứt, Bên B tháo dỡ, di dời toàn bộ quầy hàng, " +
+            "vật dụng và trả lại mặt bằng sạch sẽ, nguyên trạng. Quá thời hạn này, Bên A có quyền tổ chức tháo dỡ, di dời, " +
+            "lập biên bản kiểm kê tài sản; chi phí do Bên B chịu. Tài sản Bên B không nhận lại trong 30 ngày kể từ ngày được " +
+            "thông báo được xử lý theo quy định của pháp luật."));
+    }
+
+    private static void ForceMajeureArticle(Body body)
+    {
+        Article(body, "Điều 8. Sự kiện bất khả kháng");
+        Numbered(body,
+        [
+            "Sự kiện bất khả kháng là sự kiện xảy ra khách quan, không thể lường trước và không thể khắc phục được dù đã áp " +
+            "dụng mọi biện pháp cần thiết, như bão, lũ, dịch bệnh, cấm đường, thi công công trình công cộng hoặc yêu cầu " +
+            "của cơ quan có thẩm quyền làm cho ô không sử dụng được.",
+            "Bên gặp sự kiện bất khả kháng thông báo cho bên kia trong thời hạn 03 ngày và không phải chịu trách nhiệm về " +
+            "việc không thực hiện được nghĩa vụ trong thời gian đó.",
+            "Bên B không sử dụng được ô từ 07 ngày liên tục trở lên do sự kiện bất khả kháng thì được Bên A kéo dài thời hạn " +
+            "thuê tương ứng hoặc giảm trừ tiền thuê của số ngày không sử dụng được.",
+            "Sự kiện bất khả kháng kéo dài quá 30 ngày thì mỗi bên có quyền chấm dứt hợp đồng mà không phải bồi thường; Bên B " +
+            "được hoàn lại tiền thuê đã nộp cho thời gian chưa sử dụng và tiền đặt cọc theo khoản 6 Điều 6.",
+        ]);
+    }
+
+    private static void NoticesArticle(Body body)
+    {
+        Article(body, "Điều 9. Thông báo giữa hai bên");
+        Numbered(body,
+        [
+            "Thông báo, nhắc nộp tiền, biên bản và quyết định liên quan đến hợp đồng được gửi qua tài khoản của Bên B trên hệ " +
+            "thống StreetBiz, đồng thời có thể gửi qua số điện thoại, thư điện tử hoặc địa chỉ liên hệ ghi ở phần đầu hợp " +
+            "đồng.",
+            "Thông báo được coi là đã nhận khi hiển thị trong tài khoản của Bên B trên hệ thống StreetBiz hoặc khi được giao " +
+            "tới địa chỉ liên hệ. Quyết định tạm ngưng, chấm dứt hợp đồng, thu hồi ô còn được giao bằng văn bản cho Bên B.",
+            "Bên B gửi đề nghị, giải trình, phản ánh cho Bên A qua hệ thống StreetBiz hoặc bằng văn bản tại trụ sở Bên A.",
+        ]);
+    }
+
+    private static void DisputesArticle(Body body)
+    {
+        Article(body, "Điều 10. Khiếu nại và giải quyết tranh chấp");
+        Numbered(body,
+        [
+            "Bên B có quyền giải trình, khiếu nại, tố cáo, khởi kiện đối với quyết định xử phạt vi phạm hành chính và quyết " +
+            "định hành chính khác của Bên A theo quy định của pháp luật. Quyết định xử phạt bị hủy sau khi Bên B đã nộp " +
+            "phạt thì tiền phạt được hoàn trả theo quy định.",
+            "Tranh chấp về việc thực hiện hợp đồng được giải quyết trước hết bằng thương lượng, hòa giải; không thương lượng " +
+            "được thì mỗi bên có quyền yêu cầu Tòa án có thẩm quyền giải quyết.",
+            "Trong thời gian giải quyết tranh chấp, hai bên tiếp tục thực hiện các nghĩa vụ không có tranh chấp.",
         ]);
     }
 
     private static void CommonArticle(Body body, RentalContractDocumentData d)
     {
-        Article(body, "Điều 7. Điều khoản chung");
+        Article(body, "Điều 11. Điều khoản chung");
         Numbered(body,
         [
-            "Hai bên tạo điều kiện cho nhau thực hiện hợp đồng. Bên nào vi phạm các điều khoản đã thỏa thuận mà gây thiệt hại " +
-            "cho bên kia thì phải bồi thường theo quy định của pháp luật.",
-            "Hành vi vi phạm hành chính trong quá trình sử dụng ô được xử lý theo pháp luật về xử lý vi phạm hành chính; Bên B " +
-            "có quyền giải trình, khiếu nại theo quy định.",
-            "Tranh chấp phát sinh được giải quyết trước hết bằng thương lượng, hòa giải; không thương lượng được thì mỗi bên có " +
-            "quyền yêu cầu Tòa án có thẩm quyền giải quyết.",
-            "Việc gia hạn, chuyển nhượng quyền thuê, đổi địa chỉ kinh doanh được thực hiện và lưu trên hệ thống StreetBiz, là " +
-            "bộ phận không tách rời của hợp đồng này.",
+            "Hai bên cam kết thực hiện đúng hợp đồng và tạo điều kiện cho nhau thực hiện hợp đồng.",
+            "Việc gia hạn, chuyển nhượng quyền thuê, đổi địa chỉ kinh doanh, tạm ngưng và chấm dứt hợp đồng được thực hiện và " +
+            "lưu trên hệ thống StreetBiz, là bộ phận không tách rời của hợp đồng này. Việc sửa đổi, bổ sung khác phải được " +
+            "hai bên lập thành văn bản.",
+            "Nội dung nào của hợp đồng trái với quy định của pháp luật thì thực hiện theo quy định của pháp luật; các nội dung " +
+            "còn lại vẫn có hiệu lực. Những nội dung hợp đồng chưa quy định được thực hiện theo quy định của pháp luật.",
             $"Hợp đồng có hiệu lực từ ngày {d.StartDate:dd/MM/yyyy}, được lập thành 02 bản có giá trị pháp lý như nhau, mỗi " +
             "bên giữ 01 bản.",
         ]);
@@ -310,6 +491,17 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
             body.AppendChild(P($"{i + 1}. {items[i]}"));
         }
     }
+
+    private static void Lettered(Body body, IReadOnlyList<string> items)
+    {
+        for (var i = 0; i < items.Count; i++)
+        {
+            body.AppendChild(P($"{Letters[i]}) {items[i]}"));
+        }
+    }
+
+    /// <summary>The Vietnamese point letters (a, b, c, d, đ, e, g, h, ...): no f, đ after d.</summary>
+    private static readonly string[] Letters = ["a", "b", "c", "d", "đ", "e", "g", "h", "i", "k", "l", "m", "n"];
 
     /// <summary>"Phường Hải Châu" signs as "Ủy ban nhân dân phường Hải Châu"; a name already naming the UBND is kept.</summary>
     public static string WardAuthority(string wardName)
