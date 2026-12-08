@@ -200,6 +200,30 @@ public sealed class WardComplianceController(ISender sender) : ControllerBase
         CancellationToken ct) =>
         Ok(await sender.Send(new ReturnViolationExhibitCommand(id, exhibitId, request), ct));
 
+    /// <summary>Điều 125 khoản 2: the hold decision for exhibits held without one.</summary>
+    [HttpPost("violations/{id:long}/exhibits/hold-decision")]
+    public async Task<ActionResult<WardViolationDetailDto>> DecideExhibitHold(
+        long id,
+        ExhibitHoldDecisionRequest request,
+        CancellationToken ct) =>
+        Ok(await sender.Send(new DecideExhibitHoldCommand(id, request), ct));
+
+    /// <summary>Điều 125 khoản 8: a decision extending the hold.</summary>
+    [HttpPost("violations/{id:long}/exhibits/extend-hold")]
+    public async Task<ActionResult<WardViolationDetailDto>> ExtendExhibitHold(
+        long id,
+        ExtendExhibitHoldRequest request,
+        CancellationToken ct) =>
+        Ok(await sender.Send(new ExtendExhibitHoldCommand(id, request), ct));
+
+    /// <summary>Điều 125 khoản 9: the biên bản tạm giữ of an exhibit held after the record, as .docx.</summary>
+    [HttpGet("violations/{id:long}/exhibits/{exhibitId:long}/document")]
+    public async Task<IActionResult> GetExhibitHoldDocument(long id, long exhibitId, CancellationToken ct)
+    {
+        var doc = await sender.Send(new GenerateExhibitHoldDocumentQuery(id, exhibitId), ct);
+        return File(doc.Content, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", doc.FileName);
+    }
+
     [HttpPost("violations/{id:long}/sanction")]
     public async Task<ActionResult<WardViolationDetailDto>> SanctionViolation(
         long id,

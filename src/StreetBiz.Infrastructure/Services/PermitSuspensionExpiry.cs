@@ -21,8 +21,9 @@ public sealed class PermitSuspensionExpiryOptions
 }
 
 /// <summary>
-/// Điều 25 Luật XLVPHC: a permit suspended for a set time (1-24 months) is back in force the day
-/// after its last day. Lifts every such suspension that has run out -- the permit and its contract
+/// A permit suspended for a set time (1-24 months) -- by a sanction decision's tước quyền sử dụng
+/// giấy phép (Điều 25 Luật XLVPHC) or by the ward's own suspension as the permit's issuer -- is
+/// back in force the day after its last day. Lifts every such suspension that has run out -- the permit and its contract
 /// return to ACTIVE -- and tells the household. A suspension with no last day is left to the ward.
 /// Idempotent: a lifted permit is no longer SUSPENDED, so it is not picked up again.
 /// </summary>

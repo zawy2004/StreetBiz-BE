@@ -17,6 +17,7 @@ public partial class StreetBizDbContext
         {
             entity.Property(e => e.sanction_form).HasMaxLength(20).HasDefaultValue("FINE");
             entity.Property(e => e.warning_reason).HasMaxLength(500);
+            entity.Property(e => e.permit_suspension_reason).HasMaxLength(500);
         });
 
         builder.Entity<ViolationExhibit>(entity =>
@@ -28,6 +29,17 @@ public partial class StreetBizDbContext
             entity.Property(e => e.quantity).HasColumnType("decimal(18, 2)");
             entity.Property(e => e.unit).HasMaxLength(30);
             entity.Property(e => e.photo_url).HasMaxLength(500);
+            entity.Property(e => e.condition_note).HasMaxLength(300);
+            entity.Property(e => e.hold_ground).HasMaxLength(20);
+            entity.Property(e => e.unsealed_reason).HasMaxLength(300);
+            entity.Property(e => e.witness_name).HasMaxLength(150);
+            entity.Property(e => e.hold_decision_number).HasMaxLength(50);
+            entity.Property(e => e.hold_decider_role)
+                .HasMaxLength(30)
+                .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
+            entity.Property(e => e.hold_extension_ground).HasMaxLength(30);
+            entity.Property(e => e.hold_extension_decision_number).HasMaxLength(50);
+            entity.Property(e => e.hold_extension_reason).HasMaxLength(500);
             entity.Property(e => e.exhibit_status).HasMaxLength(20).HasDefaultValue("HELD");
             entity.Property(e => e.held_at).HasDefaultValueSql("(sysutcdatetime())");
             entity.Property(e => e.holder_role)

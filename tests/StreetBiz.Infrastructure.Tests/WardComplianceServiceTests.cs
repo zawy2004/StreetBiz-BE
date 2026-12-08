@@ -483,6 +483,52 @@ public sealed partial class WardComplianceServiceTests
         Assert.Contains("Bày bán ngoài ranh giới ô", text);
     }
 
+    [Fact]
+    public async Task The_bien_ban_follows_form_01_item_by_item()
+    {
+        using var f = await Fixture.Create();
+        var service = f.NewService();
+        await service.RecordViolationAsync(f.Actor, new RecordWardViolationRequest(
+            null, 100, 10, "UNAUTHORIZED_BUSINESS_USE", "Bày bán ngoài ranh giới ô", null), default);
+        long violationId;
+        using (var read = f.NewDb()) violationId = (await read.Violations.SingleAsync()).violation_id;
+
+        var doc = await service.GenerateViolationDocumentAsync(f.Actor, violationId, default);
+
+        using var stream = new MemoryStream(doc.Content);
+        using var word = WordprocessingDocument.Open(stream, false);
+        var text = word.MainDocumentPart!.Document!.Body!.InnerText;
+        string[] items =
+        [
+            "Mẫu biên bản số 01", "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", "BIÊN BẢN VI PHẠM HÀNH CHÍNH", "Căn cứ:",
+            "1. Người có thẩm quyền lập biên bản:", "2. Với sự chứng kiến của:", "3. Người phiên dịch:",
+            "Tiến hành lập biên bản vi phạm hành chính đối với ông (bà) có tên sau đây:",
+            "2. Đã có các hành vi vi phạm hành chính:", "3. Quy định tại:", "4. Cá nhân/tổ chức bị thiệt hại (nếu có):",
+            "5. Ý kiến trình bày của cá nhân vi phạm:", "6. Ý kiến trình bày của đại diện chính quyền, người chứng kiến (nếu có):",
+            "7. Ý kiến trình bày của cá nhân/tổ chức bị thiệt hại (nếu có):",
+            "8. Chúng tôi đã yêu cầu cá nhân vi phạm chấm dứt ngay hành vi vi phạm.",
+            "9. Các biện pháp ngăn chặn và bảo đảm xử lý vi phạm hành chính được áp dụng, gồm:",
+            "10. Quyền và thời hạn giải trình:", "11. Yêu cầu ông (bà)", "Biên bản lập xong hồi",
+            "CÁ NHÂN/NGƯỜI ĐẠI DIỆN CỦA TỔ CHỨC VI PHẠM", "NGƯỜI LẬP BIÊN BẢN", "ĐẠI DIỆN CHÍNH QUYỀN",
+            "NGƯỜI PHIÊN DỊCH", "NGƯỜI CHỨNG KIẾN", "NGƯỜI NHẬN BIÊN BẢN",
+        ];
+        var at = 0;
+        foreach (var item in items)
+        {
+            var next = text.IndexOf(item, at, StringComparison.Ordinal);
+            Assert.True(next >= 0, $"Missing or out of order: {item}");
+            at = next + item.Length;
+        }
+        Assert.Contains("Kết quả tuần tra, kiểm tra thực tế tại hiện trường", text);
+
+        // Thể thức: A4, Times New Roman 13.
+        var size = word.MainDocumentPart.Document.Body.Elements<DocumentFormat.OpenXml.Wordprocessing.SectionProperties>().Single().GetFirstChild<DocumentFormat.OpenXml.Wordprocessing.PageSize>()!;
+        Assert.Equal((11906U, 16838U), (size.Width!.Value, size.Height!.Value));
+        var defaults = word.MainDocumentPart.StyleDefinitionsPart!.Styles!.DocDefaults!.RunPropertiesDefault!.RunPropertiesBaseStyle!;
+        Assert.Equal("Times New Roman", defaults.RunFonts!.Ascii!.Value);
+        Assert.Equal("26", defaults.FontSize!.Val!.Value);
+    }
+
     [Theory]
     [InlineData("docx")]
     [InlineData("pdf")]
@@ -2548,9 +2594,11 @@ public sealed partial class WardComplianceServiceTests
         Assert.Contains("Nghề nghiệp: Bảo vệ tổ dân phố", text);
         Assert.Contains("Địa chỉ: 5 Hùng Vương", text);
         Assert.Contains("Yêu cầu thu dọn bàn ghế ngay", text);
-        Assert.Contains("Đã nhận giải trình", text);
-        Assert.Contains("Tôi xin khắc phục ngay.", text);
-        Assert.Contains("Biên bản đã giao trực tiếp cho Chủ hộ A", text);
+        // The explanation itself is not part of Mẫu 01; the record states the right to give one.
+        Assert.Contains("10. Quyền và thời hạn giải trình: Trong thời hạn 05 ngày làm việc", text);
+        Assert.Contains("có quyền gửi văn bản giải trình đến", text);
+        Assert.DoesNotContain("Tôi xin khắc phục ngay.", text);
+        Assert.Contains("Biên bản đã giao trực tiếp cho Chủ hộ A là cá nhân vi phạm", text);
     }
 
     [Fact]

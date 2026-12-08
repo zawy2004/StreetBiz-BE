@@ -200,9 +200,11 @@ public sealed record WardPermitActionRequest(
     /// banner -- recorded in the AuditLog detail so there is a clear trail distinguishing a
     /// policy-driven revoke from one based on the officer's own independent judgement.</summary>
     bool BasedOnComplianceThreshold = false,
-    /// <summary>SUSPEND only: how long the suspension runs, 1-24 months (Điều 25 Luật XLVPHC).
-    /// The permit is back in force the day after the last day. Null suspends it until the ward
-    /// lifts it (an administrative measure, not a sanction with a term).</summary>
+    /// <summary>SUSPEND only: how long the ward, as the issuer of the permit, suspends it,
+    /// 1-24 months. The permit is back in force the day after the last day. Null suspends it
+    /// until the ward lifts it. This is a management measure of the issuing authority under the
+    /// slot-leasing rules, not the tước-giấy-phép sanction of Điều 25 Luật XLVPHC, which only a
+    /// sanction decision imposes (<see cref="SanctionWardViolationRequest.PermitSuspensionMonths"/>).</summary>
     int? SuspensionMonths = null);
 #endregion
 
@@ -212,7 +214,13 @@ public sealed record PenaltyScheduleItemDto(
     string ViolationType,
     string ViolationTypeName,
     decimal PenaltyAmount,
-    string? LegalBasis);
+    string? LegalBasis,
+    /// <summary>What the decree allows for this behaviour besides the fine: a warning (Điều 22),
+    /// a tước-giấy-phép frame in months (Điều 25, both or neither), confiscation (Điều 26).</summary>
+    bool AllowsWarning = false,
+    int? PermitSuspensionMinMonths = null,
+    int? PermitSuspensionMaxMonths = null,
+    bool AllowsConfiscation = false);
 
 /// <summary>
 /// The violator's identity block on Mẫu 01 (họ tên, ngày sinh, số định danh, nơi ở...) is never
@@ -249,13 +257,40 @@ public sealed record RecordWardViolationRequest(
     /// Each stays HELD until the sanction decision confiscates it or gives it back.</summary>
     IReadOnlyList<ViolationExhibitInput>? Exhibits = null);
 
-/// <summary>One exhibit as written on the record: what it is, how many, of what unit, and its
-/// photo (a file the officer uploaded).</summary>
+/// <summary>
+/// One exhibit as held (Điều 125 Luật XLVPHC): what it is, how many, of what unit, its condition
+/// (khoản 9), the ground for holding it (khoản 1: VERIFY, PREVENT or ENFORCE), whether it was
+/// sealed in the violator's presence or why not (khoản 3), and its photo (a file the officer
+/// uploaded). Held after the record: signed by the violator, or by the witness named.
+/// </summary>
 public sealed record ViolationExhibitInput(
     string Description,
     decimal Quantity,
     string Unit,
-    string? PhotoUrl = null);
+    string? PhotoUrl = null,
+    string? Condition = null,
+    string? HoldGround = null,
+    bool Sealed = false,
+    string? UnsealedReason = null,
+    bool? ViolatorSigned = null,
+    string? WitnessName = null);
+
+/// <summary>
+/// Điều 125 khoản 2 and 8: the hold decision of a holder of the power to hold for exhibits an
+/// officer held without one, issued within 24 hours of the hold.
+/// </summary>
+public sealed record ExhibitHoldDecisionRequest(string DecisionNumber, IReadOnlyList<long> ExhibitIds);
+
+/// <summary>
+/// Điều 125 khoản 8: a decision extending the hold to <paramref name="Until"/>, at most 1 month
+/// from the day held on EXPLANATION_OR_VERIFICATION, 2 months on COMPLEX.
+/// </summary>
+public sealed record ExtendExhibitHoldRequest(
+    IReadOnlyList<long> ExhibitIds,
+    string Ground,
+    DateOnly Until,
+    string DecisionNumber,
+    string Reason);
 
 /// <summary>Gives back an exhibit held by mistake, before the sanction decision.</summary>
 public sealed record ReturnViolationExhibitRequest(string Note);
@@ -269,7 +304,25 @@ public sealed record ViolationExhibitDto(
     string Status,
     DateTime HeldAt,
     DateTime? ResolvedAt,
-    string? ResolutionNote);
+    string? ResolutionNote,
+    string Condition,
+    string HoldGround,
+    bool Sealed,
+    string? UnsealedReason,
+    bool HeldWithRecord,
+    bool? ViolatorSigned,
+    string? WitnessName,
+    /// <summary>The last day of the hold (7 working days from the day held, or as extended).</summary>
+    DateOnly HoldUntil,
+    string? HoldDecisionNumber,
+    DateTime? HoldDecidedAt,
+    string? HoldExtensionGround,
+    string? HoldExtensionDecisionNumber,
+    string? HoldExtensionReason,
+    /// <summary>Still held, with no hold decision more than 24 hours after the hold: to be given back at once.</summary>
+    bool HoldDecisionOverdue,
+    /// <summary>Still held after the last day of the hold: to be given back unless extended.</summary>
+    bool HoldExpired);
 
 public sealed record RecordExplanationRequest(string Content);
 
@@ -306,12 +359,17 @@ public sealed record SanctionWardViolationRequest(
     /// needs <see cref="WarningReason"/> (first, minor violation, mitigating circumstances).</summary>
     string SanctionForm = "FINE",
     string? WarningReason = null,
-    /// <summary>Additional sanction (Điều 25): suspend the contract's permit for 1-24 months from
-    /// today. Null imposes none. Needs a record against a contract with a permit in force.</summary>
+    /// <summary>Additional sanction (Điều 25): suspend the contract's permit for a number of
+    /// months inside the rate row's frame, from today. Null imposes none. Needs a record against
+    /// a contract with a permit in force. A term other than the frame's middle needs
+    /// <see cref="PermitSuspensionReason"/> (mitigating or aggravating circumstances).</summary>
     int? PermitSuspensionMonths = null,
-    /// <summary>Additional sanction (Điều 26): the held exhibits this decision confiscates. Every
-    /// other exhibit still held is given back by the same decision.</summary>
-    IReadOnlyList<long>? ConfiscatedExhibitIds = null);
+    /// <summary>Additional sanction (Điều 26): the held exhibits this decision confiscates, each
+    /// under a hold decision, and only for a serious violation committed intentionally
+    /// (<see cref="ConfiscationIntentional"/>). Every other exhibit still held is given back.</summary>
+    IReadOnlyList<long>? ConfiscatedExhibitIds = null,
+    string? PermitSuspensionReason = null,
+    bool ConfiscationIntentional = false);
 
 public sealed record WardViolationListItemDto(
     long ViolationId,
@@ -380,7 +438,11 @@ public sealed record WardViolationDetailDto(
     int? PermitSuspensionMonths = null,
     /// <summary>The last day of the permit's current suspension, when it has a term.</summary>
     DateOnly? PermitSuspendedUntil = null,
-    IReadOnlyList<ViolationExhibitDto>? Exhibits = null);
+    IReadOnlyList<ViolationExhibitDto>? Exhibits = null,
+    string? PermitSuspensionReason = null,
+    /// <summary>Điều 22: the violator was 14 to under 16 on the day of the violation, so a
+    /// warning may be given whatever the rate row allows.</summary>
+    bool ViolatorIsMinorForWarning = false);
 
 /// <summary>Advisory only -- never blocks or auto-triggers anything (BR-41). Null thresholds
 /// mean the ward has not configured that part of the policy, so that half of the flag never
@@ -618,6 +680,12 @@ public interface IWardComplianceService
     Task<WardViolationDetailDto> AddExhibitAsync(WardActor actor, long violationId, ViolationExhibitInput request, CancellationToken ct);
     /// <summary>Gives back an exhibit held by mistake, before the decision.</summary>
     Task<WardViolationDetailDto> ReturnExhibitAsync(WardActor actor, long violationId, long exhibitId, ReturnViolationExhibitRequest request, CancellationToken ct);
+    /// <summary>Điều 125 khoản 2: the hold decision for exhibits held without one (sanction authority only).</summary>
+    Task<WardViolationDetailDto> DecideExhibitHoldAsync(WardActor actor, long violationId, ExhibitHoldDecisionRequest request, CancellationToken ct);
+    /// <summary>Điều 125 khoản 8: extends the hold of exhibits under a hold decision (sanction authority only).</summary>
+    Task<WardViolationDetailDto> ExtendExhibitHoldAsync(WardActor actor, long violationId, ExtendExhibitHoldRequest request, CancellationToken ct);
+    /// <summary>Điều 125 khoản 9: the biên bản tạm giữ of an exhibit held after the record, as .docx.</summary>
+    Task<WardViolationDocumentDto> GenerateExhibitHoldDocumentAsync(WardActor actor, long violationId, long exhibitId, CancellationToken ct);
     /// <summary>Fills Mẫu biên bản số 01 (Điều 58 Luật XLVPHC, NĐ 118/2021/NĐ-CP) with this
     /// violation's recorded data and returns it as a downloadable .docx.</summary>
     Task<WardViolationDocumentDto> GenerateViolationDocumentAsync(WardActor actor, long violationId, CancellationToken ct);

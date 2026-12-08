@@ -39,6 +39,8 @@ public partial class Penalty
 
     public int? permit_suspension_months { get; set; }
 
+    public string? permit_suspension_reason { get; set; }
+
     public DateTime created_at { get; set; }
 
     public DateTime? paid_at { get; set; }

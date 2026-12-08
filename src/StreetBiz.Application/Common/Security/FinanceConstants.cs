@@ -61,7 +61,10 @@ public static class SanctionForms
     public static bool IsValid(string? value) => value is Warning or Fine;
 }
 
-/// <summary>Bounds of a permit suspension as a sanction (Điều 25 Luật XLVPHC: 1 to 24 months).</summary>
+/// <summary>
+/// Bounds of a timed permit suspension, 1 to 24 months: the outer limits of a tước-giấy-phép
+/// frame (Điều 25 Luật XLVPHC) and of the ward's own suspension of the permit it issued.
+/// </summary>
 public static class PermitSuspensionTerms
 {
     public const int MinMonths = 1;
@@ -69,6 +72,19 @@ public static class PermitSuspensionTerms
 
     /// <summary>The last day of a suspension of <paramref name="months"/> months starting on <paramref name="from"/>.</summary>
     public static DateOnly LastDay(DateOnly from, int months) => from.AddMonths(months).AddDays(-1);
+
+    /// <summary>
+    /// Điều 25 khoản 2: the term is the middle of the frame. A frame with no whole middle
+    /// (e.g. 1-2 months) is rounded down, in the violator's favour.
+    /// </summary>
+    public static int Midpoint(int minMonths, int maxMonths) => (minMonths + maxMonths) / 2;
+}
+
+/// <summary>Điều 22 Luật XLVPHC: anyone aged 14 to under 16 at the violation may be warned for any violation.</summary>
+public static class MinorWarningAge
+{
+    public static bool Applies(DateOnly? dateOfBirth, DateOnly violationDate) =>
+        dateOfBirth is { } dob && dob.AddYears(14) <= violationDate && violationDate < dob.AddYears(16);
 }
 
 /// <summary>ViolationExhibits.exhibit_status (Điều 125-126 Luật XLVPHC).</summary>
@@ -77,6 +93,40 @@ public static class ExhibitStatuses
     public const string Held = "HELD";
     public const string Confiscated = "CONFISCATED";
     public const string Returned = "RETURNED";
+}
+
+/// <summary>ViolationExhibits.hold_ground: why the things are held (Điều 125 khoản 1 Luật XLVPHC).</summary>
+public static class ExhibitHoldGrounds
+{
+    /// <summary>Điểm a: to verify facts the decision rests on.</summary>
+    public const string Verify = "VERIFY";
+    /// <summary>Điểm b: to stop the violation at once.</summary>
+    public const string Prevent = "PREVENT";
+    /// <summary>Điểm c: to secure the carrying out of the sanction decision.</summary>
+    public const string Enforce = "ENFORCE";
+
+    public static bool IsValid(string? value) => value is Verify or Prevent or Enforce;
+}
+
+/// <summary>Time limits of a hold (Điều 125 khoản 2 and 8 Luật XLVPHC).</summary>
+public static class ExhibitHoldTerms
+{
+    /// <summary>Working days a hold lasts without an extension.</summary>
+    public const int WorkingDays = 7;
+
+    /// <summary>Hours within which a hold made without a decision must be reported and decided.</summary>
+    public const int DecisionHours = 24;
+
+    /// <summary>Extension for a case that needs giải trình or further verification: up to 1 month from the day held.</summary>
+    public const string ExplanationOrVerification = "EXPLANATION_OR_VERIFICATION";
+    /// <summary>Extension for a particularly serious, complex case: up to 2 months from the day held.</summary>
+    public const string Complex = "COMPLEX";
+
+    public static bool IsValidExtension(string? value) => value is ExplanationOrVerification or Complex;
+
+    /// <summary>The last day an extension on <paramref name="ground"/> may reach for a thing held on <paramref name="heldOn"/>.</summary>
+    public static DateOnly ExtensionLimit(DateOnly heldOn, string ground) =>
+        heldOn.AddMonths(ground == Complex ? 2 : 1);
 }
 
 /// <summary>PaymentTransactions.transaction_status values (DB CHECK CK_PaymentTransactions_Status).</summary>
