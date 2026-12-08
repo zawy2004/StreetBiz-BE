@@ -16,7 +16,67 @@ public sealed record WardCase(
     string Applicant, string Summary, GeoPoint? Location, string? EvidenceUrl,
     DateTime CreatedAt, string? Reason, string[] Blockers, string[] Actions,
     int? QueuePosition = null, string? ContractTerm = null, decimal? Outstanding = null,
-    WardDocument[]? Documents = null, bool FastTrack = false);
+    WardDocument[]? Documents = null, bool FastTrack = false, WardTransferDetail? Transfer = null);
+
+/// <summary>
+/// SIDE-08 / WARD-12: what the officer needs beside a transfer request to decide it -- the
+/// contract being handed over (term, price, slot), both households, and what has been billed,
+/// paid and is still owed on it.
+/// </summary>
+public sealed record WardTransferDetail(
+    long ContractId,
+    string ContractStatus,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    int TermDays,
+    DateTime ContractCreatedAt,
+    DateTime? AcceptedAt,
+    WardTransferSlot Slot,
+    WardTransferParty From,
+    WardTransferParty To,
+    WardTransferMoney Money,
+    IReadOnlyList<WardTransferInstalment> Instalments,
+    int ViolationCount);
+
+/// <summary>The slot as the zone prices and lays it out today.</summary>
+public sealed record WardTransferSlot(
+    long SlotId,
+    string SlotCode,
+    string ZoneName,
+    string? ZoneCode,
+    double Latitude,
+    double Longitude,
+    decimal? WidthMeters,
+    decimal? LengthMeters,
+    decimal? BearingDegrees,
+    TimeOnly? OpenFrom,
+    TimeOnly? OpenTo,
+    string? BusinessCategory,
+    string RentalMode,
+    decimal PricePerDay,
+    decimal MonthlyPrice,
+    bool PriceSetForSlot);
+
+/// <summary>One side of the transfer: the account and its latest approved registration in this ward.</summary>
+public sealed record WardTransferParty(
+    long VendorId,
+    string? FullName,
+    string? Phone,
+    string? BusinessName,
+    string? VendorType,
+    string? RegistrationStatus,
+    string? BusinessAddress);
+
+/// <summary>The contract's current fee schedule and its unpaid fines, in VND.</summary>
+public sealed record WardTransferMoney(
+    decimal FeesBilled,
+    decimal FeesPaid,
+    decimal FeesOutstanding,
+    int OverdueInstalments,
+    decimal Deposit,
+    decimal PenaltiesUnpaid);
+
+public sealed record WardTransferInstalment(DateOnly DueDate, decimal Amount, decimal DepositAmount, string Status);
 public sealed record CasePage(IReadOnlyList<WardCase> Items, int Page, bool HasMore);
 public sealed record ReviewDecision(string Decision, string Reason, string ExpectedStatus);
 
@@ -31,6 +91,8 @@ public interface IWardSlots
     Task<WardCase> GetAsync(WardActor actor, string kind, long id, CancellationToken ct);
     Task<WardCase> DecideAsync(WardActor actor, string kind, long id, ReviewDecision decision, CancellationToken ct);
     Task<WardCase> PinAsync(WardActor actor, long id, GeoPoint point, CancellationToken ct);
+    /// <summary>The contract a transfer request in the officer's ward hands over; not found otherwise.</summary>
+    Task<long> TransferContractIdAsync(WardActor actor, long transferId, CancellationToken ct);
 }
 
 public interface IGeolocation

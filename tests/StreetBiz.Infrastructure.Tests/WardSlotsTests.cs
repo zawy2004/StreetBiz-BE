@@ -132,6 +132,45 @@ public sealed class WardSlotsTests
         Assert.Equal(10, (await f.Db.RentalContracts.AsNoTracking().SingleAsync()).vendor_id);
     }
 
+    [Fact]
+    public async Task A_transfer_case_carries_the_contract_both_households_the_slot_and_the_money()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Db.PricingZones.SingleAsync();
+        zone.price_per_day = 30_000m;
+        zone.rental_mode = "STANDARD";
+        var slot = await f.Db.SidewalkSlots.FindAsync(2L);
+        slot!.width_meters = 2m;
+        slot.length_meters = 3m;
+        f.Db.FeeScheduleItems.AddRange(
+            new FeeScheduleItem { fee_item_id = 2, fee_schedule_id = 1, amount = 900_000, item_status = "OVERDUE", due_date = new DateOnly(2026, 2, 1) },
+            new FeeScheduleItem { fee_item_id = 3, fee_schedule_id = 1, amount = 50, item_status = "CANCELLED", due_date = new DateOnly(2026, 3, 1) });
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.GetAsync(f.Actor, "transfers", 1, default);
+
+        var t = Assert.IsType<WardTransferDetail>(result.Transfer);
+        Assert.Equal(1, t.ContractId);
+        Assert.Equal(("RENTED", "Zone", 10d, 106d, 2m, 3m), (t.Slot.SlotCode, t.Slot.ZoneName, t.Slot.Latitude, t.Slot.Longitude, t.Slot.WidthMeters, t.Slot.LengthMeters));
+        Assert.Equal((30_000m, 900_000m), (t.Slot.PricePerDay, t.Slot.MonthlyPrice));
+        Assert.Equal(("User 10", "Vendor 1", "APPROVED"), (t.From.FullName, t.From.BusinessName, t.From.RegistrationStatus));
+        Assert.Equal(("User 11", "Vendor 2", "0900000011"), (t.To.FullName, t.To.BusinessName, t.To.Phone));
+        Assert.Equal(3, t.Instalments.Count);
+        // The cancelled instalment is listed but neither billed nor owed.
+        Assert.Equal((900_100m, 100m, 900_000m, 1), (t.Money.FeesBilled, t.Money.FeesPaid, t.Money.FeesOutstanding, t.Money.OverdueInstalments));
+        Assert.Equal(376, t.TermDays);
+    }
+
+    [Fact]
+    public async Task The_contract_of_a_transfer_is_found_only_in_the_officers_ward()
+    {
+        using var f = await Fixture.Create();
+
+        Assert.Equal(1, await f.Service.TransferContractIdAsync(f.Actor, 1, default));
+        await Assert.ThrowsAnyAsync<Exception>(() => f.Service.TransferContractIdAsync(f.Actor, 99, default));
+        await Assert.ThrowsAnyAsync<Exception>(() => f.Service.TransferContractIdAsync(new WardActor(2, 2, "Other"), 1, default));
+    }
+
     [Theory]
     [InlineData("receiver")]
     [InlineData("acceptance")]

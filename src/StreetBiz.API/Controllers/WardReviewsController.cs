@@ -45,6 +45,14 @@ public sealed class WardReviewsController(ISender sender) : ControllerBase
             request.Reason,
             request.ExpectedStatus), cancellationToken));
 
+    /// <summary>WARD-12: the rental contract a transfer request hands over, as a .docx.</summary>
+    [HttpGet("cases/transfers/{id:long}/contract-document")]
+    public async Task<IActionResult> TransferContractDocument(long id, CancellationToken cancellationToken)
+    {
+        var file = await sender.Send(new GetWardTransferContractDocumentQuery(id), cancellationToken);
+        return File(file.Content, file.ContentType, file.FileName);
+    }
+
     [HttpPut("cases/proposals/{id:long}/location")]
     public async Task<ActionResult<WardCase>> Pin(
         long id,
