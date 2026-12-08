@@ -45,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<StreetBiz.Application.Features.AiAssistance.IWardAiInsights, WardAiInsights>();
         services.AddScoped<StreetBiz.Application.Features.WardFinance.IWardFinanceService, WardFinanceService>();
         services.AddScoped<StreetBiz.Application.Common.Models.IRegistrationDocumentGenerator, Services.Documents.RegistrationDocumentGenerator>();
+        services.AddScoped<StreetBiz.Application.Common.Models.IHkdProcedureDocuments, Services.Documents.HkdProcedureDocuments>();
         services.AddSingleton<StreetBiz.Application.Common.Models.IRentalContractDocumentGenerator, Services.Documents.RentalContractDocumentGenerator>();
 
         // Push: every saved Notifications row is also pushed to the recipient's phones (see

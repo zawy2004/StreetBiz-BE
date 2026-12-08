@@ -211,6 +211,7 @@ All in the two SQL files (no migrations):
 | `VendorTaxProfiles` | `bank_accounts_notified_at`. |
 | `TaxDeclarations` | `period_type` also accepts `HALF`. |
 | `PricingZones`, `ZoneFeeComponents` | `fee_legal_basis`, `legal_basis`: the document each fee rests on, shown on the quote and the invoice. |
+| `BusinessRegistrations` | `submitted_at`, `filing_count`, `result_due_on` (receipt and due day), `fee_status/amount/receipt_number/recorded_by/recorded_at` (registration fee), `certificate_number`, `certificate_issued_at` (the certificate issued on approval; unique). |
 | `RentalContracts` | `slot_latitude/longitude`, `slot_width/length_meters`, `slot_bearing_degrees`: the slot's ground as it was let, copied at signing. NULL = not recorded; screens then show the slot's current figures and say so. |
 | `ZoneStreetSegments` | The stretches of street a zone's slot plan is drawn along, one plan each (a zone on a bending street, or in two places, has several), with the planned positions per side. Replaces the single axis once kept on `PricingZones` (`street_start/end_*`, `planned_slots_a/b`). |
 

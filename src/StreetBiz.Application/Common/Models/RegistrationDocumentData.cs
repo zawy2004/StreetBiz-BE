@@ -50,3 +50,17 @@ public interface IRegistrationDocumentGenerator
     /// <summary>`format` is "docx" or "pdf" (validated by the caller's request DTO/validator).</summary>
     Task<(byte[] Content, string FileName)> GenerateAsync(RegistrationDocumentData data, string format, CancellationToken ct);
 }
+
+/// <summary>
+/// A procedure document of a filed registration (HkdProcedure): the filing receipt
+/// ("receipt"), the household business registration certificate ("certificate"), or the notice
+/// of a request for more information or a refusal ("notice"). Built only for the household that
+/// owns the registration or for an officer of its ward.
+/// </summary>
+public interface IHkdProcedureDocuments
+{
+    /// <param name="ownerVendorId">The household asking: the registration must be its own.</param>
+    /// <param name="wardId">The officer's ward: the registration must be filed there.</param>
+    Task<(byte[] Content, string FileName)> BuildAsync(
+        long registrationId, string kind, long? ownerVendorId, int? wardId, CancellationToken ct);
+}

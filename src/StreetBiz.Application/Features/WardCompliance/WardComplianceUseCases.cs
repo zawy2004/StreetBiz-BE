@@ -165,6 +165,65 @@ public sealed class ConfirmEnrollmentIdentityCommandHandler(
 }
 #endregion
 
+/// <summary>Step 2 of the procedure: the officer records the registration fee before approving.</summary>
+public sealed record RecordEnrollmentFeeCommand(long Id, RecordEnrollmentFee Request) : IRequest<WardEnrollmentDetailDto>;
+
+public sealed class RecordEnrollmentFeeCommandValidator : AbstractValidator<RecordEnrollmentFeeCommand>
+{
+    public RecordEnrollmentFeeCommandValidator()
+    {
+        RuleFor(x => x.Id).GreaterThan(0);
+        RuleFor(x => x.Request.Amount)
+            .NotNull().WithMessage("Nhập số tiền lệ phí đã thu.")
+            .GreaterThan(0).WithMessage("Số tiền lệ phí phải lớn hơn 0.")
+            .LessThanOrEqualTo(10_000_000).WithMessage("Số tiền lệ phí không hợp lệ.")
+            .When(x => !x.Request.Exempt);
+        RuleFor(x => x.Request.ReceiptNumber)
+            .NotEmpty().WithMessage("Nhập số biên lai thu lệ phí.")
+            .MaximumLength(50)
+            .When(x => !x.Request.Exempt);
+        RuleFor(x => x.Request.Amount).Null().WithMessage("Hồ sơ miễn lệ phí không ghi số tiền.").When(x => x.Request.Exempt);
+    }
+}
+
+public sealed class RecordEnrollmentFeeCommandHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<RecordEnrollmentFeeCommand, WardEnrollmentDetailDto>
+{
+    public async Task<WardEnrollmentDetailDto> Handle(RecordEnrollmentFeeCommand request, CancellationToken cancellationToken)
+    {
+        var actor = await actorContext.RequireAsync(cancellationToken);
+        return await complianceService.RecordEnrollmentFeeAsync(actor, request.Id, request.Request, cancellationToken);
+    }
+}
+
+/// <summary>The filing receipt, the certificate or the notice of a decision, as .docx.</summary>
+public sealed record GenerateEnrollmentProcedureDocumentQuery(long Id, string Kind)
+    : IRequest<(byte[] Content, string FileName)>;
+
+public sealed class GenerateEnrollmentProcedureDocumentQueryValidator : AbstractValidator<GenerateEnrollmentProcedureDocumentQuery>
+{
+    public GenerateEnrollmentProcedureDocumentQueryValidator()
+    {
+        RuleFor(x => x.Id).GreaterThan(0);
+        RuleFor(x => x.Kind).Must(HkdProcedureDocumentKinds.IsValid).WithMessage("Loại văn bản không hợp lệ.");
+    }
+}
+
+public sealed class GenerateEnrollmentProcedureDocumentQueryHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<GenerateEnrollmentProcedureDocumentQuery, (byte[] Content, string FileName)>
+{
+    public async Task<(byte[] Content, string FileName)> Handle(
+        GenerateEnrollmentProcedureDocumentQuery request, CancellationToken cancellationToken)
+    {
+        var actor = await actorContext.RequireAsync(cancellationToken);
+        return await complianceService.GenerateEnrollmentProcedureDocumentAsync(actor, request.Id, request.Kind, cancellationToken);
+    }
+}
+
 public sealed record ClaimWardEnrollmentCommand(long Id) : IRequest<WardEnrollmentDetailDto>;
 
 public sealed class ClaimWardEnrollmentCommandHandler(

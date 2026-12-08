@@ -1,5 +1,20 @@
 namespace StreetBiz.Application.Common.Models;
 
+/// <summary>
+/// Where a registration stands in the procedure at the registration office: the receipt of its
+/// current filing, the day the result is due, the fee and, once approved, the certificate.
+/// </summary>
+public sealed record RegistrationProcedure(
+    DateTime? SubmittedAt,
+    int FilingCount,
+    DateOnly? ResultDueOn,
+    string? FeeStatus,
+    decimal? FeeAmount,
+    string? FeeReceiptNumber,
+    DateTime? FeeRecordedAt,
+    string? CertificateNumber,
+    DateTime? CertificateIssuedAt);
+
 /// <summary>Application-facing projection of a business registration.</summary>
 public sealed record BizRegistration(
     long RegistrationId,
@@ -40,7 +55,9 @@ public sealed record BizRegistration(
     long? IdentityVerifiedBy = null,
     DateTime? IdentityVerifiedAt = null,
     string? IdentityVerificationNote = null,
-    IReadOnlyList<BizHouseholdMember>? HouseholdMembers = null)
+    IReadOnlyList<BizHouseholdMember>? HouseholdMembers = null,
+    // ---- Thủ tục tại cơ quan đăng ký (HkdProcedure) ----
+    RegistrationProcedure? Procedure = null)
 {
     /// <summary>Never null even when the caller omitted it — always enumerate through this.</summary>
     public IReadOnlyList<BizHouseholdMember> HouseholdMembersOrEmpty => HouseholdMembers ?? [];
