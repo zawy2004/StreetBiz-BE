@@ -29,6 +29,16 @@ public partial class RentalContract
 
     public DateTime? updated_at { get; set; }
 
+    public decimal? slot_latitude { get; set; }
+
+    public decimal? slot_longitude { get; set; }
+
+    public decimal? slot_width_meters { get; set; }
+
+    public decimal? slot_length_meters { get; set; }
+
+    public decimal? slot_bearing_degrees { get; set; }
+
     public virtual ICollection<AddressChangeRequest> AddressChangeRequests { get; set; } = new List<AddressChangeRequest>();
 
     public virtual ICollection<SlotTransferRequest> SlotTransferRequests { get; set; } = new List<SlotTransferRequest>();

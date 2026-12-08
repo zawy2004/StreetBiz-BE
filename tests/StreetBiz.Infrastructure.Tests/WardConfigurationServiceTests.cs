@@ -913,21 +913,58 @@ public sealed class WardConfigurationServiceTests
     }
 
     [Fact]
-    public async Task Overlap_warnings_need_an_acknowledgement_with_a_reason()
+    public async Task A_slot_over_another_is_blocked_even_when_warnings_are_acknowledged()
     {
         using var f = await Fixture.Create(zoneArea: true);
+        var over = Slot(16.060005m, 108.220000m) with { AcknowledgeWarnings = true, WarningReason = "x" };
+
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().CreateSlotAsync(f.Actor, over, default));
+
+        Assert.Equal("placement_blocked", ex.Code);
+        Assert.Contains("OLD-100", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_slot_edge_to_edge_with_another_is_not_an_overlap()
+    {
+        using var f = await Fixture.Create(zoneArea: true);
+        // 2 m north of OLD-100 (2x2 m) on a north-south street.
+        var next = new SlotPlacementInput(1, 16.060018m, 108.220000m, 2m, 2m);
+
+        var check = await f.Service().CheckPlacementAsync(f.Actor, next, null, default);
+
+        Assert.DoesNotContain(check.Issues, i => i.Code == "slot_overlap");
+    }
+
+    [Fact]
+    public async Task Batch_positions_over_each_other_are_refused()
+    {
+        using var f = await Fixture.Create(zoneArea: true);
+        var request = new BatchCreateRequest(1,
+            [new BatchSlotPosition(16.050000m, 108.220000m), new BatchSlotPosition(16.050005m, 108.220000m)],
+            2m, 2m, false, false, false, null, false, null);
+
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().CreateBatchAsync(f.Actor, request, default));
+
+        Assert.Equal("placement_blocked", ex.Code);
+    }
+
+    [Fact]
+    public async Task Placement_warnings_need_an_acknowledgement_with_a_reason()
+    {
+        using var f = await Fixture.Create(zoneArea: true, clearanceEnabled: true);
         var service = f.Service();
-        var near = Slot(16.060005m, 108.220000m);
+        var near = Slot(16.061970m, 108.220000m);
 
         var ex = await Assert.ThrowsAsync<WardException>(() => service.CreateSlotAsync(f.Actor, near, default));
         Assert.Equal("placement_warnings", ex.Code);
 
         var ok = await service.CreateSlotAsync(f.Actor, near with { AcknowledgeWarnings = true, WarningReason = "Hai ô ghép cho cùng hộ" }, default);
-        Assert.Contains(ok.Check.Issues, i => i.Code == "slot_overlap");
+        Assert.Contains(ok.Check.Issues, i => i.Code == "feature_clearance");
 
         using var db = f.NewDb();
         var audit = await db.AuditLogs.SingleAsync(a => a.action == "SLOT_CREATED");
-        Assert.Contains("slot_overlap", audit.details);
+        Assert.Contains("feature_clearance", audit.details);
         Assert.Contains("Hai ô ghép cho cùng hộ", audit.details);
     }
 

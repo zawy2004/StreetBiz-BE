@@ -96,8 +96,9 @@ public sealed class ProposeSlotCommandHandler(
     }
 
     /// <summary>
-    /// Two slots closer than one metre are the same spot; with sizes, their footprints (circles of
-    /// half the longer side, as the ward's own placement check draws them) must not overlap.
+    /// Two slots closer than one metre are the same spot. Otherwise, as in the ward's own placement
+    /// check, their turned rectangles must not overlap; where a size or an orientation is unknown,
+    /// circles of half the longer side stand in for them.
     /// </summary>
     public const double SameSpotMeters = 1.0;
 
@@ -120,10 +121,18 @@ public sealed class ProposeSlotCommandHandler(
                 null, null, IncludeUnavailable: true),
             cancellationToken);
 
+        var stretches = await slots.ListZoneStretchesAsync(request.ZoneId, cancellationToken) ?? [];
+        var proposed = new SlotFootprint(lat, lng, (double)(request.WidthMeters ?? 0), (double)(request.LengthMeters ?? 0),
+            SlotFootprint.EffectiveBearing(null, lat, lng, stretches));
+
         var clash = nearby
             .Select(slot => (slot.SlotCode, Distance: GeoMath.DistanceMeters(lat, lng, (double)slot.Latitude, (double)slot.Longitude),
-                Reach: Math.Max(SameSpotMeters, radius + Radius(slot.WidthMeters, slot.LengthMeters))))
-            .Where(x => x.Distance < x.Reach)
+                Standing: new SlotFootprint((double)slot.Latitude, (double)slot.Longitude,
+                    (double)(slot.WidthMeters ?? 0), (double)(slot.LengthMeters ?? 0), slot.BearingDegrees)))
+            .Where(x => x.Distance < SameSpotMeters
+                || (proposed.IsMeasured && x.Standing.IsMeasured
+                    ? SlotFootprint.Penetration(proposed, x.Standing) > SlotFootprint.OverlapToleranceMeters
+                    : x.Distance < radius + Radius((decimal)x.Standing.WidthMeters, (decimal)x.Standing.LengthMeters)))
             .OrderBy(x => x.Distance)
             .FirstOrDefault();
 

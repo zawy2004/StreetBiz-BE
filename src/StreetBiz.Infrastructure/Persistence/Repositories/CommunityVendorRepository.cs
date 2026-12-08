@@ -157,7 +157,10 @@ public sealed class CommunityVendorRepository(
              contract.slot.longitude,
              validity.start_date,
              validity.end_date,
-             validity.effective_status))
+             validity.effective_status,
+             // The size the contract let, else the slot's own.
+             contract.slot_width_meters ?? contract.slot.width_meters,
+             contract.slot_length_meters ?? contract.slot.length_meters))
         .FirstOrDefaultAsync(cancellationToken);
 
     public async Task AddPermitScanAsync(PublicPermitScan scan, CancellationToken cancellationToken)

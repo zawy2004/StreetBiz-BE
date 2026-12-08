@@ -499,6 +499,7 @@ public sealed class CheckWardSlotPlacementQueryValidator : AbstractValidator<Che
         RuleFor(x => x.Input.Longitude).Longitude();
         RuleFor(x => x.Input.WidthMeters).Dimension();
         RuleFor(x => x.Input.LengthMeters).Dimension();
+        RuleFor(x => x.Input.BearingDegrees).Bearing();
     }
 }
 

@@ -61,7 +61,11 @@ public sealed record PermitVerificationDto(
     DateOnly? ValidFrom,
     DateOnly? ValidUntil,
     PublicPriceBoardDto? PriceBoard = null,
-    PublicFoodSafetyDto? FoodSafety = null);
+    PublicFoodSafetyDto? FoodSafety = null,
+    PublicSlotSizeDto? SlotSize = null);
+
+/// <summary>How much pavement the permit covers, so a passer-by can see a stall that spills over.</summary>
+public sealed record PublicSlotSizeDto(decimal WidthMeters, decimal LengthMeters, decimal AreaSquareMeters);
 
 /// <summary>What a buyer can know about the stall's food safety (ATTP), only for a VALID permit.</summary>
 /// <param name="CommitmentAt">When the household signed its ATTP commitment (cam kết bảo đảm ATTP),

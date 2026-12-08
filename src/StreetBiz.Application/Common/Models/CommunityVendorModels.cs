@@ -64,7 +64,9 @@ public sealed record PublicPermitVerificationRow(
     decimal Longitude,
     DateOnly StartDate,
     DateOnly EndDate,
-    string EffectiveStatus);
+    string EffectiveStatus,
+    decimal? WidthMeters = null,
+    decimal? LengthMeters = null);
 
 /// <summary>ATTP of the business holding a contract, for the public permit check: when the
 /// household signed its food-safety commitment, and its certificates still in date.</summary>
