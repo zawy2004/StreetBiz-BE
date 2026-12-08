@@ -489,7 +489,7 @@ public static class WardViolationListStatuses
     public static bool IsValid(string value) => value == PendingSanction || PenaltyStatuses.IsValid(value);
 
     /// <summary>
-    /// "?status=" takes one stage or several, comma-separated (e.g. "UNPAID,PAID,WAIVED,CANCELLED"
+    /// "?status=" takes one stage or several, comma-separated (e.g. "UNPAID,PAID,WARNED,WAIVED,CANCELLED"
     /// for every decided case), case-insensitive. Empty means every stage.
     /// </summary>
     public static IReadOnlyList<string> Parse(string? status) =>
@@ -509,7 +509,7 @@ public sealed class ListWardViolationsQueryValidator : AbstractValidator<ListWar
         // An unknown stage is refused rather than ignored: ignoring it silently returned every case.
         RuleFor(x => x.Status)
             .Must(s => WardViolationListStatuses.Parse(s).All(WardViolationListStatuses.IsValid))
-            .WithMessage("Trạng thái chỉ được là PENDING_SANCTION, UNPAID, PAID, WAIVED hoặc CANCELLED.");
+            .WithMessage("Trạng thái chỉ được là PENDING_SANCTION, UNPAID, PAID, WARNED, WAIVED hoặc CANCELLED.");
     }
 }
 

@@ -63,6 +63,13 @@ public sealed class SanctionFormValidatorTests
             .Select(i => new ViolationExhibitInput($"Ghế {i}", 1, "cái")).ToArray())).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("WARNED", true)]
+    [InlineData("UNPAID,PAID,WARNED,WAIVED,CANCELLED", true)]
+    [InlineData("REPRIMANDED", false)]
+    public void The_violation_log_filters_on_warnings(string status, bool valid) =>
+        Valid(new ListWardViolationsQueryValidator(), new ListWardViolationsQuery(status)).Should().Be(valid);
+
     [Fact]
     public void Giving_an_exhibit_back_needs_a_reason()
     {
