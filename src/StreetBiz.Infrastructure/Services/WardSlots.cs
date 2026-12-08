@@ -179,9 +179,89 @@ public sealed class WardSlots(
                 new((double)row.contract.slot.latitude, (double)row.contract.slot.longitude),
                 null, row.initiated_at, row.review_decision_reason, Open(row.transfer_status) ? blockers : [],
                 Open(row.transfer_status) ? blockers.Length == 0 ? ["APPROVE", "REJECT"] : ["REJECT"] : [],
-                ContractTerm: $"{row.contract.start_date:dd/MM/yyyy} – {row.contract.end_date:dd/MM/yyyy}", Outstanding: debt);
+                ContractTerm: $"{row.contract.start_date:dd/MM/yyyy} – {row.contract.end_date:dd/MM/yyyy}", Outstanding: debt,
+                Transfer: await TransferDetailAsync(actor, row, ct));
         }
         throw new WardException(400, "invalid_kind", "Loại hồ sơ không hợp lệ.");
+    }
+
+    public async Task<long> TransferContractIdAsync(WardActor actor, long transferId, CancellationToken ct)
+    {
+        await CheckActor(actor, ct);
+        var contractId = await db.SlotTransferRequests.AsNoTracking()
+            .Where(x => x.transfer_id == transferId && x.contract.slot.zone.ward_unit_id == actor.WardId)
+            .Select(x => (long?)x.contract_id)
+            .SingleOrDefaultAsync(ct);
+        if (contractId is null) { WardRules.NotFound(); return 0; }
+        return contractId.Value;
+    }
+
+    private async Task<WardTransferDetail> TransferDetailAsync(WardActor actor, SlotTransferRequest row, CancellationToken ct)
+    {
+        var contract = row.contract;
+        var slot = contract.slot;
+        var zone = slot.zone;
+        var pricing = new Application.Common.Models.ZonePricing(zone.price_per_day, zone.price_per_month, zone.rental_mode, zone.quarter_discount_percent)
+            .WithOverride(slot.price_override);
+
+        var instalments = await db.FeeScheduleItems.AsNoTracking()
+            .Where(x => x.fee_schedule.contract_id == contract.contract_id && x.fee_schedule.superseded_at == null)
+            .OrderBy(x => x.due_date).ThenBy(x => x.fee_item_id)
+            .Select(x => new WardTransferInstalment(x.due_date, x.amount, x.deposit_amount, x.item_status))
+            .ToListAsync(ct);
+        var live = instalments.Where(x => x.Status != DebtStatuses.FeeItemCancelled).ToList();
+        var penaltiesUnpaid = await db.Penalties.AsNoTracking()
+            .Where(x => (x.violation.contract_id == contract.contract_id || x.violation.slot_id == contract.slot_id)
+                && x.penalty_status == DebtStatuses.PenaltyUnpaid)
+            .Select(x => x.amount).ToListAsync(ct);
+        var violations = await db.Violations.AsNoTracking()
+            .CountAsync(x => x.contract_id == contract.contract_id, ct);
+        var money = new WardTransferMoney(
+            live.Sum(x => x.Amount),
+            live.Where(x => x.Status == DebtStatuses.FeeItemPaid).Sum(x => x.Amount),
+            live.Where(x => x.Status != DebtStatuses.FeeItemPaid).Sum(x => x.Amount),
+            live.Count(x => x.Status == DebtStatuses.FeeItemOverdue),
+            live.Sum(x => x.DepositAmount),
+            penaltiesUnpaid.Sum());
+
+        return new WardTransferDetail(
+            contract.contract_id,
+            contract.contract_status,
+            contract.start_date,
+            contract.end_date,
+            contract.end_date.DayNumber - contract.start_date.DayNumber + 1,
+            contract.created_at,
+            row.accepted_at,
+            new WardTransferSlot(
+                slot.slot_id, slot.slot_code, zone.zone_name, zone.zone_code,
+                (double)slot.latitude, (double)slot.longitude,
+                slot.width_meters, slot.length_meters, slot.bearing_degrees,
+                zone.available_from, zone.available_to, slot.business_category,
+                zone.rental_mode, pricing.PricePerDay, pricing.MonthlyPrice, slot.price_override is not null),
+            await PartyAsync(actor, row.from_vendor, ct),
+            await PartyAsync(actor, row.to_vendor, ct),
+            money,
+            instalments,
+            violations);
+    }
+
+    /// <summary>A vendor as the ward knows it: the account, and its latest approved registration in this ward (else its latest).</summary>
+    private async Task<WardTransferParty> PartyAsync(WardActor actor, Vendor vendor, CancellationToken ct)
+    {
+        var registration = await db.BusinessRegistrations.AsNoTracking()
+            .Where(x => x.vendor_id == vendor.vendor_id && x.ward_unit_id == actor.WardId)
+            .OrderByDescending(x => x.registration_status == RegistrationStatuses.Approved)
+            .ThenByDescending(x => x.registration_id)
+            .Select(x => new { x.display_name, x.vendor_type, x.registration_status, x.declared_address })
+            .FirstOrDefaultAsync(ct);
+        return new WardTransferParty(
+            vendor.vendor_id,
+            vendor.user.full_name,
+            vendor.user.phone_number,
+            registration?.display_name,
+            registration?.vendor_type,
+            registration?.registration_status,
+            registration?.declared_address);
     }
 
     /// <summary>The old slot of an open address change while it still waits to be given back (SIDE-10), or null.</summary>
