@@ -152,11 +152,30 @@ public sealed class BusinessRegistrationRepositoryTests
         await repo.RecordSubmittedAsync(999, default); // unknown: nothing
 
         var read = db.NewContext();
-        var note = Assert.Single(await read.Notifications.ToListAsync());
-        Assert.Equal(Officer, note.user_id);
+        var note = Assert.Single(await read.Notifications.Where(n => n.user_id == Officer).ToListAsync());
         Assert.Equal("WARD_REVIEW", note.notification_type);
         Assert.Contains("Quán C", note.body);
         Assert.Single(await read.AuditLogs.Where(a => a.action == "ENROLLMENT_SUBMITTED").ToListAsync());
+    }
+
+    [Fact]
+    public async Task Filing_is_received_with_a_numbered_receipt_and_a_due_day_three_working_days_on()
+    {
+        var (db, repo, id) = await Draft();
+        using var _ = db;
+
+        await repo.RecordSubmittedAsync(id, default);
+
+        var read = db.NewContext();
+        var row = await read.BusinessRegistrations.SingleAsync(r => r.registration_id == id);
+        Assert.Equal(Clock.UtcNow, row.submitted_at);
+        Assert.Equal(1, row.filing_count);
+        // Received Sunday 01/11/2026 (Vietnam time): Monday, Tuesday, Wednesday.
+        Assert.Equal(new DateOnly(2026, 11, 4), row.result_due_on);
+        var receipt = await read.Notifications.SingleAsync(n => n.user_id != Officer);
+        Assert.Equal("Phường đã tiếp nhận hồ sơ", receipt.title);
+        Assert.Contains($"{id}.1/TNHS", receipt.body);
+        Assert.Contains("04/11/2026", receipt.body);
     }
 
     [Fact]

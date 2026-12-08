@@ -85,6 +85,31 @@ public partial class BusinessRegistration
 
     public DateTime? reviewed_at { get; set; }
 
+    /// <summary>When the current filing was received (HkdProcedure); null while a draft.</summary>
+    public DateTime? submitted_at { get; set; }
+
+    /// <summary>How many times the file has been filed; numbers its receipts.</summary>
+    public int filing_count { get; set; }
+
+    /// <summary>The day the result is due: 03 working days after the filing was received.</summary>
+    public DateOnly? result_due_on { get; set; }
+
+    /// <summary>PAID or EXEMPT once the officer recorded the registration fee.</summary>
+    public string? fee_status { get; set; }
+
+    public decimal? fee_amount { get; set; }
+
+    public string? fee_receipt_number { get; set; }
+
+    public long? fee_recorded_by { get; set; }
+
+    public DateTime? fee_recorded_at { get; set; }
+
+    /// <summary>The household business registration certificate issued on approval.</summary>
+    public string? certificate_number { get; set; }
+
+    public DateTime? certificate_issued_at { get; set; }
+
     public DateTime created_at { get; set; }
 
     public DateTime? updated_at { get; set; }

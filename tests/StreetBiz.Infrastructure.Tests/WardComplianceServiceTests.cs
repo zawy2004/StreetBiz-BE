@@ -697,6 +697,7 @@ public sealed partial class WardComplianceServiceTests
         var confirmed = await service.ConfirmIdentityAsync(f.Actor, 2,
             new ConfirmEnrollmentIdentity("Đối chiếu trực tiếp tại UBND phường ngày 20/09/2026"), default);
         Assert.True(confirmed.IdentityVerified);
+        await service.RecordEnrollmentFeeAsync(f.Actor, 2, new RecordEnrollmentFee(true, null, null), default);
 
         var result = await service.DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
@@ -737,6 +738,7 @@ public sealed partial class WardComplianceServiceTests
         await GiveRequiredEvidence(f, registrationId: 2);
         var service = f.NewService();
         await service.ConfirmIdentityAsync(f.Actor, 2, new ConfirmEnrollmentIdentity("Đã đối chiếu CCCD"), default);
+        await service.RecordEnrollmentFeeAsync(f.Actor, 2, new RecordEnrollmentFee(true, null, null), default);
 
         var ex = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
@@ -755,6 +757,7 @@ public sealed partial class WardComplianceServiceTests
         await GiveRequiredEvidence(f, registrationId: 2);
         var service = f.NewService();
         await service.ConfirmIdentityAsync(f.Actor, 2, new ConfirmEnrollmentIdentity("Đã đối chiếu CCCD"), default);
+        await service.RecordEnrollmentFeeAsync(f.Actor, 2, new RecordEnrollmentFee(true, null, null), default);
 
         var result = await service.DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
@@ -931,6 +934,7 @@ public sealed partial class WardComplianceServiceTests
 
         var service = f.NewService();
         await service.ConfirmIdentityAsync(f.Actor, 2, new ConfirmEnrollmentIdentity("Đã đối chiếu CCCD"), default);
+        await service.RecordEnrollmentFeeAsync(f.Actor, 2, new RecordEnrollmentFee(true, null, null), default);
 
         var ex = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
@@ -1191,6 +1195,160 @@ public sealed partial class WardComplianceServiceTests
         var queue = await f.NewService().ListEnrollmentsAsync(f.Actor, "SUBMITTED", 1, default);
 
         Assert.Equal(["Nhanh", "Cũ", "Hộ B"], queue.Select(i => i.DisplayName));
+    }
+
+    // ---- The registration procedure (HkdProcedure) ----
+
+    private static async Task<WardComplianceService> ReadyToDecide(Fixture f)
+    {
+        await GiveRequiredEvidence(f, registrationId: 2);
+        var service = f.NewService();
+        await service.ConfirmIdentityAsync(f.Actor, 2, new ConfirmEnrollmentIdentity("Đã đối chiếu CCCD"), default);
+        return service;
+    }
+
+    private static async Task SetRegistration(Fixture f, long id, Action<BusinessRegistration> change)
+    {
+        using var db = f.NewDb();
+        change(await db.BusinessRegistrations.SingleAsync(r => r.registration_id == id));
+        await db.SaveChangesAsync();
+    }
+
+    private static string DocxText(byte[] content)
+    {
+        using var stream = new MemoryStream(content);
+        using var word = WordprocessingDocument.Open(stream, false);
+        return word.MainDocumentPart!.Document!.Body!.InnerText;
+    }
+
+    [Fact]
+    public async Task Approval_needs_the_fee_and_then_issues_the_registration_certificate()
+    {
+        using var f = await Fixture.Create();
+        var service = await ReadyToDecide(f);
+
+        var refused = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
+            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
+        Assert.Contains("Chưa ghi nhận lệ phí", refused.Message);
+
+        var withFee = await service.RecordEnrollmentFeeAsync(f.Actor, 2, new RecordEnrollmentFee(false, 100_000m, "BL-0001"), default);
+        Assert.Equal("PAID", withFee.Procedure!.Fee!.Status);
+        Assert.All(withFee.Procedure.Checks, c => Assert.True(c.Passed, c.Key));
+
+        var approved = await f.NewService().DecideEnrollmentAsync(f.Actor, 2,
+            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
+
+        Assert.Equal("APPROVED", approved.Status);
+        Assert.Equal("HKD-1-000002", approved.Procedure!.CertificateNumber);
+        Assert.NotNull(approved.Procedure.CertificateIssuedAt);
+        using var read = f.NewDb();
+        Assert.Single(await read.AuditLogs.Where(a => a.action == "ENROLLMENT_FEE_RECORDED").ToListAsync());
+        var note = await read.Notifications.SingleAsync(n => n.user_id == 11);
+        Assert.Contains("HKD-1-000002", note.body);
+    }
+
+    [Fact]
+    public async Task A_name_already_registered_in_the_ward_blocks_approval()
+    {
+        using var f = await Fixture.Create();
+        // Registration 1 is the approved "Hộ A"; the prefix, case and spacing do not make a new name.
+        await SetRegistration(f, 2, r => r.display_name = "hộ kinh doanh  HỘ A");
+        var service = await ReadyToDecide(f);
+        await service.RecordEnrollmentFeeAsync(f.Actor, 2, new RecordEnrollmentFee(true, null, null), default);
+
+        var detail = await service.GetEnrollmentDetailAsync(f.Actor, 2, default);
+        Assert.False(detail.Procedure!.Checks.Single(c => c.Key == "NAME").Passed);
+        var refused = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
+            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
+        Assert.Contains("Trùng tên", refused.Message);
+    }
+
+    [Fact]
+    public async Task A_banned_business_line_blocks_approval()
+    {
+        using var f = await Fixture.Create();
+        await SetRegistration(f, 2, r => r.business_line = "Buôn bán pháo nổ dịp Tết");
+        var service = await ReadyToDecide(f);
+        await service.RecordEnrollmentFeeAsync(f.Actor, 2, new RecordEnrollmentFee(true, null, null), default);
+
+        var refused = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
+            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
+        Assert.Contains("Kinh doanh pháo nổ", refused.Message);
+    }
+
+    [Fact]
+    public async Task The_fee_is_recorded_only_on_a_file_still_waiting_and_only_in_the_officers_ward()
+    {
+        using var f = await Fixture.Create();
+        var service = f.NewService();
+
+        await Assert.ThrowsAsync<DomainRuleException>(() =>
+            service.RecordEnrollmentFeeAsync(f.Actor, 1, new RecordEnrollmentFee(true, null, null), default));
+        await Assert.ThrowsAsync<NotFoundException>(() => service.RecordEnrollmentFeeAsync(
+            new WardActor(2, 2, "Cán bộ 2"), 2, new RecordEnrollmentFee(true, null, null), default));
+    }
+
+    [Fact]
+    public async Task The_queue_flags_a_file_past_its_due_day_but_not_one_waiting_on_the_household()
+    {
+        using var f = await Fixture.Create();
+        await SetRegistration(f, 2, r =>
+        {
+            r.submitted_at = new DateTime(2020, 1, 1, 2, 0, 0, DateTimeKind.Utc);
+            r.filing_count = 1;
+            r.result_due_on = new DateOnly(2020, 1, 6);
+        });
+
+        var item = (await f.NewService().ListEnrollmentsAsync(f.Actor, null, 1, default)).Single(i => i.Id == "2");
+        Assert.True(item.IsOverdue);
+        Assert.Equal(new DateOnly(2020, 1, 6), item.ResultDueOn);
+
+        await SetRegistration(f, 2, r => r.registration_status = "MORE_INFORMATION_REQUIRED");
+        Assert.False((await f.NewService().ListEnrollmentsAsync(f.Actor, null, 1, default)).Single(i => i.Id == "2").IsOverdue);
+    }
+
+    [Fact]
+    public async Task The_procedure_documents_are_the_receipt_the_certificate_and_the_notice()
+    {
+        using var f = await Fixture.Create();
+        await SetRegistration(f, 2, r =>
+        {
+            r.submitted_at = new DateTime(2026, 12, 7, 2, 0, 0, DateTimeKind.Utc);
+            r.filing_count = 1;
+            r.result_due_on = new DateOnly(2026, 12, 10);
+            r.business_line = "Bán bánh mì";
+        });
+        var service = await ReadyToDecide(f);
+
+        var (receipt, receiptName) = await service.GenerateEnrollmentProcedureDocumentAsync(f.Actor, 2, "receipt", default);
+        Assert.Equal("GiayTiepNhan_2.docx", receiptName);
+        var receiptText = DocxText(receipt);
+        Assert.Contains("GIẤY TIẾP NHẬN HỒ SƠ VÀ HẸN TRẢ KẾT QUẢ", receiptText);
+        Assert.Contains("Số: 2.1/TNHS", receiptText);
+        Assert.Contains("Ngày hẹn trả kết quả: 10/12/2026", receiptText);
+        Assert.Contains("CCCD mặt trước", receiptText);
+
+        await Assert.ThrowsAsync<DomainRuleException>(() => service.GenerateEnrollmentProcedureDocumentAsync(f.Actor, 2, "certificate", default));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.GenerateEnrollmentProcedureDocumentAsync(new WardActor(2, 2, "Cán bộ 2"), 2, "receipt", default));
+
+        await service.DecideEnrollmentAsync(f.Actor, 2, new WardEnrollmentDecision("MORE_INFO", "Bổ sung ảnh CCCD rõ nét", "SUBMITTED"), default);
+        var notice = DocxText((await f.NewService().GenerateEnrollmentProcedureDocumentAsync(f.Actor, 2, "notice", default)).Content);
+        Assert.Contains("Về việc sửa đổi, bổ sung hồ sơ đăng ký hộ kinh doanh", notice);
+        Assert.Contains("Bổ sung ảnh CCCD rõ nét", notice);
+
+        await SetRegistration(f, 2, r =>
+        {
+            r.registration_status = "SUBMITTED";
+            r.fee_status = "EXEMPT";
+            r.fee_recorded_at = DateTime.UtcNow;
+        });
+        await f.NewService().DecideEnrollmentAsync(f.Actor, 2, new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
+        var certificate = DocxText((await f.NewService().GenerateEnrollmentProcedureDocumentAsync(f.Actor, 2, "certificate", default)).Content);
+        Assert.Contains("GIẤY CHỨNG NHẬN ĐĂNG KÝ HỘ KINH DOANH", certificate);
+        Assert.Contains("Số đăng ký: HKD-1-000002", certificate);
+        Assert.Contains("HỘ KINH DOANH HỘ B", certificate);
+        Assert.Contains("Ngành, nghề kinh doanh: Bán bánh mì", certificate);
     }
 
     private static async Task GiveRequiredEvidence(Fixture f, long registrationId)

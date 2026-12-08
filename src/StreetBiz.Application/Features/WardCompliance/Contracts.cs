@@ -18,7 +18,11 @@ public sealed record WardEnrollmentListItemDto(
     bool FastTrack,
     /// <summary>The real vendor_id a live violation record (RecordWardViolationRequest.VendorId)
     /// must use -- not the registration id in Id above.</summary>
-    long VendorId);
+    long VendorId,
+    /// <summary>When the current filing was received, and the day its result is due (HkdProcedure).</summary>
+    DateTime? SubmittedAt = null,
+    DateOnly? ResultDueOn = null,
+    bool IsOverdue = false);
 
 /// <summary>WARD-12 step 1: a household the officer can write a violation record against.</summary>
 public sealed record WardViolationTargetDto(
@@ -77,7 +81,47 @@ public sealed record WardEnrollmentDetailDto(
     IReadOnlyList<KycCheckRecord> KycChecks,
     /// <summary>X01: the vendor filled this in with the voice assistant and accepted its draft
     /// themselves before filing. Shown as "[AI] soạn từ lời kể — người bán đã xác nhận".</summary>
-    bool AssistedByAi = false);
+    bool AssistedByAi = false,
+    /// <summary>The registration procedure: receipt and due day, the conditions checked before a
+    /// certificate is issued, the fee, and the certificate itself (HkdProcedure).</summary>
+    WardEnrollmentProcedureDto? Procedure = null);
+
+/// <summary>
+/// Where a filed registration stands in the procedure at the registration office. Checks lists
+/// every condition the office verifies before issuing the certificate; APPROVE is refused while
+/// any of them fails.
+/// </summary>
+public sealed record WardEnrollmentProcedureDto(
+    string? ReceiptNumber,
+    DateTime? SubmittedAt,
+    DateOnly? ResultDueOn,
+    bool IsOverdue,
+    WardEnrollmentFeeDto? Fee,
+    string? CertificateNumber,
+    DateTime? CertificateIssuedAt,
+    IReadOnlyList<WardProcedureCheckDto> Checks);
+
+public sealed record WardEnrollmentFeeDto(
+    string Status,
+    decimal? Amount,
+    string? ReceiptNumber,
+    DateTime RecordedAt,
+    string? RecordedByName);
+
+/// <summary>One condition checked before approval: DOCUMENTS, IDENTITY, NAME, BUSINESS_LINE or FEE.</summary>
+public sealed record WardProcedureCheckDto(string Key, string Label, bool Passed, string Detail);
+
+/// <summary>The registration fee: paid (with the amount and the receipt number) or exempt.</summary>
+public sealed record RecordEnrollmentFee(bool Exempt, decimal? Amount, string? ReceiptNumber);
+
+/// <summary>The procedure documents: the filing receipt, the certificate, the notice of a decision.</summary>
+public static class HkdProcedureDocumentKinds
+{
+    public const string Receipt = "receipt";
+    public const string Certificate = "certificate";
+    public const string Notice = "notice";
+    public static bool IsValid(string? kind) => kind is Receipt or Certificate or Notice;
+}
 
 public sealed record WardOwnerProfileDto(
     DateOnly? DateOfBirth,
@@ -640,6 +684,12 @@ public interface IWardComplianceService
     /// </summary>
     Task<WardEnrollmentDetailDto> ConfirmIdentityAsync(WardActor actor, long registrationId, ConfirmEnrollmentIdentity request, CancellationToken ct);
     Task<WardEnrollmentDetailDto> ClaimEnrollmentAsync(WardActor actor, long registrationId, CancellationToken ct);
+
+    /// <summary>Records the registration fee (paid with its receipt, or exempt) on a file under review.</summary>
+    Task<WardEnrollmentDetailDto> RecordEnrollmentFeeAsync(WardActor actor, long registrationId, RecordEnrollmentFee request, CancellationToken ct);
+
+    /// <summary>A procedure document of a filed registration in the officer's ward (<see cref="HkdProcedureDocumentKinds"/>).</summary>
+    Task<(byte[] Content, string FileName)> GenerateEnrollmentProcedureDocumentAsync(WardActor actor, long registrationId, string kind, CancellationToken ct);
 
     /// <summary>
     /// Re-runs AI-OCR against the registration's own stored evidence (server-authoritative --

@@ -345,6 +345,28 @@ CREATE TABLE BusinessRegistrations (
     -- Last AI document-check result, cached so a detail page does not call the provider again.
     ai_check_result           NVARCHAR(MAX)         NULL,
     ai_checked_at             DATETIME2             NULL,
+    -- The registration procedure at the commune office (HkdProcedure): each filing gets a receipt
+    -- naming the day the result is due (03 working days); the fee is recorded before approval;
+    -- approval issues the household business registration certificate.
+    submitted_at              DATETIME2             NULL,
+    filing_count              INT                   NOT NULL
+        CONSTRAINT DF_BusinessRegistrations_FilingCount DEFAULT 0,
+    result_due_on             DATE                  NULL,
+    fee_status                NVARCHAR(10)          NULL,
+    fee_amount                DECIMAL(18,0)         NULL,
+    fee_receipt_number        NVARCHAR(50)          NULL,
+    fee_recorded_by           BIGINT                NULL,
+    fee_recorded_at           DATETIME2             NULL,
+    certificate_number        NVARCHAR(30)          NULL,
+    certificate_issued_at     DATETIME2             NULL,
+    CONSTRAINT CK_BusinessRegistrations_Fee
+        CHECK ((fee_status IS NULL AND fee_amount IS NULL AND fee_receipt_number IS NULL AND fee_recorded_at IS NULL)
+            OR (fee_status = 'EXEMPT' AND fee_amount IS NULL AND fee_recorded_at IS NOT NULL)
+            OR (fee_status = 'PAID' AND fee_amount > 0 AND fee_receipt_number IS NOT NULL AND fee_recorded_at IS NOT NULL)),
+    CONSTRAINT CK_BusinessRegistrations_Certificate
+        CHECK ((certificate_number IS NULL AND certificate_issued_at IS NULL)
+            OR (certificate_number IS NOT NULL AND certificate_issued_at IS NOT NULL
+                AND registration_status IN ('APPROVED','WITHDRAWN'))),
     CONSTRAINT CK_BusinessRegistrations_VendorType
         CHECK (vendor_type IN ('FIXED_STOREFRONT','ITINERANT')),
     CONSTRAINT CK_BusinessRegistrations_Status
@@ -362,8 +384,12 @@ CREATE TABLE BusinessRegistrations (
         FOREIGN KEY (reviewed_by, reviewer_role)
         REFERENCES UserAccounts(user_id, role_code),
     CONSTRAINT FK_BusinessRegistrations_IdentityVerifiedBy
-        FOREIGN KEY (identity_verified_by) REFERENCES UserAccounts(user_id)
+        FOREIGN KEY (identity_verified_by) REFERENCES UserAccounts(user_id),
+    CONSTRAINT FK_BusinessRegistrations_FeeRecordedBy
+        FOREIGN KEY (fee_recorded_by) REFERENCES UserAccounts(user_id)
 );
+CREATE UNIQUE INDEX UX_BusinessRegistrations_Certificate
+    ON BusinessRegistrations(certificate_number) WHERE certificate_number IS NOT NULL;
 CREATE INDEX IX_BusinessRegistrations_Vendor ON BusinessRegistrations(vendor_id);
 CREATE INDEX IX_BusinessRegistrations_Status ON BusinessRegistrations(registration_status);
 -- Ward queues (REG-06, WARD-xx) always filter by the ward, then the status.

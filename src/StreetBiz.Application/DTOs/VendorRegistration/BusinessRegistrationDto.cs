@@ -34,7 +34,25 @@ public sealed record BusinessRegistrationDto(
     DateTime? FoodSafetyCommitmentAt,
     DateTime? IdentityVerifiedAt,
     string? IdentityVerificationNote,
-    IReadOnlyList<HouseholdMemberDto> HouseholdMembers);
+    IReadOnlyList<HouseholdMemberDto> HouseholdMembers,
+    /// <summary>Receipt, due day, fee and certificate (HkdProcedure); null on a registration never filed.</summary>
+    RegistrationProcedureDto? Procedure = null);
+
+/// <summary>
+/// Where the registration stands at the registration office, for the household: the receipt of
+/// its current filing and the day the result is due, whether the fee is recorded, and the
+/// certificate once approved.
+/// </summary>
+public sealed record RegistrationProcedureDto(
+    string ReceiptNumber,
+    DateTime SubmittedAt,
+    DateOnly? ResultDueOn,
+    bool IsOverdue,
+    string? FeeStatus,
+    decimal? FeeAmount,
+    string? FeeReceiptNumber,
+    string? CertificateNumber,
+    DateTime? CertificateIssuedAt);
 
 public sealed record HouseholdMemberDto(
     long MemberId,
