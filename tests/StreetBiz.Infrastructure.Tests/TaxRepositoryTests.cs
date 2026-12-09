@@ -135,7 +135,7 @@ public sealed class TaxRepositoryTests
         var (owner, business) = await f.Repository.GetVendorIdentityAsync(Vendor1, default);
 
         Assert.Equal("Phạm Thị Lan", owner);
-        Assert.Equal("Bún chả Hải Châu · Bánh mì Cô Lan", business);
+        Assert.Equal("Bánh mì Cô Lan", business); // the terminated household is no longer named
     }
 
     // ---------------------------------------------------------------------------- revenue book
@@ -383,8 +383,8 @@ public sealed class TaxRepositoryTests
 
         Assert.Equal([Vendor1, Vendor2], households.Select(h => h.VendorId).Order());
         var one = households.Single(h => h.VendorId == Vendor1);
-        Assert.Equal("Bún chả Hải Châu · Bánh mì Cô Lan", one.DisplayName); // both approved registrations, earliest first
-        Assert.Equal(Now.AddDays(-200), one.ApprovedAt);
+        Assert.Equal("Bánh mì Cô Lan", one.DisplayName); // the live household only; the terminated one is history
+        Assert.Equal(Now.AddDays(-20), one.ApprovedAt);
         Assert.Equal("Phạm Thị Lan", one.OwnerName);
         Assert.Equal("123 Nguyễn Văn Linh", one.Address);
         Assert.Equal(1, one.TotalContracts);
@@ -783,7 +783,8 @@ public sealed class TaxRepositoryTests
                 new Vendor { vendor_id = Vendor3, user_id = 7 });
             db.BusinessRegistrations.AddRange(
                 Registration(1, Vendor1, 10, "FIXED_STOREFRONT", "Bánh mì Cô Lan", Now.AddDays(-20), "123 Nguyễn Văn Linh", "Ăn uống"),
-                Registration(4, Vendor1, 10, "FIXED_STOREFRONT", "Bún chả Hải Châu", Now.AddDays(-200), null, null),
+                // BR-06: an earlier household of Vendor1 that has since been terminated (no longer live).
+                Ended(Registration(4, Vendor1, 10, "FIXED_STOREFRONT", "Bún chả Hải Châu", Now.AddDays(-200), null, null)),
                 Registration(2, Vendor2, 10, "ITINERANT", "Xe nước ép", Now.AddDays(-10), null, null),
                 Registration(3, Vendor3, 11, "FIXED_STOREFRONT", "Quán chè", Now.AddDays(-10), "88 Điện Biên Phủ", null));
             db.PricingZones.AddRange(
@@ -827,6 +828,12 @@ public sealed class TaxRepositoryTests
             declared_address = address, business_line = line, registration_status = "APPROVED", reviewed_at = approvedAt,
             created_at = approvedAt.AddDays(-4),
         };
+
+        private static BusinessRegistration Ended(BusinessRegistration registration)
+        {
+            registration.registration_status = "TERMINATED";
+            return registration;
+        }
 
         private static RentalApplication Application(long id, long registrationId, long slotId) => new()
         {

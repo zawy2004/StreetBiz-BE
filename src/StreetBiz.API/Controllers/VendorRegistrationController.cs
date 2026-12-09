@@ -1,3 +1,5 @@
+using StreetBiz.Application.DTOs.BusinessLocations;
+using StreetBiz.Application.Features.BusinessLocations;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -47,7 +49,29 @@ public sealed class VendorRegistrationController(ISender sender) : ControllerBas
             request.LaborCount,
             request.PlannedStartDate,
             request.FoodSafetyCommitment,
-            request.HouseholdMembers?.Select(m => m.ToModel()).ToList()), cancellationToken);
+            request.HouseholdMembers?.Select(m => m.ToModel()).ToList(),
+            request.RegistrationForm,
+            request.BusinessNameForeign,
+            request.BusinessNameShort,
+            request.HqPhone,
+            request.NoFixedLocation,
+            request.CurrentAddress,
+            request.IdExpiryDate,
+            request.TaxNoticeAddress,
+            request.VatMethod,
+            request.CommitDataSharing,
+            request.CommitEligibility,
+            request.CommitPremises,
+            request.CommitTruthful,
+            request.EthnicityConsent,
+            request.IdImageConsent,
+            request.OcrConfirmed,
+            request.BusinessLines?.Select(l => l.ToModel()).ToList(),
+            request.EntryRoute,
+            request.HouseholdBusinessCode,
+            request.ExistingCertificateIssuedOn,
+            request.ExistingCertificateIssuer,
+            request.LowIncomeDeclared), cancellationToken);
         return Ok(new { message = RegMessages.DraftSaved, data = result });
     }
 
@@ -142,7 +166,29 @@ public sealed class VendorRegistrationController(ISender sender) : ControllerBas
             request.LaborCount,
             request.PlannedStartDate,
             request.FoodSafetyCommitment,
-            request.HouseholdMembers?.Select(m => m.ToModel()).ToList()), cancellationToken);
+            request.HouseholdMembers?.Select(m => m.ToModel()).ToList(),
+            request.RegistrationForm,
+            request.BusinessNameForeign,
+            request.BusinessNameShort,
+            request.HqPhone,
+            request.NoFixedLocation,
+            request.CurrentAddress,
+            request.IdExpiryDate,
+            request.TaxNoticeAddress,
+            request.VatMethod,
+            request.CommitDataSharing,
+            request.CommitEligibility,
+            request.CommitPremises,
+            request.CommitTruthful,
+            request.EthnicityConsent,
+            request.IdImageConsent,
+            request.OcrConfirmed,
+            request.BusinessLines?.Select(l => l.ToModel()).ToList(),
+            request.EntryRoute,
+            request.HouseholdBusinessCode,
+            request.ExistingCertificateIssuedOn,
+            request.ExistingCertificateIssuer,
+            request.LowIncomeDeclared), cancellationToken);
         return Ok(result);
     }
 
@@ -153,4 +199,17 @@ public sealed class VendorRegistrationController(ISender sender) : ControllerBas
         await sender.Send(new WithdrawRegistrationCommand(registrationId), cancellationToken);
         return Ok(new { message = RegMessages.Withdrawn });
     }
+
+    /// <summary>BR-06: the household's business locations (head office first).</summary>
+    [HttpGet("{registrationId:long}/locations")]
+    public async Task<ActionResult<IReadOnlyList<BusinessLocationDto>>> Locations(long registrationId, CancellationToken cancellationToken)
+        => Ok(await sender.Send(new ListRegistrationLocationsQuery(registrationId), cancellationToken));
+
+    /// <summary>BR-06: add a point of sale; the ward of that point approves it.</summary>
+    [HttpPost("{registrationId:long}/locations")]
+    public async Task<ActionResult<BusinessLocationDto>> AddLocation(
+        long registrationId, [FromBody] AddBusinessLocationRequest request, CancellationToken cancellationToken)
+        => Ok(await sender.Send(new AddBusinessLocationCommand(
+            registrationId, request.Address ?? string.Empty, request.WardUnitId ?? 0, request.Latitude, request.Longitude),
+            cancellationToken));
 }

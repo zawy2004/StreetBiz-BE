@@ -167,7 +167,8 @@ public partial class StreetBizDbContext : DbContext
         {
             entity.HasKey(e => e.address_change_id).HasName("PK__AddressC__CDF6F9FF9CF7F87D");
 
-            entity.HasIndex(e => e.registration_id, "UQ_AddressChangeRequests_OpenPerRegistration")
+            // One open request per business location (Bước 2: a household may trade at several).
+            entity.HasIndex(e => new { e.registration_id, e.location_id }, "UQ_AddressChangeRequests_OpenPerLocation")
                 .IsUnique()
                 .HasFilter("([change_status] IN ('PENDING', 'UNDER_REVIEW'))");
 
@@ -1356,7 +1357,9 @@ public partial class StreetBizDbContext : DbContext
 
             entity.HasIndex(e => e.contract_id, "UQ_Storefronts_Contract").IsUnique();
 
-            entity.HasIndex(e => e.registration_id, "UQ_Storefronts_Registration").IsUnique();
+            // No longer unique per registration: one storefront per contract, and a household holds a
+            // contract per business location (BR-06, Bước 2).
+            entity.HasIndex(e => e.registration_id, "IX_Storefronts_Registration");
 
             entity.Property(e => e.availability_status)
                 .HasMaxLength(20)
@@ -1371,8 +1374,8 @@ public partial class StreetBizDbContext : DbContext
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Storefronts_Contract");
 
-            entity.HasOne(d => d.registration).WithOne(p => p.Storefront)
-                .HasForeignKey<Storefront>(d => d.registration_id)
+            entity.HasOne(d => d.registration).WithMany(p => p.Storefronts)
+                .HasForeignKey(d => d.registration_id)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Storefronts_Registration");
         });

@@ -18,4 +18,17 @@ public static class RegistrationFieldLimits
     public const int HouseholdMemberName = 150;
     public const int HouseholdMemberIdNumber = 12;
     public const int HouseholdMemberRelationship = 50;
+
+    // ---- Mẫu số 1 Phụ lục II, Thông tư 68/2025/TT-BTC ----
+    public const int BusinessNameForeign = 180;
+    public const int BusinessNameShort = 60;
+    public const int HqPhone = 20;
+    public const int CurrentAddress = 300;
+    public const int TaxNoticeAddress = 300;
+    public const int BusinessLineCatalogCode = 4;
+
+    // ---- Entry routes (Bước 2) ----
+    public const int HouseholdBusinessCode = 30;
+    public const int ExistingCertificateIssuer = 150;
+    public const int LocationAddress = 500;
 }

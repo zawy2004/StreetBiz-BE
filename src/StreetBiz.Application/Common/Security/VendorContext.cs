@@ -59,7 +59,11 @@ public sealed class VendorContext(
 /// <summary>Maps domain records to DTOs for the Vendor Registration API.</summary>
 public static class RegistrationMapper
 {
-    public static BusinessRegistrationDto ToDto(this BizRegistration r) => new(
+    public static BusinessRegistrationDto ToDto(
+        this BizRegistration r, IReadOnlyList<Features.VendorRegistration.RegistrationIssue>? notices = null)
+    {
+        var form = r.FormOrDefault;
+        return new(
         r.RegistrationId, r.VendorType, r.DisplayName, r.DeclaredAddress,
         r.AddressLatitude, r.AddressLongitude, r.WardUnitId,
         r.RegistrationStatus, r.FastTrackFlag, r.ReviewDecisionReason, r.ReviewedAt,
@@ -69,7 +73,8 @@ public static class RegistrationMapper
         r.BusinessLine, r.BusinessLineCode, r.CapitalAmount, r.LaborCount, r.PlannedStartDate,
         r.FoodSafetyCommitmentAt, r.IdentityVerifiedAt, r.IdentityVerificationNote,
         r.HouseholdMembersOrEmpty.Select(m => new HouseholdMemberDto(
-            m.MemberId, m.FullName, m.DateOfBirth, m.IdNumber, m.RelationshipToOwner, m.CapitalContribution))
+            m.MemberId, m.FullName, m.DateOfBirth, m.IdNumber, m.RelationshipToOwner, m.CapitalContribution,
+            m.Gender, m.Nationality, m.Ethnicity, m.PermanentAddress, m.CurrentAddress, m.IsOwner))
             .ToList(),
         r.Procedure is { SubmittedAt: { } submittedAt } p
             ? new RegistrationProcedureDto(
@@ -82,7 +87,18 @@ public static class RegistrationMapper
                 p.FeeReceiptNumber,
                 p.CertificateNumber,
                 p.CertificateIssuedAt)
-            : null);
+            : null,
+        form.RegistrationForm, form.BusinessNameForeign, form.BusinessNameShort, form.HqPhone,
+        form.NoFixedLocation, form.CurrentAddress, form.IdExpiryDate, form.TaxNoticeAddress, form.VatMethod,
+        form.CommitDataSharingAt, form.CommitEligibilityAt, form.CommitPremisesAt, form.CommitTruthfulAt,
+        form.EthnicityConsentAt, form.IdImageConsentAt, form.OcrConfirmedAt,
+        r.CapitalAmount is { } capital and >= 0 ? VietnameseMoneyWords.Of(capital) : null,
+        form.BusinessLines.Select(l => new RegistrationBusinessLineDto(l.LineCode, l.LineName, l.IsMain)).ToList(),
+        notices?.Where(n => !n.Blocking).Select(n => new RegistrationNoticeDto(n.Code, n.Field, n.Message)).ToList(),
+        form.EntryRoute, form.HouseholdBusinessCode, form.ExistingCertificateIssuedOn, form.ExistingCertificateIssuer,
+        form.LowIncomeDeclaredAt,
+        EntryRoutes.IsHousehold(form.EntryRoute) ? "Hộ kinh doanh" : "Hồ sơ người bán");
+    }
 
     public static RegistrationEvidenceDto ToDto(this BizRegistrationEvidence e) => new(
         e.EvidenceId, e.RegistrationId, e.EvidenceType, e.FileUrl, e.UploadedAt);

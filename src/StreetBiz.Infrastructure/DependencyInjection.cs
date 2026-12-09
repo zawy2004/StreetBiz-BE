@@ -182,6 +182,8 @@ public static class DependencyInjection
         services.AddScoped<ISessionRepository, SessionRepository>();
         services.AddScoped<IVendorRepository, VendorRepository>();
         services.AddScoped<IBusinessRegistrationRepository, BusinessRegistrationRepository>();
+        services.AddScoped<IRegistrationRulesData, RegistrationRulesData>();
+        services.AddScoped<IBusinessLocationRepository, BusinessLocationRepository>();
         services.AddScoped<IKycResultRepository, KycResultRepository>();
         services.AddScoped<IAdministrativeUnitRepository, AdministrativeUnitRepository>();
         services.AddScoped<ISidewalkSlotRepository, SidewalkSlotRepository>();

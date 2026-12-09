@@ -54,10 +54,30 @@ public sealed class SqlErrorTranslatorTests
     public void Address_change_filtered_unique_index_violation_becomes_a_conflict()
     {
         var result = SqlErrorTranslator.Translate(2601,
-            "Cannot insert duplicate key row in object 'dbo.AddressChangeRequests' with unique index 'UQ_AddressChangeRequests_OpenPerRegistration'.");
+            "Cannot insert duplicate key row in object 'dbo.AddressChangeRequests' with unique index 'UQ_AddressChangeRequests_OpenPerLocation'.");
 
         result.Should().BeOfType<ConflictException>()
             .Which.Message.Should().Be(SideMessages.AddressChangeAlreadyOpen);
+    }
+
+    [Fact]
+    public void A_second_live_registration_for_one_account_lost_to_a_race_becomes_HKD_03()
+    {
+        var result = SqlErrorTranslator.Translate(2601,
+            "Cannot insert duplicate key row in object 'dbo.BusinessRegistrations' with unique index 'UX_BusinessRegistrations_OneLivePerVendor'. The duplicate key value is (5).");
+
+        result.Should().BeOfType<ConflictException>()
+            .Which.Message.Should().Be(RegistrationMessages.VendorHasLiveRegistrationRace);
+    }
+
+    [Fact]
+    public void An_identification_number_claimed_by_a_concurrent_filing_becomes_HKD_03()
+    {
+        var result = SqlErrorTranslator.Translate(2627,
+            "Violation of PRIMARY KEY constraint 'PK_RegistrationIdentityClaims'. Cannot insert duplicate key in object 'dbo.RegistrationIdentityClaims'. The duplicate key value is (048190000001).");
+
+        result.Should().BeOfType<ConflictException>()
+            .Which.Message.Should().Be(RegistrationMessages.IdentityTaken);
     }
 
     [Fact]

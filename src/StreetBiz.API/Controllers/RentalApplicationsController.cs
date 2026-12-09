@@ -32,7 +32,7 @@ public sealed class RentalApplicationsController(ISender sender) : ControllerBas
         SubmitAdjacentApplicationRequest request, CancellationToken cancellationToken)
     {
         var result = await sender.Send(new SubmitAdjacentApplicationCommand(
-            request.RegistrationId, request.SlotId, request.RequestedTermDays), cancellationToken);
+            request.RegistrationId, request.SlotId, request.RequestedTermDays, request.LocationId), cancellationToken);
         return Ok(new { message = SideMessages.ApplicationSubmitted, data = result });
     }
 

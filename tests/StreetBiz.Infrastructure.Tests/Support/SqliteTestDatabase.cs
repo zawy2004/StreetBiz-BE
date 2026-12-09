@@ -30,13 +30,37 @@ public sealed class SqliteTestDatabase : IDisposable
     public const long ApplicationA = 1;
     public const long ContractA = 1;
 
-    private readonly SqliteConnection connection = new("Data Source=:memory:");
+    private readonly SqliteConnection connection;
+    private readonly string? filePath;
+
+    private SqliteTestDatabase(string? filePath = null)
+    {
+        this.filePath = filePath;
+        connection = new SqliteConnection(ConnectionString);
+    }
 
     public StreetBizDbContext Db { get; private set; } = null!;
 
-    public static async Task<SqliteTestDatabase> CreateAsync(bool seed = true)
+    private string ConnectionString => filePath is null
+        ? "Data Source=:memory:"
+        : new SqliteConnectionStringBuilder { DataSource = filePath, Pooling = false, DefaultTimeout = 30 }.ToString();
+
+    public static Task<SqliteTestDatabase> CreateAsync(bool seed = true) => CreateCoreAsync(new SqliteTestDatabase(), seed);
+
+    /// <summary>
+    /// A seeded database in a temporary file, so several contexts can each hold their own connection
+    /// and really run at the same time -- for race tests. Deleted on dispose.
+    /// </summary>
+    public static Task<SqliteTestDatabase> CreateFileAsync() =>
+        CreateCoreAsync(new SqliteTestDatabase(Path.Combine(Path.GetTempPath(), $"streetbiz-{Guid.NewGuid():N}.db")), seed: true);
+
+    /// <summary>A context with a connection of its own (file databases only): a separate "request".</summary>
+    public StreetBizDbContext NewIsolatedContext() => filePath is null
+        ? throw new InvalidOperationException("Only a file database can give each context its own connection.")
+        : new SqliteContext(new DbContextOptionsBuilder<StreetBizDbContext>().UseSqlite(ConnectionString).Options);
+
+    private static async Task<SqliteTestDatabase> CreateCoreAsync(SqliteTestDatabase database, bool seed)
     {
-        var database = new SqliteTestDatabase();
         await database.connection.OpenAsync();
         database.Db = database.NewContext();
         await database.Db.Database.EnsureCreatedAsync();
@@ -124,6 +148,11 @@ public sealed class SqliteTestDatabase : IDisposable
     {
         Db.Dispose();
         connection.Dispose();
+        if (filePath is not null)
+        {
+            SqliteConnection.ClearAllPools();
+            File.Delete(filePath);
+        }
     }
 
     private sealed class SqliteContext(DbContextOptions<StreetBizDbContext> options) : StreetBizDbContext(options)

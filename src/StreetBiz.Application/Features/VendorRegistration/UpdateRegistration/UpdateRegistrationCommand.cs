@@ -35,7 +35,32 @@ public sealed record UpdateRegistrationCommand(
     int? LaborCount = null,
     DateOnly? PlannedStartDate = null,
     bool FoodSafetyCommitment = false,
-    IReadOnlyList<NewHouseholdMember>? HouseholdMembers = null) : IRequest<BusinessRegistrationDto>, IRegistrationFields;
+    IReadOnlyList<NewHouseholdMember>? HouseholdMembers = null,
+    // ---- Mẫu số 1 Phụ lục II, Thông tư 68/2025/TT-BTC: optional, older clients omit them;
+    // completeness is checked when the file is submitted (RegistrationFilingRules). ----
+    string? RegistrationForm = null,
+    string? BusinessNameForeign = null,
+    string? BusinessNameShort = null,
+    string? HqPhone = null,
+    bool? NoFixedLocation = null,
+    string? CurrentAddress = null,
+    DateOnly? IdExpiryDate = null,
+    string? TaxNoticeAddress = null,
+    string? VatMethod = null,
+    bool? CommitDataSharing = null,
+    bool? CommitEligibility = null,
+    bool? CommitPremises = null,
+    bool? CommitTruthful = null,
+    bool? EthnicityConsent = null,
+    bool? IdImageConsent = null,
+    bool? OcrConfirmed = null,
+    IReadOnlyList<RegistrationBusinessLine>? BusinessLines = null,
+    // ---- Entry route (Bước 2): EXISTING_CERTIFICATE | NEW_REGISTRATION | EXEMPT_ITINERANT ----
+    string? EntryRoute = null,
+    string? HouseholdBusinessCode = null,
+    DateOnly? ExistingCertificateIssuedOn = null,
+    string? ExistingCertificateIssuer = null,
+    bool? LowIncomeDeclared = null) : IRequest<BusinessRegistrationDto>, IRegistrationFields;
 
 public sealed class UpdateRegistrationCommandValidator : RegistrationFieldsValidator<UpdateRegistrationCommand>;
 
@@ -44,7 +69,9 @@ public sealed class UpdateRegistrationCommandHandler(
     ICurrentUser currentUser,
     IBusinessRegistrationRepository repository,
     IKycResultRepository kycResults,
-    IAdministrativeUnitRepository units) : IRequestHandler<UpdateRegistrationCommand, BusinessRegistrationDto>
+    IAdministrativeUnitRepository units,
+    IRegistrationRulesData rulesData,
+    IUnitOfWork unitOfWork) : IRequestHandler<UpdateRegistrationCommand, BusinessRegistrationDto>
 {
     public async Task<BusinessRegistrationDto> Handle(UpdateRegistrationCommand request, CancellationToken cancellationToken)
     {
@@ -67,10 +94,9 @@ public sealed class UpdateRegistrationCommandHandler(
             throw new ConflictException(RegMessages.DuplicatePending);
         }
 
-        // One household business per person. A draft stays private and is checked when filed; any
-        // other edit is a re-submission, so the members about to be saved are checked now.
-        if (registration.RegistrationStatus != RegistrationStatuses.Draft
-            && await repository.HasHouseholdIdentityConflictAsync(
+        // One household business per person (BR-06, HKD-03), drafts included: the members about to be
+        // saved are checked now, and claimed with the save below.
+        if (await repository.HasHouseholdIdentityConflictAsync(
                 request.RegistrationId,
                 (request.HouseholdMembers ?? []).Select(m => m.IdNumber).ToList(),
                 cancellationToken))
@@ -78,24 +104,34 @@ public sealed class UpdateRegistrationCommandHandler(
             throw new ConflictException(RegMessages.OneHouseholdPerPerson);
         }
 
-        var data = new NewBizRegistration(
-            request.VendorType, request.DisplayName, request.DeclaredAddress,
-            request.AddressLatitude, request.AddressLongitude, request.WardUnitId,
-            request.OwnerDateOfBirth, request.OwnerGender, request.OwnerEthnicity, request.OwnerNationality,
-            request.IdType, request.IdIssuedDate, request.IdIssuedPlace, request.PermanentAddress, request.ContactAddress,
-            request.BusinessLine, request.BusinessLineCode, request.CapitalAmount, request.LaborCount, request.PlannedStartDate,
-            request.FoodSafetyCommitment, request.HouseholdMembers);
+        var data = await RegistrationInput.BuildAsync(request, rulesData, cancellationToken);
 
-        await repository.UpdateAndResubmitAsync(request.RegistrationId, data, cancellationToken);
-
-        // A card scanned while editing (the vendor swapped a blurry photo) belongs to this registration too.
-        if (currentUser.UserId is { } userId)
+        // Editing a filed registration re-files it, so the Mẫu số 1 filing check runs on the data about to
+        // be saved (all findings at once); a draft keeps the format-only check.
+        IReadOnlyList<RegistrationIssue> notices = [];
+        if (registration.RegistrationStatus != RegistrationStatuses.Draft)
         {
-            await kycResults.LinkPendingResultsAsync(userId, request.RegistrationId, cancellationToken);
+            notices = await RegistrationFilingCheck.RunAsync(
+                rulesData, units, RegistrationInput.Project(registration, data, DateTime.UtcNow), cancellationToken);
         }
+
+        await unitOfWork.ExecuteInTransactionAsync(async transaction =>
+        {
+            await repository.UpdateAndResubmitAsync(request.RegistrationId, data, cancellationToken);
+
+            // A card scanned while editing (the vendor swapped a blurry photo) belongs to this registration too.
+            if (currentUser.UserId is { } userId)
+            {
+                await kycResults.LinkPendingResultsAsync(userId, request.RegistrationId, cancellationToken);
+            }
+
+            // The numbers on the saved file replace what it held before; a race for one of them is HKD-03.
+            await repository.ClaimIdentitiesAsync(request.RegistrationId, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }, System.Data.IsolationLevel.ReadCommitted, cancellationToken);
 
         var updated = await repository.GetByIdAsync(request.RegistrationId, cancellationToken)
             ?? throw new NotFoundException(RegMessages.NotFound);
-        return updated.ToDto();
+        return updated.ToDto(notices);
     }
 }

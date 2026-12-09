@@ -292,8 +292,11 @@ CREATE TABLE Vendors (
         FOREIGN KEY (user_id) REFERENCES UserAccounts(user_id)
 );
 
--- REG-01..05, WARD-04..06. vendor_type declared per registration (BR-05),
--- not per account, since one vendor may hold several registrations (BR-06).
+-- REG-01..05, WARD-04..06. vendor_type declared per registration (BR-05).
+-- BR-06 (Nghị định 168/2025, migration 20261210090000_HouseholdEntryRoutesAndLocations): one live
+-- registration per vendor account (UX_BusinessRegistrations_OneLivePerVendor) and one identification
+-- number in one live registration nationwide (RegistrationIdentityClaims). A household trading at
+-- several points adds BusinessLocations to its one registration.
 CREATE TABLE BusinessRegistrations (
     registration_id           BIGINT IDENTITY(1,1)  PRIMARY KEY,
     vendor_id                 BIGINT                NOT NULL,
@@ -359,6 +362,53 @@ CREATE TABLE BusinessRegistrations (
     fee_recorded_at           DATETIME2             NULL,
     certificate_number        NVARCHAR(30)          NULL,
     certificate_issued_at     DATETIME2             NULL,
+    -- Mẫu số 1 Phụ lục II, Thông tư 68/2025/TT-BTC (migration 20261209090000_Form68HouseholdRegistrationData).
+    -- Mục 6: an individual registers alone, or household members register together.
+    registration_form         NVARCHAR(20)          NOT NULL
+        CONSTRAINT DF_BusinessRegistrations_RegistrationForm DEFAULT 'INDIVIDUAL',
+    business_name_foreign     NVARCHAR(180)         NULL,
+    business_name_short       NVARCHAR(60)          NULL,
+    hq_phone                  VARCHAR(20)           NULL,
+    -- Ô "Không kinh doanh tại trụ sở"; always 1 for an ITINERANT household (CK below).
+    no_fixed_location         BIT                   NOT NULL
+        CONSTRAINT DF_BusinessRegistrations_NoFixedLocation DEFAULT 0,
+    current_address           NVARCHAR(300)         NULL,  -- nơi ở hiện tại
+    -- Takes over from id_issued_date/id_issued_place (kept for older files, no longer required).
+    id_expiry_date            DATE                  NULL,
+    tax_notice_address        NVARCHAR(300)         NULL,  -- mục 5.1
+    -- Mục 5.4. PRESUMPTIVE is offered only where WardRegistrationPolicies.allow_presumptive_vat = 1.
+    vat_method                NVARCHAR(20)          NOT NULL
+        CONSTRAINT DF_BusinessRegistrations_VatMethod DEFAULT 'DECLARATION',
+    -- The form's four commitments, each stamped when the applicant ticked it.
+    commit_data_sharing_at    DATETIME2             NULL,
+    commit_eligibility_at     DATETIME2             NULL,
+    commit_premises_at        DATETIME2             NULL,  -- only when no_fixed_location = 0
+    commit_truthful_at        DATETIME2             NULL,
+    -- Luật 91/2025/QH15, Nghị định 356/2025/NĐ-CP: consent to process sensitive data, kept as proof.
+    ethnicity_consent_at      DATETIME2             NULL,
+    id_image_consent_at       DATETIME2             NULL,
+    -- The applicant reviewed the fields pre-filled from the CCCD photo (OCR never decides alone).
+    ocr_confirmed_at          DATETIME2             NULL,
+    -- Bước 2: how the vendor came in. EXISTING_CERTIFICATE = already holds a household business
+    -- certificate (the officer only compares it); NEW_REGISTRATION = the full Mẫu số 1 procedure;
+    -- EXEMPT_ITINERANT = a low-income street seller exempt under khoản 3 Điều 82 Nghị định 168/2025
+    -- ("Hồ sơ người bán": no household business, no code, no certificate).
+    entry_route               NVARCHAR(30)          NOT NULL
+        CONSTRAINT DF_BusinessRegistrations_EntryRoute DEFAULT 'NEW_REGISTRATION',
+    household_business_code   NVARCHAR(30)          NULL,  -- EXISTING_CERTIFICATE: mã số hộ kinh doanh
+    existing_certificate_issued_on DATE             NULL,
+    existing_certificate_issuer NVARCHAR(150)       NULL,
+    low_income_declared_at    DATETIME2             NULL,  -- EXEMPT_ITINERANT self-declaration
+    CONSTRAINT CK_BusinessRegistrations_EntryRoute
+        CHECK (entry_route IN ('EXISTING_CERTIFICATE','NEW_REGISTRATION','EXEMPT_ITINERANT')),
+    CONSTRAINT CK_BusinessRegistrations_ExemptIsItinerant
+        CHECK (entry_route <> 'EXEMPT_ITINERANT' OR vendor_type = 'ITINERANT'),
+    CONSTRAINT CK_BusinessRegistrations_RegistrationForm
+        CHECK (registration_form IN ('INDIVIDUAL','HOUSEHOLD')),
+    CONSTRAINT CK_BusinessRegistrations_VatMethod
+        CHECK (vat_method IN ('DECLARATION','PRESUMPTIVE')),
+    CONSTRAINT CK_BusinessRegistrations_ItinerantNoFixedLocation
+        CHECK (vendor_type <> 'ITINERANT' OR no_fixed_location = 1),
     CONSTRAINT CK_BusinessRegistrations_Fee
         CHECK ((fee_status IS NULL AND fee_amount IS NULL AND fee_receipt_number IS NULL AND fee_recorded_at IS NULL)
             OR (fee_status = 'EXEMPT' AND fee_amount IS NULL AND fee_recorded_at IS NOT NULL)
@@ -366,12 +416,12 @@ CREATE TABLE BusinessRegistrations (
     CONSTRAINT CK_BusinessRegistrations_Certificate
         CHECK ((certificate_number IS NULL AND certificate_issued_at IS NULL)
             OR (certificate_number IS NOT NULL AND certificate_issued_at IS NOT NULL
-                AND registration_status IN ('APPROVED','WITHDRAWN'))),
+                AND registration_status IN ('APPROVED','WITHDRAWN','TERMINATED'))),
     CONSTRAINT CK_BusinessRegistrations_VendorType
         CHECK (vendor_type IN ('FIXED_STOREFRONT','ITINERANT')),
     CONSTRAINT CK_BusinessRegistrations_Status
         CHECK (registration_status IN
-            ('DRAFT','SUBMITTED','UNDER_REVIEW','MORE_INFORMATION_REQUIRED','APPROVED','REJECTED','WITHDRAWN')),
+            ('DRAFT','SUBMITTED','UNDER_REVIEW','MORE_INFORMATION_REQUIRED','APPROVED','REJECTED','WITHDRAWN','TERMINATED')),
     -- BR-07: Fixed Storefront requires a declared address; Itinerant does not.
     CONSTRAINT CK_BusinessRegistrations_FixedNeedsAddress
         CHECK (vendor_type = 'ITINERANT' OR declared_address IS NOT NULL),
@@ -394,6 +444,11 @@ CREATE INDEX IX_BusinessRegistrations_Vendor ON BusinessRegistrations(vendor_id)
 CREATE INDEX IX_BusinessRegistrations_Status ON BusinessRegistrations(registration_status);
 -- Ward queues (REG-06, WARD-xx) always filter by the ward, then the status.
 CREATE INDEX IX_BusinessRegistrations_Ward_Status ON BusinessRegistrations(ward_unit_id, registration_status);
+-- BR-06: one live registration per vendor, drafts included. Ended = REJECTED, WITHDRAWN, TERMINATED
+-- (a filtered index takes <> but not NOT IN).
+CREATE UNIQUE INDEX UX_BusinessRegistrations_OneLivePerVendor
+    ON BusinessRegistrations(vendor_id)
+    WHERE registration_status <> 'REJECTED' AND registration_status <> 'WITHDRAWN' AND registration_status <> 'TERMINATED';
 -- BR-09: at most one active (SUBMITTED/UNDER_REVIEW) registration per vendor,
 -- enforced in the application layer (status transitions span multiple rows/time).
 
@@ -413,7 +468,9 @@ CREATE TABLE RegistrationEvidence (
         -- (each member's ID, the members' meeting minutes, the household head's authorisation).
         CHECK (evidence_type IN ('IDENTITY_DOCUMENT','IDENTITY_DOCUMENT_BACK','PORTRAIT_SELFIE',
                                  'BUSINESS_LICENSE','ADDRESS_PROOF','OTHER',
-                                 'HOUSEHOLD_MEMBER_ID','HOUSEHOLD_MEETING_MINUTES','HOUSEHOLD_AUTHORIZATION')),
+                                 'HOUSEHOLD_MEMBER_ID','HOUSEHOLD_MEETING_MINUTES','HOUSEHOLD_AUTHORIZATION',
+                                 -- Bước 2, entry_route EXISTING_CERTIFICATE: photo of the certificate held.
+                                 'BUSINESS_CERTIFICATE')),
     CONSTRAINT FK_RegistrationEvidence_Registration
         FOREIGN KEY (registration_id) REFERENCES BusinessRegistrations(registration_id)
 );
@@ -431,8 +488,123 @@ CREATE TABLE BusinessRegistrationHouseholdMembers (
     relationship_to_owner  NVARCHAR(50)  NULL,
     capital_contribution   DECIMAL(18,0) NULL,
     created_at             DATETIME2     NOT NULL
-        CONSTRAINT DF_HouseholdMembers_CreatedAt DEFAULT (SYSUTCDATETIME())
+        CONSTRAINT DF_HouseholdMembers_CreatedAt DEFAULT (SYSUTCDATETIME()),
+    -- Mẫu số 1, ghi chú 5: the members table lists the household head too (is_owner = 1).
+    gender                 NVARCHAR(10)  NULL,
+    nationality            NVARCHAR(50)  NULL,
+    ethnicity              NVARCHAR(50)  NULL,
+    permanent_address      NVARCHAR(300) NULL,
+    current_address        NVARCHAR(300) NULL,
+    is_owner               BIT           NOT NULL
+        CONSTRAINT DF_HouseholdMembers_IsOwner DEFAULT 0
 );
+-- At most one household head per registration ("exactly one" for a HOUSEHOLD filing is HKD-09,
+-- checked when the file is submitted).
+CREATE UNIQUE INDEX UX_HouseholdMembers_OneOwner
+    ON BusinessRegistrationHouseholdMembers(registration_id) WHERE is_owner = 1;
+
+-- Hệ thống ngành kinh tế Việt Nam (Quyết định 27/2018/QĐ-TTg), level-4 codes the registration
+-- form's business lines are picked from. Reference data: see section 10.
+CREATE TABLE BusinessLineCatalog (
+    code             CHAR(4)        NOT NULL PRIMARY KEY,
+    name             NVARCHAR(300)  NOT NULL,
+    is_conditional   BIT            NOT NULL CONSTRAINT DF_BusinessLineCatalog_Conditional DEFAULT 0,
+    is_food_related  BIT            NOT NULL CONSTRAINT DF_BusinessLineCatalog_Food DEFAULT 0,
+    CONSTRAINT CK_BusinessLineCatalog_Code CHECK (code LIKE '[0-9][0-9][0-9][0-9]')
+);
+
+-- Mẫu số 1 mục 4: the business lines of a registration, one of them the main line. "Exactly one
+-- main line" spans rows, so the database keeps "at most one" (filtered unique index) and "a main
+-- line carries a code" (CHECK); "at least one" is HKD-06, checked when the file is submitted.
+-- BusinessRegistrations.business_line/business_line_code mirror the main line for older readers.
+CREATE TABLE RegistrationBusinessLines (
+    line_id          BIGINT IDENTITY(1,1) PRIMARY KEY,
+    registration_id  BIGINT         NOT NULL
+        CONSTRAINT FK_RegistrationBusinessLines_Registration
+        REFERENCES BusinessRegistrations(registration_id) ON DELETE CASCADE,
+    line_code        CHAR(4)        NULL
+        CONSTRAINT FK_RegistrationBusinessLines_Catalog REFERENCES BusinessLineCatalog(code),
+    line_name        NVARCHAR(300)  NOT NULL,
+    is_main          BIT            NOT NULL CONSTRAINT DF_RegistrationBusinessLines_IsMain DEFAULT 0,
+    created_at       DATETIME2      NOT NULL CONSTRAINT DF_RegistrationBusinessLines_CreatedAt DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT CK_RegistrationBusinessLines_MainHasCode CHECK (is_main = 0 OR line_code IS NOT NULL)
+);
+CREATE UNIQUE INDEX UX_RegistrationBusinessLines_OneMain
+    ON RegistrationBusinessLines(registration_id) WHERE is_main = 1;
+CREATE INDEX IX_RegistrationBusinessLines_Registration ON RegistrationBusinessLines(registration_id);
+
+-- Pilot parameters of the household-registration procedure, per ward. No row = the defaults
+-- (nothing enforced beyond the core rules, PRESUMPTIVE off, only the built-in forbidden words).
+CREATE TABLE WardRegistrationPolicies (
+    ward_unit_id           INT             NOT NULL PRIMARY KEY,
+    ward_unit_type         AS CAST(N'WARD' AS NVARCHAR(20)) PERSISTED,
+    -- 1 = the Mẫu số 1 rules (HKD-xx) block a filing; 0 = they are returned as warnings only,
+    -- until the web and app wizards collect the new fields.
+    enforce_form68         BIT             NOT NULL CONSTRAINT DF_WardRegistrationPolicies_Enforce DEFAULT 0,
+    allow_presumptive_vat  BIT             NOT NULL CONSTRAINT DF_WardRegistrationPolicies_Presumptive DEFAULT 0,
+    -- Extra words a household business name may not contain, one per line, on top of the
+    -- built-in "CÔNG TY" and "DOANH NGHIỆP".
+    forbidden_name_words   NVARCHAR(1000)  NULL,
+    updated_by             BIGINT          NULL
+        CONSTRAINT FK_WardRegistrationPolicies_UpdatedBy REFERENCES UserAccounts(user_id),
+    updated_at             DATETIME2       NOT NULL CONSTRAINT DF_WardRegistrationPolicies_UpdatedAt DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT FK_WardRegistrationPolicies_Ward
+        FOREIGN KEY (ward_unit_id, ward_unit_type)
+        REFERENCES AdministrativeUnits(unit_id, unit_type)
+);
+
+-- BR-06 lock: the identification numbers (owner and members) a live registration holds. The
+-- number is the key, so two requests putting one person into two live households cannot both
+-- commit. Kept in step by the application whenever a registration is created, edited, filed,
+-- decided or ends; an ended registration holds none.
+CREATE TABLE RegistrationIdentityClaims (
+    id_number        NVARCHAR(12)   NOT NULL
+        CONSTRAINT PK_RegistrationIdentityClaims PRIMARY KEY,
+    registration_id  BIGINT         NOT NULL
+        CONSTRAINT FK_RegistrationIdentityClaims_Registration
+        REFERENCES BusinessRegistrations(registration_id) ON DELETE CASCADE,
+    claimed_at       DATETIME2      NOT NULL CONSTRAINT DF_RegistrationIdentityClaims_ClaimedAt DEFAULT (SYSUTCDATETIME())
+);
+CREATE INDEX IX_RegistrationIdentityClaims_Registration ON RegistrationIdentityClaims(registration_id);
+
+-- Bước 2: the places one household business trades at. An approved FIXED_STOREFRONT household gets
+-- its head office (is_head_office = 1, ACTIVE) when the ward approves it; every further place is
+-- added by the vendor as PENDING and decided by the ward the place lies in, which may differ from
+-- the registration's ward. Adjacent-slot applications and address changes name a location.
+CREATE TABLE BusinessLocations (
+    location_id             BIGINT IDENTITY(1,1)  PRIMARY KEY,
+    registration_id         BIGINT                NOT NULL,
+    address                 NVARCHAR(500)         NOT NULL,
+    ward_unit_id            INT                   NOT NULL,
+    ward_unit_type          AS CAST(N'WARD' AS NVARCHAR(20)) PERSISTED,
+    latitude                DECIMAL(9,6)          NULL,
+    longitude               DECIMAL(9,6)          NULL,
+    location_status         NVARCHAR(20)          NOT NULL
+        CONSTRAINT DF_BusinessLocations_Status DEFAULT 'PENDING',
+    is_head_office          BIT                   NOT NULL
+        CONSTRAINT DF_BusinessLocations_HeadOffice DEFAULT 0,
+    reviewed_by             BIGINT                NULL,
+    reviewer_role           AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
+    review_decision_reason  NVARCHAR(500)         NULL,
+    reviewed_at             DATETIME2             NULL,
+    created_at              DATETIME2             NOT NULL
+        CONSTRAINT DF_BusinessLocations_CreatedAt DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT CK_BusinessLocations_Status
+        CHECK (location_status IN ('PENDING','ACTIVE','CLOSED','REJECTED')),
+    CONSTRAINT FK_BusinessLocations_Registration
+        FOREIGN KEY (registration_id) REFERENCES BusinessRegistrations(registration_id),
+    CONSTRAINT FK_BusinessLocations_Ward
+        FOREIGN KEY (ward_unit_id, ward_unit_type)
+        REFERENCES AdministrativeUnits(unit_id, unit_type),
+    CONSTRAINT FK_BusinessLocations_Reviewer
+        FOREIGN KEY (reviewed_by, reviewer_role)
+        REFERENCES UserAccounts(user_id, role_code)
+);
+CREATE INDEX IX_BusinessLocations_Registration ON BusinessLocations(registration_id);
+-- A ward's queue of places to decide.
+CREATE INDEX IX_BusinessLocations_WardStatus ON BusinessLocations(ward_unit_id, location_status);
+CREATE UNIQUE INDEX UX_BusinessLocations_OneHeadOffice
+    ON BusinessLocations(registration_id) WHERE is_head_office = 1;
 
 -- REG-02 eKYC: server-recorded outcome of each AI check (CCCD OCR, liveness). The score
 -- is written where it is computed and read back by the ward officer's screen -- never
@@ -713,6 +885,9 @@ CREATE TABLE RentalApplications (
     reviewed_at               DATETIME2             NULL,
     created_at                DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
     commitments_accepted_at   DATETIME2             NULL,  -- when the vendor ticked the commitments
+    -- Bước 2: the business location an AUTO_ADJACENT application is adjacent to (NULL for
+    -- MANUAL_SELECTED and for applications made before locations existed).
+    location_id               BIGINT                NULL,
     CONSTRAINT CK_RentalApplications_Method
         CHECK (application_method IN ('AUTO_ADJACENT','MANUAL_SELECTED')),
     CONSTRAINT CK_RentalApplications_Status
@@ -724,14 +899,17 @@ CREATE TABLE RentalApplications (
         FOREIGN KEY (registration_id) REFERENCES BusinessRegistrations(registration_id),
     CONSTRAINT FK_RentalApplications_Slot
         FOREIGN KEY (slot_id) REFERENCES SidewalkSlots(slot_id),
+    CONSTRAINT FK_RentalApplications_Location
+        FOREIGN KEY (location_id) REFERENCES BusinessLocations(location_id),
     CONSTRAINT FK_RentalApplications_Reviewer
         FOREIGN KEY (reviewed_by, reviewer_role)
         REFERENCES UserAccounts(user_id, role_code)
 );
 CREATE INDEX IX_RentalApplications_Slot ON RentalApplications(slot_id);
 CREATE INDEX IX_RentalApplications_Registration ON RentalApplications(registration_id);
+CREATE INDEX IX_RentalApplications_Location ON RentalApplications(location_id);
 -- BR-16: approval requires registration_status = APPROVED — enforced in application layer.
--- BR-11 (geofence radius) and BR-12 (one active adjacent contract per registration)
+-- BR-11 (geofence radius) and BR-12 (one active adjacent contract per business location)
 -- are enforced in the application layer at approval time.
 
 -- WARD-08 approval outcome
@@ -1038,6 +1216,8 @@ CREATE TABLE AddressChangeRequests (
     reviewer_role         AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
     reviewed_at                DATETIME2             NULL,
     created_at                 DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
+    -- Bước 2: which business location moves (NULL = the registration itself, older requests).
+    location_id                BIGINT                NULL,
     CONSTRAINT CK_AddressChangeRequests_Status
         CHECK (change_status IN ('PENDING','UNDER_REVIEW','APPROVED','REJECTED','WITHDRAWN')),
     CONSTRAINT FK_AddressChangeRequests_Registration
@@ -1046,13 +1226,17 @@ CREATE TABLE AddressChangeRequests (
         FOREIGN KEY (released_contract_id) REFERENCES RentalContracts(contract_id),
     CONSTRAINT FK_AddressChangeRequests_NewSlot
         FOREIGN KEY (requested_new_slot_id) REFERENCES SidewalkSlots(slot_id),
+    CONSTRAINT FK_AddressChangeRequests_Location
+        FOREIGN KEY (location_id) REFERENCES BusinessLocations(location_id),
     CONSTRAINT FK_AddressChangeRequests_Reviewer
         FOREIGN KEY (reviewed_by, reviewer_role)
         REFERENCES UserAccounts(user_id, role_code)
 );
-CREATE UNIQUE INDEX UQ_AddressChangeRequests_OpenPerRegistration
-    ON AddressChangeRequests(registration_id)
+-- One open request per business location (Bước 2); a NULL location counts as one value.
+CREATE UNIQUE INDEX UQ_AddressChangeRequests_OpenPerLocation
+    ON AddressChangeRequests(registration_id, location_id)
     WHERE change_status IN ('PENDING','UNDER_REVIEW');
+CREATE INDEX IX_AddressChangeRequests_Location ON AddressChangeRequests(location_id);
 
 
 /* ============================================================
@@ -2017,10 +2201,10 @@ CREATE INDEX IX_ReportExports_Requester ON ReportExports(requested_by, requested
 -- adjacent to its declared address (AUTO_ADJACENT), ITINERANT picks any open
 -- slot (MANUAL_SELECTED).
 --
--- One storefront per registration, pinned to one contract, because a
--- pickup-only order needs a single unambiguous place to collect from. A vendor
--- renting several slots and wanting to trade at each of them needs a
--- registration per storefront (BR-06 allows several per vendor).
+-- One storefront per contract, because a pickup-only order needs a single
+-- unambiguous place to collect from. A household renting several slots trades at
+-- each of them under its one registration (BR-06, Bước 2): a registration may have
+-- several storefronts, one per rented slot.
 CREATE TABLE Storefronts (
     storefront_id         BIGINT IDENTITY(1,1)  PRIMARY KEY,
     registration_id       BIGINT                NOT NULL,
@@ -2033,8 +2217,6 @@ CREATE TABLE Storefronts (
     updated_at            DATETIME2             NULL,
     CONSTRAINT CK_Storefronts_Availability
         CHECK (availability_status IN ('OPEN','PAUSED','CLOSED')),
-    CONSTRAINT UQ_Storefronts_Registration
-        UNIQUE (registration_id),
     -- one rented slot cannot host two storefronts
     CONSTRAINT UQ_Storefronts_Contract
         UNIQUE (contract_id),
@@ -2043,6 +2225,7 @@ CREATE TABLE Storefronts (
     CONSTRAINT FK_Storefronts_Contract
         FOREIGN KEY (contract_id) REFERENCES RentalContracts(contract_id)
 );
+CREATE INDEX IX_Storefronts_Registration ON Storefronts(registration_id);
 GO
 CREATE TRIGGER TR_Storefronts_Phase2Gate
 ON Storefronts
@@ -2833,6 +3016,31 @@ INSERT INTO ViolationTypes (violation_type_code, description, is_active) VALUES
     ('PRICE_ABOVE_POSTED',        N'Bán cao hơn giá niêm yết',                                  1);
 GO
 
+-- BusinessLineCatalog: level-4 codes of the Hệ thống ngành kinh tế Việt Nam related to food
+-- service and food retail, the lines a street-food household declares.
+-- Source: Quyết định 27/2018/QĐ-TTg ngày 06/7/2018 ban hành Hệ thống ngành kinh tế Việt Nam
+-- (VSIC 2018), Phụ lục I; names copied from it.
+-- is_conditional: 4724 (thuốc lá) is a conditional line under Phụ lục IV Luật Đầu tư 2020.
+-- TODO(HKD-07): confirm against Phụ lục IV whether any food line below should also be flagged
+-- (food-safety conditions; retail of alcohol under 4723/4711/4781); left 0 until confirmed.
+-- TODO: further codes (e.g. 1010, 1104, 4632) only once checked against the decision's text.
+INSERT INTO BusinessLineCatalog (code, name, is_conditional, is_food_related) VALUES
+    ('1071', N'Sản xuất các loại bánh từ bột', 0, 1),
+    ('1074', N'Sản xuất mì ống, mỳ sợi và sản phẩm tương tự', 0, 1),
+    ('1075', N'Sản xuất món ăn, thức ăn chế biến sẵn', 0, 1),
+    ('1079', N'Sản xuất thực phẩm khác chưa được phân vào đâu', 0, 1),
+    ('4711', N'Bán lẻ lương thực, thực phẩm, đồ uống, thuốc lá, thuốc lào chiếm tỷ trọng lớn trong các cửa hàng kinh doanh tổng hợp', 0, 1),
+    ('4721', N'Bán lẻ lương thực trong các cửa hàng chuyên doanh', 0, 1),
+    ('4722', N'Bán lẻ thực phẩm trong các cửa hàng chuyên doanh', 0, 1),
+    ('4723', N'Bán lẻ đồ uống trong các cửa hàng chuyên doanh', 0, 1),
+    ('4724', N'Bán lẻ sản phẩm thuốc lá, thuốc lào trong các cửa hàng chuyên doanh', 1, 0),
+    ('4781', N'Bán lẻ lương thực, thực phẩm, đồ uống, thuốc lá, thuốc lào lưu động hoặc tại chợ', 0, 1),
+    ('5610', N'Nhà hàng và các dịch vụ ăn uống phục vụ lưu động', 0, 1),
+    ('5621', N'Cung cấp dịch vụ ăn uống theo hợp đồng không thường xuyên với khách hàng', 0, 1),
+    ('5629', N'Dịch vụ ăn uống khác', 0, 1),
+    ('5630', N'Dịch vụ phục vụ đồ uống', 0, 1);
+GO
+
 
 /* ============================================================
    11. ASSISTANT PERSISTENCE
@@ -3202,7 +3410,9 @@ CREATE TABLE [__EFMigrationsHistory] (
 GO
 INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES
     (N'20260909122414_InitialBaseline',                   N'8.0.31'),
-    (N'20260919163132_AddOrderStorefrontAddressSnapshot', N'8.0.31');
+    (N'20260919163132_AddOrderStorefrontAddressSnapshot', N'8.0.31'),
+    (N'20261209090000_Form68HouseholdRegistrationData',   N'8.0.31'),
+    (N'20261210090000_HouseholdEntryRoutesAndLocations',  N'8.0.31');
 GO
 
 
@@ -3213,10 +3423,15 @@ GO
                                       UserAccounts, UserSessions,
                                       OtpChallenges, EmailVerifications,
                                       UserDevices)
-   2  Vendor Registration ........ 5  (Vendors, BusinessRegistrations,
+   2  Vendor Registration ........ 10 (Vendors, BusinessRegistrations,
                                       RegistrationEvidence,
                                       BusinessRegistrationHouseholdMembers,
-                                      KycVerificationResults)
+                                      KycVerificationResults,
+                                      BusinessLineCatalog,
+                                      RegistrationBusinessLines,
+                                      WardRegistrationPolicies,
+                                      RegistrationIdentityClaims,
+                                      BusinessLocations)
    3  Sidewalk Slot & Rental ..... 14 (PricingZones, SidewalkSlots,
                                       SlotImages, ZoneFeeComponents, ZoneStreetSegments,
                                       StreetFeatures,
@@ -3254,7 +3469,7 @@ GO
                                       TaxDeclarations, TaxReferrals,
                                       TaxAnnouncements)
    ------------------------------------------------------------
-   TOTAL: 76 tables (plus __EFMigrationsHistory), 6 triggers, 2 views
+   TOTAL: 81 tables (plus __EFMigrationsHistory), 6 triggers, 2 views
 
    Use-case coverage: the 70 Core and 31 Phase 2 use cases of the actor
    specification. AIAssistanceLogs backs AIC-01 (document check), AIC-02

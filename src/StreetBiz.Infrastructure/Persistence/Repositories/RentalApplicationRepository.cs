@@ -16,6 +16,15 @@ public sealed class RentalApplicationRepository(StreetBizDbContext dbContext) : 
     public Task<long?> CreateAsync(
         long registrationId, long slotId, string applicationMethod, int requestedTermDays,
         DateTime? commitmentsAcceptedAt, CancellationToken cancellationToken) =>
+        CreateCoreAsync(registrationId, null, slotId, applicationMethod, requestedTermDays, commitmentsAcceptedAt, cancellationToken);
+
+    public Task<long?> CreateAdjacentAsync(
+        long registrationId, long? locationId, long slotId, int requestedTermDays, CancellationToken cancellationToken) =>
+        CreateCoreAsync(registrationId, locationId, slotId, ApplicationMethods.AutoAdjacent, requestedTermDays, null, cancellationToken);
+
+    private Task<long?> CreateCoreAsync(
+        long registrationId, long? locationId, long slotId, string applicationMethod, int requestedTermDays,
+        DateTime? commitmentsAcceptedAt, CancellationToken cancellationToken) =>
         dbContext.ExecuteInTransactionAsync<long?>(async transaction =>
         {
             // A no-op UPDATE takes the slot row's exclusive lock until commit, so submissions for
@@ -37,6 +46,7 @@ public sealed class RentalApplicationRepository(StreetBizDbContext dbContext) : 
                 application_method = applicationMethod,
                 requested_term_days = requestedTermDays,
                 commitments_accepted_at = commitmentsAcceptedAt,
+                location_id = locationId,
                 // application_status and created_at are database defaults — never set here.
             };
 
@@ -95,5 +105,5 @@ public sealed class RentalApplicationRepository(StreetBizDbContext dbContext) : 
         a => new RentalApplicationRow(
             a.application_id, a.registration_id, a.slot_id, a.application_method,
             a.requested_term_days, a.application_status, a.review_decision_reason,
-            a.reviewed_at, a.created_at, a.registration.vendor_id);
+            a.reviewed_at, a.created_at, a.registration.vendor_id, a.location_id);
 }

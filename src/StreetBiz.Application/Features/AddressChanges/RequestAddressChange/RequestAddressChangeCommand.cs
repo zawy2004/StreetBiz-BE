@@ -20,7 +20,9 @@ public sealed record RequestAddressChangeCommand(
     decimal? NewLatitude,
     decimal? NewLongitude,
     long? ReleasedContractId,
-    long? RequestedNewSlotId) : IRequest<AddressChangeRequestDto>;
+    long? RequestedNewSlotId,
+    /// <summary>The business location that moves (Bước 2). Null = the head office, as older clients assumed.</summary>
+    long? LocationId = null) : IRequest<AddressChangeRequestDto>;
 
 public sealed class RequestAddressChangeCommandValidator : AbstractValidator<RequestAddressChangeCommand>
 {
@@ -36,7 +38,8 @@ public sealed class RequestAddressChangeCommandHandler(
     IVendorContext vendorContext,
     IAddressChangeRequestRepository addressChanges,
     IRentalContractRepository contracts,
-    IGeocodingService geocoding)
+    IGeocodingService geocoding,
+    IBusinessLocationRepository locations)
     : IRequestHandler<RequestAddressChangeCommand, AddressChangeRequestDto>
 {
     public async Task<AddressChangeRequestDto> Handle(RequestAddressChangeCommand request, CancellationToken cancellationToken)
@@ -51,7 +54,27 @@ public sealed class RequestAddressChangeCommandHandler(
             throw new DomainRuleException(SideMessages.AddressChangeNotEligible);
         }
 
-        if (await addressChanges.HasOpenAsync(request.RegistrationId, cancellationToken))
+        // One open request per business location: a household with two points of sale may move each.
+        long? locationId;
+        if (request.LocationId is { } named)
+        {
+            var location = await locations.GetAsync(named, cancellationToken);
+            if (location is null || location.RegistrationId != request.RegistrationId)
+            {
+                throw new NotFoundException(RegistrationMessages.LocationNotFound);
+            }
+            if (location.Status != LocationStatuses.Active)
+            {
+                throw new DomainRuleException(RegistrationMessages.LocationNotActive);
+            }
+            locationId = location.LocationId;
+        }
+        else
+        {
+            locationId = (await locations.FindHeadOfficeAsync(request.RegistrationId, cancellationToken))?.LocationId;
+        }
+
+        if (await addressChanges.HasOpenAtAsync(request.RegistrationId, locationId, cancellationToken))
         {
             throw new ConflictException(SideMessages.AddressChangeAlreadyOpen);
         }
@@ -78,7 +101,7 @@ public sealed class RequestAddressChangeCommandHandler(
         }
 
         var data = new NewAddressChangeRequest(
-            request.NewAddress, latitude, longitude, request.ReleasedContractId, request.RequestedNewSlotId);
+            request.NewAddress, latitude, longitude, request.ReleasedContractId, request.RequestedNewSlotId, locationId);
 
         var addressChangeId = await addressChanges.CreateAsync(request.RegistrationId, data, cancellationToken);
 

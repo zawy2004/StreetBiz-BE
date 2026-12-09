@@ -110,6 +110,54 @@ public partial class BusinessRegistration
 
     public DateTime? certificate_issued_at { get; set; }
 
+    // ---- Mẫu số 1 Phụ lục II, Thông tư 68/2025/TT-BTC (see db/StreetBiz_SQL_Server.sql) ----
+
+    public string registration_form { get; set; } = "INDIVIDUAL";
+
+    public string? business_name_foreign { get; set; }
+
+    public string? business_name_short { get; set; }
+
+    public string? hq_phone { get; set; }
+
+    public bool no_fixed_location { get; set; }
+
+    public string? current_address { get; set; }
+
+    public DateOnly? id_expiry_date { get; set; }
+
+    public string? tax_notice_address { get; set; }
+
+    public string vat_method { get; set; } = "DECLARATION";
+
+    public DateTime? commit_data_sharing_at { get; set; }
+
+    public DateTime? commit_eligibility_at { get; set; }
+
+    public DateTime? commit_premises_at { get; set; }
+
+    public DateTime? commit_truthful_at { get; set; }
+
+    public DateTime? ethnicity_consent_at { get; set; }
+
+    public DateTime? id_image_consent_at { get; set; }
+
+    public DateTime? ocr_confirmed_at { get; set; }
+
+    /// <summary>EntryRoutes: EXISTING_CERTIFICATE | NEW_REGISTRATION | EXEMPT_ITINERANT.</summary>
+    public string entry_route { get; set; } = "NEW_REGISTRATION";
+
+    /// <summary>EXISTING_CERTIFICATE: the mã số hộ kinh doanh printed on the certificate the household holds.</summary>
+    public string? household_business_code { get; set; }
+
+    /// <summary>EXISTING_CERTIFICATE: the date on that certificate (not certificate_issued_at, which is ours).</summary>
+    public DateOnly? existing_certificate_issued_on { get; set; }
+
+    public string? existing_certificate_issuer { get; set; }
+
+    /// <summary>EXEMPT_ITINERANT: when the vendor declared the khoản 3 Điều 82 low-income exemption.</summary>
+    public DateTime? low_income_declared_at { get; set; }
+
     public DateTime created_at { get; set; }
 
     public DateTime? updated_at { get; set; }
@@ -119,6 +167,8 @@ public partial class BusinessRegistration
     // Schema: see db/StreetBiz_SQL_Server.sql.
     public virtual ICollection<BusinessRegistrationHouseholdMember> HouseholdMembers { get; set; } = new List<BusinessRegistrationHouseholdMember>();
 
+    public virtual ICollection<RegistrationBusinessLine> BusinessLines { get; set; } = new List<RegistrationBusinessLine>();
+
     public virtual ICollection<RegistrationEvidence> RegistrationEvidences { get; set; } = new List<RegistrationEvidence>();
 
     public virtual ICollection<RentalApplication> RentalApplications { get; set; } = new List<RentalApplication>();
@@ -127,7 +177,12 @@ public partial class BusinessRegistration
 
     public virtual ICollection<SlotHold> SlotHolds { get; set; } = new List<SlotHold>();
 
-    public virtual Storefront? Storefront { get; set; }
+    /// <summary>A household may trade at several locations, each with its own contract and storefront (BR-06).</summary>
+    public virtual ICollection<Storefront> Storefronts { get; set; } = new List<Storefront>();
+
+    public virtual ICollection<BusinessLocation> Locations { get; set; } = new List<BusinessLocation>();
+
+    public virtual ICollection<RegistrationIdentityClaim> IdentityClaims { get; set; } = new List<RegistrationIdentityClaim>();
 
     public virtual UserAccount? UserAccount { get; set; }
 

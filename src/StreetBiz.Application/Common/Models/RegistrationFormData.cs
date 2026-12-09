@@ -1,0 +1,89 @@
+namespace StreetBiz.Application.Common.Models;
+
+/// <summary>A business line declared on a registration (Mẫu số 1 mục 4).</summary>
+public sealed record RegistrationBusinessLine(string? LineCode, string LineName, bool IsMain);
+
+/// <summary>A level-4 code of the Hệ thống ngành kinh tế Việt Nam (BusinessLineCatalog).</summary>
+public sealed record BusinessLineCatalogEntry(string Code, string Name, bool IsConditional, bool IsFoodRelated);
+
+/// <summary>
+/// A ward's pilot parameters for household registration (WardRegistrationPolicies). A ward with
+/// no row gets <see cref="Default"/>.
+/// </summary>
+public sealed record WardRegistrationPolicy(
+    bool EnforceForm68,
+    bool AllowPresumptiveVat,
+    IReadOnlyList<string> ForbiddenNameWords)
+{
+    public static readonly WardRegistrationPolicy Default = new(false, false, []);
+}
+
+/// <summary>
+/// The Mẫu số 1 (Thông tư 68/2025/TT-BTC, Phụ lục II) fields of a stored registration, beyond the
+/// ones BizRegistration has carried since REG-01. Grouped so older call sites that build a
+/// BizRegistration positionally keep compiling.
+/// </summary>
+public sealed record RegistrationFormData(
+    string RegistrationForm,
+    string? BusinessNameForeign,
+    string? BusinessNameShort,
+    string? HqPhone,
+    bool NoFixedLocation,
+    string? CurrentAddress,
+    DateOnly? IdExpiryDate,
+    string? TaxNoticeAddress,
+    string VatMethod,
+    DateTime? CommitDataSharingAt,
+    DateTime? CommitEligibilityAt,
+    DateTime? CommitPremisesAt,
+    DateTime? CommitTruthfulAt,
+    DateTime? EthnicityConsentAt,
+    DateTime? IdImageConsentAt,
+    DateTime? OcrConfirmedAt,
+    /// <summary>The owner's 12-digit personal identification number, read from the CCCD.</summary>
+    string? IdNumber,
+    IReadOnlyList<RegistrationBusinessLine> BusinessLines,
+    // ---- Entry route (Bước 2) ----
+    string EntryRoute = Security.EntryRoutes.NewRegistration,
+    /// <summary>EXISTING_CERTIFICATE: mã số hộ kinh doanh, date and issuer as printed on the household's certificate.</summary>
+    string? HouseholdBusinessCode = null,
+    DateOnly? ExistingCertificateIssuedOn = null,
+    string? ExistingCertificateIssuer = null,
+    /// <summary>EXEMPT_ITINERANT: when the vendor declared the khoản 3 Điều 82 low-income exemption.</summary>
+    DateTime? LowIncomeDeclaredAt = null)
+{
+    public static readonly RegistrationFormData Empty = new(
+        Security.RegistrationForms.Individual, null, null, null, false, null, null, null,
+        Security.VatMethods.Declaration, null, null, null, null, null, null, null, null, []);
+}
+
+/// <summary>
+/// The Mẫu số 1 fields supplied when a registration is created or edited. A null tick box leaves
+/// the stored timestamp as it is (older clients never send one); true stamps it if unset; false
+/// clears it (the applicant withdrew the commitment or consent).
+/// </summary>
+public sealed record NewRegistrationFormData(
+    string? RegistrationForm = null,
+    string? BusinessNameForeign = null,
+    string? BusinessNameShort = null,
+    string? HqPhone = null,
+    bool? NoFixedLocation = null,
+    string? CurrentAddress = null,
+    DateOnly? IdExpiryDate = null,
+    string? TaxNoticeAddress = null,
+    string? VatMethod = null,
+    bool? CommitDataSharing = null,
+    bool? CommitEligibility = null,
+    bool? CommitPremises = null,
+    bool? CommitTruthful = null,
+    bool? EthnicityConsent = null,
+    bool? IdImageConsent = null,
+    bool? OcrConfirmed = null,
+    /// <summary>Null = derive one main line from BusinessLine/BusinessLineCode (older clients).</summary>
+    IReadOnlyList<RegistrationBusinessLine>? BusinessLines = null,
+    /// <summary>Null keeps the stored route (NEW_REGISTRATION for a new file): older clients never send one.</summary>
+    string? EntryRoute = null,
+    string? HouseholdBusinessCode = null,
+    DateOnly? ExistingCertificateIssuedOn = null,
+    string? ExistingCertificateIssuer = null,
+    bool? LowIncomeDeclared = null);

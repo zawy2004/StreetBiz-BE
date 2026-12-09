@@ -129,9 +129,13 @@ public sealed class FileRegistrationTests
 
     private readonly Mock<IVendorContext> vendorContext = new();
     private readonly Mock<IBusinessRegistrationRepository> repository = new();
+    private readonly Mock<IAdministrativeUnitRepository> units = new();
+
+    public FileRegistrationTests() =>
+        units.Setup(u => u.IsWardAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
     private StreetBiz.Application.Features.VendorRegistration.FileRegistration.FileRegistrationCommandHandler Handler() =>
-        new(vendorContext.Object, repository.Object);
+        new(vendorContext.Object, repository.Object, RulesDataFakes.Lenient().Object, units.Object, new FakeUnitOfWork());
 
     private static StreetBiz.Application.Common.Models.BizRegistrationEvidence Evidence(string type) =>
         new(1, 5, type, "/x", DateTime.UtcNow);

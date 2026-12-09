@@ -38,6 +38,7 @@ public sealed class BusinessRegistrationRepository(
         };
 
         ApplyOwnerAndBusinessFields(entity, data);
+        ApplyFormFields(entity, data, clock.UtcNow);
         if (data.FoodSafetyCommitment)
         {
             entity.food_safety_commitment_at = clock.UtcNow;
@@ -46,9 +47,28 @@ public sealed class BusinessRegistrationRepository(
         {
             entity.HouseholdMembers.Add(ToEntity(member));
         }
+        foreach (var line in data.Form?.BusinessLines ?? [])
+        {
+            entity.BusinessLines.Add(ToEntity(line));
+        }
 
         dbContext.BusinessRegistrations.Add(entity);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // UX_BusinessRegistrations_OneLivePerVendor: another request created the account's file first.
+            dbContext.Entry(entity).State = EntityState.Detached;
+            if (await FindLiveRegistrationAsync(vendorId, cancellationToken) is { } liveId)
+            {
+                throw new ConflictException(string.Format(RegistrationMessages.VendorHasLiveRegistration, liveId));
+            }
+
+            throw;
+        }
+
         return entity.registration_id;
     }
 
@@ -56,6 +76,8 @@ public sealed class BusinessRegistrationRepository(
     {
         var e = await dbContext.BusinessRegistrations.AsNoTracking()
             .Include(r => r.HouseholdMembers)
+            .Include(r => r.BusinessLines)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(r => r.registration_id == registrationId, cancellationToken);
         return e is null ? null : Map(e);
     }
@@ -64,6 +86,8 @@ public sealed class BusinessRegistrationRepository(
     {
         var list = await dbContext.BusinessRegistrations.AsNoTracking()
             .Include(r => r.HouseholdMembers)
+            .Include(r => r.BusinessLines)
+            .AsSplitQuery()
             .Where(r => r.vendor_id == vendorId)
             .OrderByDescending(r => r.created_at)
             .ToListAsync(cancellationToken);
@@ -74,6 +98,8 @@ public sealed class BusinessRegistrationRepository(
     {
         var e = await dbContext.BusinessRegistrations
             .Include(r => r.HouseholdMembers)
+            .Include(r => r.BusinessLines)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(r => r.registration_id == registrationId, cancellationToken)
             ?? throw new NotFoundException(RegMessages.NotFound);
 
@@ -105,6 +131,7 @@ public sealed class BusinessRegistrationRepository(
         e.review_decision_reason = null;
 
         ApplyOwnerAndBusinessFields(e, data);
+        ApplyFormFields(e, data, clock.UtcNow);
         if (data.FoodSafetyCommitment && e.food_safety_commitment_at is null)
         {
             e.food_safety_commitment_at = clock.UtcNow;
@@ -117,6 +144,19 @@ public sealed class BusinessRegistrationRepository(
         foreach (var member in data.HouseholdMembersOrEmpty)
         {
             e.HouseholdMembers.Add(ToEntity(member));
+        }
+
+        // Business lines are the whole list too. Removed first and saved, so a line that becomes the
+        // main one never meets the old main line in UX_RegistrationBusinessLines_OneMain.
+        if (data.Form?.BusinessLines is { } lines)
+        {
+            dbContext.RegistrationBusinessLines.RemoveRange(e.BusinessLines);
+            e.BusinessLines.Clear();
+            await dbContext.SaveChangesAsync(cancellationToken);
+            foreach (var line in lines)
+            {
+                e.BusinessLines.Add(ToEntity(line));
+            }
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -162,6 +202,10 @@ public sealed class BusinessRegistrationRepository(
         e.registration_status = status;
         e.updated_at = clock.UtcNow;
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (RegistrationStatuses.Ended.Contains(status))
+        {
+            await IdentityClaims.SyncAsync(dbContext, registrationId, cancellationToken);
+        }
     }
 
     public async Task<bool> TryTransitionAsync(long registrationId, string to, CancellationToken cancellationToken)
@@ -183,6 +227,13 @@ public sealed class BusinessRegistrationRepository(
             .ExecuteUpdateAsync(set => set
                 .SetProperty(r => r.registration_status, to)
                 .SetProperty(r => r.updated_at, now), cancellationToken);
+
+        // A withdrawn (or otherwise ended) file lets its people go (BR-06).
+        if (rows == 1 && RegistrationStatuses.Ended.Contains(to))
+        {
+            await IdentityClaims.SyncAsync(dbContext, registrationId, cancellationToken);
+        }
+
         return rows == 1;
     }
 
@@ -383,8 +434,26 @@ public sealed class BusinessRegistrationRepository(
             : memberIdNumbers.Prepend(registration.OwnerIdNumber);
 
         var conflicts = await HouseholdIdentityConflicts.FindAsync(
-            dbContext, registration.VendorId, idNumbers, HouseholdIdentityConflicts.Live, cancellationToken);
+            dbContext, registrationId, idNumbers, HouseholdIdentityConflicts.Live, cancellationToken);
         return conflicts.Count > 0;
+    }
+
+    public Task<long?> FindLiveRegistrationAsync(
+        long vendorId, CancellationToken cancellationToken, long? excludeRegistrationId = null) =>
+        dbContext.BusinessRegistrations.AsNoTracking()
+            .Where(r => r.vendor_id == vendorId
+                        && r.registration_id != excludeRegistrationId
+                        && RegistrationStatuses.Live.Contains(r.registration_status))
+            .OrderBy(r => r.registration_id)
+            .Select(r => (long?)r.registration_id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task ClaimIdentitiesAsync(long registrationId, CancellationToken cancellationToken)
+    {
+        if ((await IdentityClaims.SyncAsync(dbContext, registrationId, cancellationToken)).Count > 0)
+        {
+            throw new ConflictException(RegistrationMessages.IdentityTaken);
+        }
     }
 
     public async Task RecordBiometricConsentAsync(long registrationId, CancellationToken cancellationToken)
@@ -418,6 +487,53 @@ public sealed class BusinessRegistrationRepository(
         e.planned_start_date = data.PlannedStartDate;
     }
 
+    /// <summary>
+    /// The Mẫu số 1 fields. A tick box left null keeps its stored time; true stamps it once; false
+    /// clears it (the applicant withdrew it). An itinerant household never trades at its registered address.
+    /// </summary>
+    private static void ApplyFormFields(BusinessRegistration e, NewBizRegistration data, DateTime now)
+    {
+        var form = data.Form ?? new NewRegistrationFormData();
+        if (form.RegistrationForm is not null) e.registration_form = form.RegistrationForm;
+        e.business_name_foreign = form.BusinessNameForeign;
+        e.business_name_short = form.BusinessNameShort;
+        e.hq_phone = form.HqPhone;
+        if (form.NoFixedLocation is { } noFixed) e.no_fixed_location = noFixed;
+        if (e.vendor_type == VendorTypes.Itinerant) e.no_fixed_location = true;
+        e.current_address = form.CurrentAddress;
+        e.id_expiry_date = form.IdExpiryDate;
+        e.tax_notice_address = form.TaxNoticeAddress;
+        if (form.VatMethod is not null) e.vat_method = form.VatMethod;
+
+        e.commit_data_sharing_at = Tick(form.CommitDataSharing, e.commit_data_sharing_at, now);
+        e.commit_eligibility_at = Tick(form.CommitEligibility, e.commit_eligibility_at, now);
+        e.commit_premises_at = Tick(form.CommitPremises, e.commit_premises_at, now);
+        e.commit_truthful_at = Tick(form.CommitTruthful, e.commit_truthful_at, now);
+        e.ethnicity_consent_at = Tick(form.EthnicityConsent, e.ethnicity_consent_at, now);
+        e.id_image_consent_at = Tick(form.IdImageConsent, e.id_image_consent_at, now);
+        e.ocr_confirmed_at = Tick(form.OcrConfirmed, e.ocr_confirmed_at, now);
+
+        // Entry route (Bước 2): an older client never names one, and then the stored route stands.
+        if (form.EntryRoute is not null)
+        {
+            e.entry_route = form.EntryRoute;
+            e.household_business_code = form.HouseholdBusinessCode;
+            e.existing_certificate_issued_on = form.ExistingCertificateIssuedOn;
+            e.existing_certificate_issuer = form.ExistingCertificateIssuer;
+        }
+        e.low_income_declared_at = Tick(form.LowIncomeDeclared, e.low_income_declared_at, now);
+    }
+
+    private static DateTime? Tick(bool? ticked, DateTime? stored, DateTime now) =>
+        ticked switch { null => stored, true => stored ?? now, false => null };
+
+    private static Persistence.ScaffoldedModels.RegistrationBusinessLine ToEntity(Application.Common.Models.RegistrationBusinessLine l) => new()
+    {
+        line_code = l.LineCode,
+        line_name = l.LineName,
+        is_main = l.IsMain,
+    };
+
     private static BusinessRegistrationHouseholdMember ToEntity(NewHouseholdMember m) => new()
     {
         full_name = m.FullName,
@@ -426,6 +542,12 @@ public sealed class BusinessRegistrationRepository(
         id_number = string.IsNullOrWhiteSpace(m.IdNumber) ? null : m.IdNumber.Trim(),
         relationship_to_owner = m.RelationshipToOwner,
         capital_contribution = m.CapitalContribution,
+        gender = m.Gender,
+        nationality = m.Nationality,
+        ethnicity = m.Ethnicity,
+        permanent_address = m.PermanentAddress,
+        current_address = m.CurrentAddress,
+        is_owner = m.IsOwner,
     };
 
     private static BizRegistration Map(BusinessRegistration r) => new(
@@ -437,9 +559,22 @@ public sealed class BusinessRegistrationRepository(
         r.business_line, r.business_line_code, r.capital_amount, r.labor_count, r.planned_start_date,
         r.food_safety_commitment_at, r.identity_verified_by, r.identity_verified_at, r.identity_verification_note,
         r.HouseholdMembers.Select(m => new BizHouseholdMember(
-            m.member_id, m.full_name, m.date_of_birth, m.id_number, m.relationship_to_owner, m.capital_contribution))
+            m.member_id, m.full_name, m.date_of_birth, m.id_number, m.relationship_to_owner, m.capital_contribution,
+            m.gender, m.nationality, m.ethnicity, m.permanent_address, m.current_address, m.is_owner))
+            .OrderByDescending(m => m.IsOwner).ThenBy(m => m.MemberId)
             .ToList(),
         new RegistrationProcedure(
             r.submitted_at, r.filing_count, r.result_due_on, r.fee_status, r.fee_amount, r.fee_receipt_number,
-            r.fee_recorded_at, r.certificate_number, r.certificate_issued_at));
+            r.fee_recorded_at, r.certificate_number, r.certificate_issued_at),
+        new RegistrationFormData(
+            r.registration_form, r.business_name_foreign, r.business_name_short, r.hq_phone, r.no_fixed_location,
+            r.current_address, r.id_expiry_date, r.tax_notice_address, r.vat_method,
+            r.commit_data_sharing_at, r.commit_eligibility_at, r.commit_premises_at, r.commit_truthful_at,
+            r.ethnicity_consent_at, r.id_image_consent_at, r.ocr_confirmed_at, r.id_number,
+            r.BusinessLines
+                .OrderByDescending(l => l.is_main).ThenBy(l => l.line_id)
+                .Select(l => new Application.Common.Models.RegistrationBusinessLine(l.line_code?.Trim(), l.line_name, l.is_main))
+                .ToList(),
+            r.entry_route, r.household_business_code, r.existing_certificate_issued_on, r.existing_certificate_issuer,
+            r.low_income_declared_at));
 }

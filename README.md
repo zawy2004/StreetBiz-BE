@@ -153,7 +153,8 @@ The demo seed creates these accounts for a **local** database. Every password is
 | Platform administrator | `0900000001` |
 | Ward authority (Hải Châu) | `0983000001` |
 | Vendor, approved with a permit and storefront | `0905000101` |
-| Vendor, registration awaiting review | `0905000102` |
+| Vendor, registration awaiting review | `0905000105` |
+| Vendor with no registration yet (registration wizard) | `0905000103` |
 | Customer | `0905000201` |
 
 The full list and the scenario behind it are in [docs/database.md](docs/database.md#demo-data).

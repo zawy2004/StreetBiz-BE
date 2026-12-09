@@ -17,6 +17,13 @@ public sealed class AddressChangeRequestRepository(StreetBizDbContext dbContext,
             .AnyAsync(r => r.registration_id == registrationId && AddressChangeStatuses.Open.Contains(r.change_status),
                 cancellationToken);
 
+    public Task<bool> HasOpenAtAsync(long registrationId, long? locationId, CancellationToken cancellationToken) =>
+        dbContext.AddressChangeRequests.AsNoTracking()
+            .AnyAsync(r => r.registration_id == registrationId
+                           && r.location_id == locationId
+                           && AddressChangeStatuses.Open.Contains(r.change_status),
+                cancellationToken);
+
     public async Task<long> CreateAsync(long registrationId, NewAddressChangeRequest data, CancellationToken cancellationToken)
     {
         var entity = new AddressChangeRequest
@@ -27,6 +34,7 @@ public sealed class AddressChangeRequestRepository(StreetBizDbContext dbContext,
             new_longitude = data.NewLongitude,
             released_contract_id = data.ReleasedContractId,
             requested_new_slot_id = data.RequestedNewSlotId,
+            location_id = data.LocationId,
             // change_status and created_at are database defaults — never set here.
         };
 
@@ -224,5 +232,5 @@ public sealed class AddressChangeRequestRepository(StreetBizDbContext dbContext,
             r.address_change_id, r.registration_id, r.new_address, r.new_latitude, r.new_longitude,
             r.released_contract_id, r.requested_new_slot_id, r.change_status,
             r.conflict_resolution_note, r.reviewed_at, r.created_at,
-            null, null, null, false);
+            null, null, null, false, r.location_id);
 }

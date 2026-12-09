@@ -341,14 +341,16 @@ public sealed class AiAssistanceLogsTests
             db.UserAccounts.AddRange(
                 new UserAccount { user_id = 1, phone_number = "0900000001", password_hash = "x", full_name = "Cán bộ", role_code = "WARD_AUTHORITY", ward_unit_id = 1, account_status = "ACTIVE" },
                 new UserAccount { user_id = 2, phone_number = "0900000002", password_hash = "x", full_name = "Cán bộ 2", role_code = "WARD_AUTHORITY", ward_unit_id = 2, account_status = "ACTIVE" },
-                new UserAccount { user_id = 10, phone_number = "0900000010", password_hash = "x", full_name = "Chủ hộ A", role_code = "VENDOR", account_status = "ACTIVE" });
-            db.Vendors.Add(new Vendor { vendor_id = 10, user_id = 10 });
+                new UserAccount { user_id = 10, phone_number = "0900000010", password_hash = "x", full_name = "Chủ hộ A", role_code = "VENDOR", account_status = "ACTIVE" },
+                new UserAccount { user_id = 11, phone_number = "0900000011", password_hash = "x", full_name = "Chủ hộ B", role_code = "VENDOR", account_status = "ACTIVE" });
+            // BR-06: one live household per account, so the other ward's household is another vendor's.
+            db.Vendors.AddRange(new Vendor { vendor_id = 10, user_id = 10 }, new Vendor { vendor_id = 11, user_id = 11 });
 
             f.RegistrationId = 1;
             f.OtherWardRegistrationId = 2;
             db.BusinessRegistrations.AddRange(
                 new BusinessRegistration { registration_id = f.RegistrationId, vendor_id = 10, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = "Hộ A", registration_status = "APPROVED" },
-                new BusinessRegistration { registration_id = f.OtherWardRegistrationId, vendor_id = 10, ward_unit_id = 2, vendor_type = "ITINERANT", display_name = "Hộ B", registration_status = "APPROVED" });
+                new BusinessRegistration { registration_id = f.OtherWardRegistrationId, vendor_id = 11, ward_unit_id = 2, vendor_type = "ITINERANT", display_name = "Hộ B", registration_status = "APPROVED" });
 
             f.ZoneId = 1;
             f.OtherWardZoneId = 2;
@@ -367,7 +369,7 @@ public sealed class AiAssistanceLogsTests
                 new RentalApplication { application_id = 2, registration_id = f.OtherWardRegistrationId, slot_id = f.OtherWardSlotId, application_method = "MANUAL_SELECTED", application_status = "APPROVED", requested_term_days = 180 });
             db.RentalContracts.AddRange(
                 new RentalContract { contract_id = 1, application_id = 1, slot_id = f.SlotId, vendor_id = 10, start_date = new DateOnly(2026, 1, 1), end_date = new DateOnly(2027, 1, 1), contract_status = "ACTIVE" },
-                new RentalContract { contract_id = 2, application_id = 2, slot_id = f.OtherWardSlotId, vendor_id = 10, start_date = new DateOnly(2026, 1, 1), end_date = new DateOnly(2027, 1, 1), contract_status = "ACTIVE" });
+                new RentalContract { contract_id = 2, application_id = 2, slot_id = f.OtherWardSlotId, vendor_id = 11, start_date = new DateOnly(2026, 1, 1), end_date = new DateOnly(2027, 1, 1), contract_status = "ACTIVE" });
 
             f.PermitId = 1;
             f.OtherWardPermitId = 2;
@@ -386,7 +388,7 @@ public sealed class AiAssistanceLogsTests
             f.OtherWardViolationId = 2;
             db.Violations.AddRange(
                 new Violation { violation_id = f.ViolationId, slot_id = f.SlotId, vendor_id = 10, violation_type = "UNAUTHORIZED_BUSINESS_USE", recorded_by = 1, source = "ON_SITE", recorded_at = DateTime.UtcNow },
-                new Violation { violation_id = f.OtherWardViolationId, slot_id = f.OtherWardSlotId, vendor_id = 10, violation_type = "UNAUTHORIZED_BUSINESS_USE", recorded_by = 2, source = "ON_SITE", recorded_at = DateTime.UtcNow });
+                new Violation { violation_id = f.OtherWardViolationId, slot_id = f.OtherWardSlotId, vendor_id = 11, violation_type = "UNAUTHORIZED_BUSINESS_USE", recorded_by = 2, source = "ON_SITE", recorded_at = DateTime.UtcNow });
 
             await db.SaveChangesAsync();
             return f;

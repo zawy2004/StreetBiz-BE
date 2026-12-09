@@ -17,7 +17,7 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.31")
+                .HasAnnotation("ProductVersion", "8.0.34")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -58,6 +58,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<DateTime?>("reviewed_at")
+                        .HasColumnType("datetime2");
+
                     b.Property<long?>("reviewed_by")
                         .HasColumnType("bigint");
 
@@ -65,6 +68,8 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasName("PK__AIAssist__0A2315E748E62BBF");
 
                     b.HasIndex("reviewed_by");
+
+                    b.HasIndex(new[] { "entity_type", "entity_id", "created_at" }, "IX_AIAssistanceLogs_Entity");
 
                     b.ToTable("AIAssistanceLogs");
                 });
@@ -92,6 +97,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long?>("location_id")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("new_address")
                         .IsRequired()
@@ -134,7 +142,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("reviewed_by", "reviewer_role");
 
-                    b.HasIndex(new[] { "registration_id" }, "UQ_AddressChangeRequests_OpenPerRegistration")
+                    b.HasIndex(new[] { "location_id" }, "IX_AddressChangeRequests_Location");
+
+                    b.HasIndex(new[] { "registration_id", "location_id" }, "UQ_AddressChangeRequests_OpenPerLocation")
                         .IsUnique()
                         .HasFilter("([change_status] IN ('PENDING', 'UNDER_REVIEW'))");
 
@@ -164,6 +174,18 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("parent_unit_id")
                         .HasColumnType("int");
+
+                    b.Property<string>("treasury_account_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("treasury_account_number")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("treasury_bank_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
 
                     b.Property<string>("unit_name")
                         .IsRequired()
@@ -228,43 +250,66 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.ToTable("AuditLogs");
                 });
 
-            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", b =>
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessLineCatalog", b =>
                 {
-                    b.Property<long>("registration_id")
+                    b.Property<string>("code")
+                        .HasMaxLength(4)
+                        .IsUnicode(false)
+                        .HasColumnType("char(4)")
+                        .IsFixedLength();
+
+                    b.Property<bool>("is_conditional")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("is_food_related")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("name")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.HasKey("code");
+
+                    b.ToTable("BusinessLineCatalog", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessLocation", b =>
+                {
+                    b.Property<long>("location_id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("registration_id"));
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("location_id"));
 
-                    b.Property<decimal?>("address_latitude")
-                        .HasColumnType("decimal(9, 6)");
-
-                    b.Property<decimal?>("address_longitude")
-                        .HasColumnType("decimal(9, 6)");
+                    b.Property<string>("address")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<DateTime>("created_at")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("(sysutcdatetime())");
 
-                    b.Property<string>("declared_address")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<string>("display_name")
-                        .IsRequired()
-                        .HasMaxLength(180)
-                        .HasColumnType("nvarchar(180)");
-
-                    b.Property<bool>("fast_track_flag")
+                    b.Property<bool>("is_head_office")
                         .HasColumnType("bit");
 
-                    b.Property<string>("registration_status")
+                    b.Property<decimal?>("latitude")
+                        .HasColumnType("decimal(9, 6)");
+
+                    b.Property<string>("location_status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasMaxLength(30)
-                        .HasColumnType("nvarchar(30)")
-                        .HasDefaultValue("SUBMITTED");
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("PENDING");
+
+                    b.Property<decimal?>("longitude")
+                        .HasColumnType("decimal(9, 6)");
+
+                    b.Property<long>("registration_id")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("review_decision_reason")
                         .HasMaxLength(500)
@@ -282,8 +327,261 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(30)")
                         .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
 
+                    b.Property<int>("ward_unit_id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ward_unit_type")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);
+
+                    b.HasKey("location_id");
+
+                    b.HasIndex(new[] { "registration_id" }, "IX_BusinessLocations_Registration");
+
+                    b.HasIndex(new[] { "ward_unit_id", "location_status" }, "IX_BusinessLocations_WardStatus");
+
+                    b.HasIndex(new[] { "registration_id" }, "UX_BusinessLocations_OneHeadOffice")
+                        .IsUnique()
+                        .HasFilter("([is_head_office]=(1))");
+
+                    b.ToTable("BusinessLocations", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", b =>
+                {
+                    b.Property<long>("registration_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("registration_id"));
+
+                    b.Property<decimal?>("address_latitude")
+                        .HasColumnType("decimal(9, 6)");
+
+                    b.Property<decimal?>("address_longitude")
+                        .HasColumnType("decimal(9, 6)");
+
+                    b.Property<string>("ai_check_result")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ai_checked_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("biometric_consent_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("business_line")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("business_line_code")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("business_name_foreign")
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<string>("business_name_short")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<decimal?>("capital_amount")
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<DateTime?>("certificate_issued_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("certificate_number")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("commit_data_sharing_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("commit_eligibility_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("commit_premises_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("commit_truthful_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("contact_address")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<string>("current_address")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("declared_address")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("display_name")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<string>("entry_route")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("ethnicity_consent_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly?>("existing_certificate_issued_on")
+                        .HasColumnType("date");
+
+                    b.Property<string>("existing_certificate_issuer")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("fast_track_flag")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal?>("fee_amount")
+                        .HasColumnType("decimal(18, 0)");
+
+                    b.Property<string>("fee_receipt_number")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime?>("fee_recorded_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("fee_recorded_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("fee_status")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<int>("filing_count")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("food_safety_commitment_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("household_business_code")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("hq_phone")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<DateOnly?>("id_expiry_date")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("id_image_consent_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly?>("id_issued_date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("id_issued_place")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("id_number")
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<string>("id_type")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("identity_verification_note")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("identity_verified_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("identity_verified_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("labor_count")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("low_income_declared_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("no_fixed_location")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ocr_confirmed_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly?>("owner_date_of_birth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("owner_ethnicity")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("owner_gender")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("owner_nationality")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("permanent_address")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateOnly?>("planned_start_date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("registration_form")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("registration_status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("SUBMITTED");
+
+                    b.Property<DateOnly?>("result_due_on")
+                        .HasColumnType("date");
+
+                    b.Property<string>("review_decision_reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("reviewed_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("reviewed_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("reviewer_role")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
+
+                    b.Property<DateTime?>("submitted_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("tax_notice_address")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<DateTime?>("updated_at")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("vat_method")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<long>("vendor_id")
                         .HasColumnType("bigint");
@@ -313,7 +611,437 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "vendor_id" }, "IX_BusinessRegistrations_Vendor");
 
+                    b.HasIndex(new[] { "ward_unit_id", "registration_status" }, "IX_BusinessRegistrations_Ward_Status");
+
+                    b.HasIndex(new[] { "certificate_number" }, "UX_BusinessRegistrations_Certificate")
+                        .IsUnique()
+                        .HasFilter("([certificate_number] IS NOT NULL)");
+
+                    b.HasIndex(new[] { "vendor_id" }, "UX_BusinessRegistrations_OneLivePerVendor")
+                        .IsUnique()
+                        .HasFilter("([registration_status]<>'REJECTED' AND [registration_status]<>'WITHDRAWN' AND [registration_status]<>'TERMINATED')");
+
                     b.ToTable("BusinessRegistrations");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistrationHouseholdMember", b =>
+                {
+                    b.Property<long>("member_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("member_id"));
+
+                    b.Property<decimal?>("capital_contribution")
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<DateTime>("created_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("current_address")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateOnly?>("date_of_birth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ethnicity")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("full_name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("gender")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("id_number")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("is_owner")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("nationality")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("permanent_address")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<long>("registration_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("relationship_to_owner")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("member_id");
+
+                    b.HasIndex(new[] { "registration_id" }, "UX_HouseholdMembers_OneOwner")
+                        .IsUnique()
+                        .HasFilter("([is_owner]=(1))");
+
+                    b.ToTable("BusinessRegistrationHouseholdMembers", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatConversation", b =>
+                {
+                    b.Property<long>("conversation_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("conversation_id"));
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("customer_user_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("last_message_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("storefront_id")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("conversation_id");
+
+                    b.HasIndex(new[] { "customer_user_id", "last_message_at" }, "IX_ChatConversations_Customer");
+
+                    b.HasIndex(new[] { "storefront_id", "last_message_at" }, "IX_ChatConversations_Storefront");
+
+                    b.HasIndex(new[] { "storefront_id", "customer_user_id" }, "UQ_ChatConversations_OnePerPair")
+                        .IsUnique();
+
+                    b.ToTable("ChatConversations");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatMessage", b =>
+                {
+                    b.Property<long>("message_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("message_id"));
+
+                    b.Property<string>("body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<long>("conversation_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("read_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("sender_user_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("sent_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.HasKey("message_id");
+
+                    b.HasIndex("sender_user_id");
+
+                    b.HasIndex(new[] { "conversation_id", "message_id" }, "IX_ChatMessages_Thread");
+
+                    b.HasIndex(new[] { "conversation_id", "read_at" }, "IX_ChatMessages_Unread");
+
+                    b.ToTable("ChatMessages");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatbotAuditRecord", b =>
+                {
+                    b.Property<long>("audit_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("audit_id"));
+
+                    b.Property<long>("actor_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("message_id")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("operation")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("outcome")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTime>("timestamp")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("audit_id");
+
+                    b.HasIndex("message_id", "timestamp");
+
+                    b.HasIndex("actor_id", "operation", "timestamp");
+
+                    b.ToTable("ChatbotAudits", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatbotConversationRecord", b =>
+                {
+                    b.Property<string>("conversation_id")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("active_message_id")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<long>("actor_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("create_request_id")
+                        .IsRequired()
+                        .HasMaxLength(36)
+                        .HasColumnType("nvarchar(36)");
+
+                    b.Property<DateTime>("created_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("deleted_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("lease_until")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("ordinal")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("owner_user_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("scope")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("updated_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("conversation_id");
+
+                    b.HasIndex("owner_user_id", "create_request_id")
+                        .IsUnique();
+
+                    b.HasIndex("owner_user_id", "updated_at");
+
+                    b.ToTable("ChatbotConversations", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatbotKnowledgeChunkRecord", b =>
+                {
+                    b.Property<long>("chunk_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("chunk_id"));
+
+                    b.Property<string>("content_hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("created_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("dimensions")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("embedding")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("embedding_model")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("passage_id")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("section")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("chunk_id");
+
+                    b.HasIndex("content_hash", "embedding_model")
+                        .IsUnique();
+
+                    b.ToTable("ChatbotKnowledgeChunks", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatbotLearnedRouteRecord", b =>
+                {
+                    b.Property<long>("learned_route_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("learned_route_id"));
+
+                    b.Property<DateTime>("created_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("helpful")
+                        .HasColumnType("int");
+
+                    b.Property<string>("question_key")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("role")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("route")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<int>("unhelpful")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("updated_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("uses")
+                        .HasColumnType("int");
+
+                    b.HasKey("learned_route_id");
+
+                    b.HasIndex("role", "helpful", "updated_at");
+
+                    b.HasIndex("role", "question_key", "route")
+                        .IsUnique();
+
+                    b.ToTable("ChatbotLearnedRoutes", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ChatbotLearnedRoutes_Counts", "uses >= 0 AND helpful >= 0 AND unhelpful >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatbotMessageRecord", b =>
+                {
+                    b.Property<string>("message_id")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<long>("actor_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("conversation_id")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime>("created_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("feedback_reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<bool?>("helpful")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("input_tokens")
+                        .HasColumnType("int");
+
+                    b.Property<string>("model_id")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<long>("ordinal")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("output_tokens")
+                        .HasColumnType("int");
+
+                    b.Property<string>("payload_json")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("provider")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("request_hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("request_id")
+                        .IsRequired()
+                        .HasMaxLength(36)
+                        .HasColumnType("nvarchar(36)");
+
+                    b.Property<int>("reserved_tokens")
+                        .HasColumnType("int");
+
+                    b.Property<string>("sender")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<string>("status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTime>("updated_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("message_id");
+
+                    b.HasIndex("actor_id", "created_at");
+
+                    b.HasIndex("conversation_id", "ordinal")
+                        .IsUnique();
+
+                    b.HasIndex("conversation_id", "request_id", "sender")
+                        .IsUnique();
+
+                    b.ToTable("ChatbotMessages", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ChatbotMessages_Sender", "sender IN ('USER','ASSISTANT')");
+
+                            t.HasCheckConstraint("CK_ChatbotMessages_Status", "status IN ('GENERATING','COMPLETED','FAILED','CANCELLED','INTERRUPTED','DELETED')");
+                        });
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Complaint", b =>
@@ -376,11 +1104,57 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("customer_user_id");
 
-                    b.HasIndex("order_id");
-
                     b.HasIndex("resolved_by", "resolver_role");
 
+                    b.HasIndex(new[] { "order_id" }, "IX_Complaints_Order");
+
                     b.ToTable("Complaints");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.DepositRefund", b =>
+                {
+                    b.Property<long>("refund_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("refund_id"));
+
+                    b.Property<decimal>("amount")
+                        .HasColumnType("decimal(18, 0)");
+
+                    b.Property<long>("contract_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("deduction_reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal>("deposit_paid")
+                        .HasColumnType("decimal(18, 0)");
+
+                    b.Property<string>("method")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("refunded_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("refunded_by")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("refund_id");
+
+                    b.HasIndex(new[] { "contract_id" }, "UQ_DepositRefunds_Contract")
+                        .IsUnique();
+
+                    b.ToTable("DepositRefunds");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.DigitalPermit", b =>
@@ -421,6 +1195,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("suspended_at")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateOnly?>("suspended_until")
+                        .HasColumnType("date");
+
                     b.Property<string>("suspension_reason")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -436,6 +1213,53 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("DigitalPermits");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.EmailVerification", b =>
+                {
+                    b.Property<long>("verification_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("verification_id"));
+
+                    b.Property<byte>("attempt_count")
+                        .HasColumnType("tinyint");
+
+                    b.Property<byte[]>("code_hash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varbinary(32)");
+
+                    b.Property<DateTime?>("consumed_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<string>("email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<DateTime>("expires_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte>("max_attempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint")
+                        .HasDefaultValue((byte)5);
+
+                    b.Property<long>("user_id")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("verification_id");
+
+                    b.HasIndex(new[] { "user_id", "created_at" }, "IX_EmailVerifications_User");
+
+                    b.ToTable("EmailVerifications");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FeeSchedule", b =>
@@ -486,8 +1310,23 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("fee_item_id"));
 
+                    b.Property<DateTime?>("adjusted_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("adjusted_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("adjustment_reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<decimal>("amount")
                         .HasColumnType("decimal(18, 0)");
+
+                    b.Property<decimal>("deposit_amount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(18, 0)")
+                        .HasDefaultValue(0m);
 
                     b.Property<DateOnly>("due_date")
                         .HasColumnType("date");
@@ -502,15 +1341,18 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(20)")
                         .HasDefaultValue("PENDING");
 
+                    b.Property<decimal?>("original_amount")
+                        .HasColumnType("decimal(18, 0)");
+
                     b.Property<DateTime?>("paid_at")
                         .HasColumnType("datetime2");
 
                     b.HasKey("fee_item_id")
                         .HasName("PK__FeeSched__CED35C72C7077097");
 
-                    b.HasIndex("fee_schedule_id");
-
                     b.HasIndex(new[] { "due_date", "item_status" }, "IX_FeeScheduleItems_DueDate");
+
+                    b.HasIndex(new[] { "fee_schedule_id", "item_status" }, "IX_FeeScheduleItems_Schedule");
 
                     b.ToTable("FeeScheduleItems");
                 });
@@ -537,6 +1379,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(30)")
                         .HasComputedColumnSql("(CONVERT([nvarchar](30),N'PLATFORM_ADMIN'))", true);
 
+                    b.Property<bool>("requires_food_safety")
+                        .HasColumnType("bit");
+
                     b.HasKey("category_id")
                         .HasName("PK__FoodCate__D54EE9B4CE54C45A");
 
@@ -546,6 +1391,147 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("FoodCategories");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FoodSafetyApplication", b =>
+                {
+                    b.Property<long>("application_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("application_id"));
+
+                    b.Property<string>("application_status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("SUBMITTED");
+
+                    b.Property<string>("certificate_number")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<string>("department_name")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateOnly?>("expires_on")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("forwarded_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly?>("issued_on")
+                        .HasColumnType("date");
+
+                    b.Property<string>("result_reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("result_recorded_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("result_recorded_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("review_reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("reviewed_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("reviewed_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("storefront_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("submitted_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<DateTime?>("updated_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("vendor_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("vendor_note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("application_id")
+                        .HasName("PK_FoodSafetyApplications");
+
+                    b.HasIndex("result_recorded_by");
+
+                    b.HasIndex("reviewed_by");
+
+                    b.HasIndex("vendor_id");
+
+                    b.HasIndex(new[] { "application_status" }, "IX_FoodSafetyApplications_Status");
+
+                    b.HasIndex(new[] { "storefront_id" }, "IX_FoodSafetyApplications_Storefront");
+
+                    b.ToTable("FoodSafetyApplications");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FoodSafetyApplicationItem", b =>
+                {
+                    b.Property<long>("application_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("menu_item_id")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("application_id", "menu_item_id")
+                        .HasName("PK_FoodSafetyApplicationItems");
+
+                    b.HasIndex(new[] { "menu_item_id" }, "IX_FoodSafetyApplicationItems_MenuItem");
+
+                    b.ToTable("FoodSafetyApplicationItems");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FoodSafetyEvidence", b =>
+                {
+                    b.Property<long>("evidence_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("evidence_id"));
+
+                    b.Property<long>("application_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("evidence_type")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("file_url")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("uploaded_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.HasKey("evidence_id")
+                        .HasName("PK_FoodSafetyEvidence");
+
+                    b.HasIndex(new[] { "application_id" }, "IX_FoodSafetyEvidence_Application");
+
+                    b.ToTable("FoodSafetyEvidence", (string)null);
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Invoice", b =>
@@ -585,12 +1571,57 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("penalty_id");
 
-                    b.HasIndex("vendor_id");
+                    b.HasIndex(new[] { "vendor_id" }, "IX_Invoices_Vendor");
 
                     b.HasIndex(new[] { "invoice_number" }, "UQ__Invoices__8081A63A9588B1C5")
                         .IsUnique();
 
                     b.ToTable("Invoices");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.KycVerificationResult", b =>
+                {
+                    b.Property<long>("kyc_result_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("kyc_result_id"));
+
+                    b.Property<string>("check_type")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("confidence_percent")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("created_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("extracted_id_number")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool?>("is_match")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("provider")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long?>("registration_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("similarity_percent")
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<long>("user_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("warnings")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("kyc_result_id");
+
+                    b.ToTable("KycVerificationResults", (string)null);
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.MenuItem", b =>
@@ -629,6 +1660,17 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasMaxLength(180)
                         .HasColumnType("nvarchar(180)");
 
+                    b.Property<string>("item_name_en")
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<string>("price_unit")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("phần");
+
                     b.Property<long>("storefront_id")
                         .HasColumnType("bigint");
 
@@ -641,11 +1683,75 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.HasKey("menu_item_id")
                         .HasName("PK__MenuItem__973431D52331EADA");
 
-                    b.HasIndex("category_id");
+                    b.HasIndex(new[] { "category_id" }, "IX_MenuItems_Category");
 
                     b.HasIndex(new[] { "storefront_id" }, "IX_MenuItems_Storefront");
 
                     b.ToTable("MenuItems", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.MenuItemPriceHistory", b =>
+                {
+                    b.Property<long>("price_history_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("price_history_id"));
+
+                    b.Property<string>("change_kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("changed_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("changed_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("is_listed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("item_name")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<string>("item_name_en")
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<long>("menu_item_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("price_unit")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<long>("storefront_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("unit_price")
+                        .HasColumnType("decimal(18, 0)");
+
+                    b.HasKey("price_history_id")
+                        .HasName("PK_MenuItemPriceHistory");
+
+                    b.HasIndex("changed_by");
+
+                    b.HasIndex(new[] { "menu_item_id", "changed_at" }, "IX_MenuItemPriceHistory_Item");
+
+                    b.HasIndex(new[] { "storefront_id", "changed_at" }, "IX_MenuItemPriceHistory_Storefront");
+
+                    b.ToTable("MenuItemPriceHistory", null, t =>
+                        {
+                            t.HasTrigger("TR_MenuItemPriceHistory_AppendOnly");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Notification", b =>
@@ -795,7 +1901,7 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("menu_item_id");
 
-                    b.HasIndex("order_id");
+                    b.HasIndex(new[] { "order_id" }, "IX_OrderItems_Order");
 
                     b.ToTable("OrderItems", (string)null);
                 });
@@ -892,6 +1998,196 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.ToTable("OtpChallenges");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PayeeAccount", b =>
+                {
+                    b.Property<long>("payee_account_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("payee_account_id"));
+
+                    b.Property<string>("account_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("account_number")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("api_key_protected")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("bank_name")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("checksum_key_protected")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("client_id")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("created_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("last_checked_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("last_error")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("owner_type")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("provider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("PAYOS");
+
+                    b.Property<string>("status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("ACTIVE");
+
+                    b.Property<DateTime?>("updated_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("vendor_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("verified_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ward_unit_id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ward_unit_type")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);
+
+                    b.Property<DateTime?>("webhook_confirmed_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("webhook_token")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("payee_account_id");
+
+                    b.HasIndex("webhook_token")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "vendor_id" }, "UX_PayeeAccounts_Vendor")
+                        .IsUnique()
+                        .HasFilter("([vendor_id] IS NOT NULL)");
+
+                    b.HasIndex(new[] { "ward_unit_id" }, "UX_PayeeAccounts_Ward")
+                        .IsUnique()
+                        .HasFilter("([ward_unit_id] IS NOT NULL)");
+
+                    b.ToTable("PayeeAccounts", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PayeeAccountChangeRequest", b =>
+                {
+                    b.Property<long>("request_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("request_id"));
+
+                    b.Property<string>("account_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("account_number")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("api_key_protected")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("bank_name")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("checksum_key_protected")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("client_id")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("decided_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("decided_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("decision_note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("requested_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("requested_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("PENDING");
+
+                    b.Property<int>("ward_unit_id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ward_unit_type")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);
+
+                    b.HasKey("request_id");
+
+                    b.HasIndex(new[] { "ward_unit_id" }, "UX_PayeeAccountChangeRequests_OnePending")
+                        .IsUnique()
+                        .HasFilter("([status]='PENDING')");
+
+                    b.ToTable("PayeeAccountChangeRequests", (string)null);
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PaymentCallbackEvent", b =>
                 {
                     b.Property<long>("callback_event_id")
@@ -953,6 +2249,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("callback_received_at")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("checkout_payload")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime>("created_at")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
@@ -967,6 +2266,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(100)");
 
                     b.Property<long?>("order_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("payee_account_id")
                         .HasColumnType("bigint");
 
                     b.Property<string>("payment_purpose")
@@ -998,9 +2300,12 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("fee_item_id");
 
-                    b.HasIndex("order_id");
-
                     b.HasIndex("penalty_id");
+
+                    b.HasIndex(new[] { "order_id" }, "IX_PaymentTransactions_Order");
+
+                    b.HasIndex(new[] { "payee_account_id" }, "IX_PaymentTransactions_PayeeAccount")
+                        .HasFilter("([payee_account_id] IS NOT NULL)");
 
                     b.HasIndex(new[] { "idempotency_key" }, "UQ__PaymentT__A7BA59F41B3C497A")
                         .IsUnique();
@@ -1019,13 +2324,23 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("amount")
                         .HasColumnType("decimal(18, 0)");
 
+                    b.Property<decimal?>("amount_before_relief")
+                        .HasColumnType("decimal(18, 0)");
+
                     b.Property<DateTime>("created_at")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("(sysutcdatetime())");
 
+                    b.Property<string>("decision_number")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<DateTime?>("paid_at")
                         .HasColumnType("datetime2");
+
+                    b.Property<DateOnly?>("payment_due_date")
+                        .HasColumnType("date");
 
                     b.Property<int>("penalty_schedule_id")
                         .HasColumnType("int");
@@ -1036,6 +2351,44 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)")
                         .HasDefaultValue("UNPAID");
+
+                    b.Property<int?>("permit_suspension_months")
+                        .HasColumnType("int");
+
+                    b.Property<string>("permit_suspension_reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("relief_decision_number")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("sanction_form")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("FINE");
+
+                    b.Property<string>("signer_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("signer_title")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("treasury_account_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("treasury_account_number")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("treasury_bank_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
 
                     b.Property<long>("violation_id")
                         .HasColumnType("bigint");
@@ -1055,6 +2408,10 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)")
                         .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
+
+                    b.Property<string>("warning_reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.HasKey("penalty_id")
                         .HasName("PK__Penaltie__0AAEFF0B9553075B");
@@ -1082,6 +2439,12 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("penalty_schedule_id"));
 
+                    b.Property<bool>("allows_confiscation")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("allows_warning")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("created_at")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
@@ -1104,8 +2467,18 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("effective_to")
                         .HasColumnType("date");
 
+                    b.Property<string>("legal_basis")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<decimal>("penalty_amount")
                         .HasColumnType("decimal(18, 0)");
+
+                    b.Property<int?>("permit_suspension_max_months")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("permit_suspension_min_months")
+                        .HasColumnType("int");
 
                     b.Property<string>("violation_type")
                         .IsRequired()
@@ -1135,6 +2508,82 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasFilter("([effective_to] IS NULL)");
 
                     b.ToTable("PenaltyFeeSchedules");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PenaltyPaymentReceipt", b =>
+                {
+                    b.Property<long>("receipt_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("receipt_id"));
+
+                    b.Property<string>("note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateOnly>("paid_on")
+                        .HasColumnType("date");
+
+                    b.Property<long>("penalty_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("receipt_url")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("review_note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("reviewed_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("reviewed_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("reviewer_role")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
+
+                    b.Property<string>("status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("SUBMITTED");
+
+                    b.Property<DateTime>("submitted_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("submitted_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("treasury_checked_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("treasury_line_id")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("receipt_id");
+
+                    b.HasIndex(new[] { "reference" }, "IX_PenaltyPaymentReceipts_Reference")
+                        .HasFilter("([reference] IS NOT NULL)");
+
+                    b.HasIndex(new[] { "penalty_id" }, "UX_PenaltyPaymentReceipts_OnePending")
+                        .IsUnique()
+                        .HasFilter("([status]='SUBMITTED')");
+
+                    b.ToTable("PenaltyPaymentReceipts", (string)null);
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PermitScanLog", b =>
@@ -1208,6 +2657,11 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("application_deadline")
                         .HasColumnType("date");
 
+                    b.Property<decimal>("area_half_width_meters")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(4, 1)")
+                        .HasDefaultValue(15m);
+
                     b.Property<TimeOnly?>("available_from")
                         .HasColumnType("time");
 
@@ -1228,12 +2682,42 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(30)")
                         .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
 
+                    b.Property<DateOnly?>("event_end_date")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("event_start_date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("fee_legal_basis")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("price_display_unit")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasDefaultValue("DAY");
+
                     b.Property<decimal>("price_per_day")
                         .HasColumnType("decimal(18, 0)");
+
+                    b.Property<decimal?>("price_per_month")
+                        .HasColumnType("decimal(18, 0)");
+
+                    b.Property<decimal?>("quarter_discount_percent")
+                        .HasColumnType("decimal(5, 2)");
 
                     b.Property<string>("regulation_ref")
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("rental_mode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasDefaultValue("STANDARD");
 
                     b.Property<string>("segment_from")
                         .HasMaxLength(150)
@@ -1291,6 +2775,16 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("completed_at")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("customer_confirmed_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("dispute_note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("disputed_at")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("idempotency_key")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1301,6 +2795,10 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.Property<long>("payment_transaction_id")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("proof_url")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<string>("provider")
                         .IsRequired()
@@ -1323,6 +2821,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(20)")
                         .HasDefaultValue("PENDING");
 
+                    b.Property<long?>("refunded_by")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime>("requested_at")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
@@ -1333,9 +2834,11 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("complaint_id");
 
-                    b.HasIndex("payment_transaction_id");
-
                     b.HasIndex(new[] { "order_id" }, "IX_RefundTransactions_Order");
+
+                    b.HasIndex(new[] { "payment_transaction_id", "refund_status" }, "IX_RefundTransactions_Payment");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "payment_transaction_id", "refund_status" }, "IX_RefundTransactions_Payment"), new[] { "amount" });
 
                     b.HasIndex(new[] { "idempotency_key" }, "UQ__RefundTr__A7BA59F46A1D1DDC")
                         .IsUnique();
@@ -1346,6 +2849,49 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RegistrationBusinessLine", b =>
+                {
+                    b.Property<long>("line_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("line_id"));
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<bool>("is_main")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("line_code")
+                        .HasMaxLength(4)
+                        .IsUnicode(false)
+                        .HasColumnType("char(4)")
+                        .IsFixedLength();
+
+                    b.Property<string>("line_name")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<long>("registration_id")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("line_id");
+
+                    b.HasIndex("line_code");
+
+                    b.HasIndex(new[] { "registration_id" }, "IX_RegistrationBusinessLines_Registration");
+
+                    b.HasIndex(new[] { "registration_id" }, "UX_RegistrationBusinessLines_OneMain")
+                        .IsUnique()
+                        .HasFilter("([is_main]=(1))");
+
+                    b.ToTable("RegistrationBusinessLines", (string)null);
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RegistrationEvidence", b =>
@@ -1386,6 +2932,27 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "registration_id" }, "IX_RegistrationEvidence_Registration");
 
                     b.ToTable("RegistrationEvidence", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RegistrationIdentityClaim", b =>
+                {
+                    b.Property<string>("id_number")
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<DateTime>("claimed_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("registration_id")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("id_number");
+
+                    b.HasIndex(new[] { "registration_id" }, "IX_RegistrationIdentityClaims_Registration");
+
+                    b.ToTable("RegistrationIdentityClaims", (string)null);
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RenewalRequest", b =>
@@ -1473,6 +3040,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("(sysutcdatetime())");
 
+                    b.Property<long?>("location_id")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("registration_id")
                         .HasColumnType("bigint");
 
@@ -1502,6 +3072,8 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasName("PK__RentalAp__3BCBDCF26FB792DE");
 
                     b.HasIndex("reviewed_by", "reviewer_role");
+
+                    b.HasIndex(new[] { "location_id" }, "IX_RentalApplications_Location");
 
                     b.HasIndex(new[] { "registration_id" }, "IX_RentalApplications_Registration");
 
@@ -1546,8 +3118,23 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("end_date")
                         .HasColumnType("date");
 
+                    b.Property<decimal?>("slot_bearing_degrees")
+                        .HasColumnType("decimal(5, 2)");
+
                     b.Property<long>("slot_id")
                         .HasColumnType("bigint");
+
+                    b.Property<decimal?>("slot_latitude")
+                        .HasColumnType("decimal(9, 6)");
+
+                    b.Property<decimal?>("slot_length_meters")
+                        .HasColumnType("decimal(5, 2)");
+
+                    b.Property<decimal?>("slot_longitude")
+                        .HasColumnType("decimal(9, 6)");
+
+                    b.Property<decimal?>("slot_width_meters")
+                        .HasColumnType("decimal(5, 2)");
 
                     b.Property<DateOnly>("start_date")
                         .HasColumnType("date");
@@ -1563,7 +3150,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("cancelled_by");
 
-                    b.HasIndex("slot_id");
+                    b.HasIndex(new[] { "slot_id", "contract_status" }, "IX_RentalContracts_Slot");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "slot_id", "contract_status" }, "IX_RentalContracts_Slot"), new[] { "start_date", "end_date" });
 
                     b.HasIndex(new[] { "contract_status" }, "IX_RentalContracts_Status");
 
@@ -1690,6 +3279,51 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.ToTable("ReportedContent", (string)null);
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RevenueEntry", b =>
+                {
+                    b.Property<long>("entry_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("entry_id"));
+
+                    b.Property<decimal>("amount")
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<string>("channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<DateOnly>("entry_date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("note")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<long>("vendor_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("void_reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("voided_at")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("entry_id");
+
+                    b.HasIndex(new[] { "vendor_id", "entry_date" }, "IX_RevenueEntries_Vendor_Date");
+
+                    b.ToTable("RevenueEntries", (string)null);
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Review", b =>
                 {
                     b.Property<long>("review_id")
@@ -1809,9 +3443,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.HasKey("cart_item_id")
                         .HasName("PK__Shopping__5D9A6C6E9D93CF7C");
 
-                    b.HasIndex("cart_id");
-
                     b.HasIndex("menu_item_id");
+
+                    b.HasIndex(new[] { "cart_id" }, "IX_ShoppingCartItems_Cart");
 
                     b.ToTable("ShoppingCartItems", (string)null);
                 });
@@ -1823,6 +3457,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("slot_id"));
+
+                    b.Property<decimal?>("bearing_degrees")
+                        .HasColumnType("decimal(5, 2)");
 
                     b.Property<string>("business_category")
                         .HasMaxLength(30)
@@ -1848,10 +3485,6 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
-                    b.Property<string>("image_url")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
                     b.Property<decimal>("latitude")
                         .HasColumnType("decimal(9, 6)");
 
@@ -1860,6 +3493,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.Property<decimal>("longitude")
                         .HasColumnType("decimal(9, 6)");
+
+                    b.Property<decimal?>("price_override")
+                        .HasColumnType("decimal(18, 0)");
 
                     b.Property<string>("proposal_photo_url")
                         .HasMaxLength(500)
@@ -1951,6 +3587,37 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.ToTable("SlotHolds");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.SlotImage", b =>
+                {
+                    b.Property<long>("image_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("image_id"));
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<string>("image_url")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<long>("slot_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("sort_order")
+                        .HasColumnType("int");
+
+                    b.HasKey("image_id");
+
+                    b.HasIndex(new[] { "slot_id", "sort_order" }, "IX_SlotImages_Slot");
+
+                    b.ToTable("SlotImages");
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.SlotTransferRequest", b =>
                 {
                     b.Property<long>("transfer_id")
@@ -2002,13 +3669,13 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.HasKey("transfer_id")
                         .HasName("PK__SlotTran__78E6FD3330AAC388");
 
-                    b.HasIndex("contract_id");
-
                     b.HasIndex("from_vendor_id");
 
-                    b.HasIndex("to_vendor_id");
-
                     b.HasIndex("reviewed_by", "reviewer_role");
+
+                    b.HasIndex(new[] { "contract_id" }, "IX_SlotTransferRequests_Contract");
+
+                    b.HasIndex(new[] { "to_vendor_id" }, "IX_SlotTransferRequests_ToVendor");
 
                     b.ToTable("SlotTransferRequests");
                 });
@@ -2058,10 +3725,9 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.HasKey("storefront_id")
                         .HasName("PK__Storefro__3FC65BD9052194F4");
 
-                    b.HasIndex(new[] { "contract_id" }, "UQ_Storefronts_Contract")
-                        .IsUnique();
+                    b.HasIndex(new[] { "registration_id" }, "IX_Storefronts_Registration");
 
-                    b.HasIndex(new[] { "registration_id" }, "UQ_Storefronts_Registration")
+                    b.HasIndex(new[] { "contract_id" }, "UQ_Storefronts_Contract")
                         .IsUnique();
 
                     b.ToTable("Storefronts", null, t =>
@@ -2095,7 +3761,7 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.HasKey("hour_id")
                         .HasName("PK__Storefro__21EED6C8BE6EE50D");
 
-                    b.HasIndex("storefront_id");
+                    b.HasIndex(new[] { "storefront_id" }, "IX_StorefrontBusinessHours_Storefront");
 
                     b.ToTable("StorefrontBusinessHours");
                 });
@@ -2144,6 +3810,430 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.ToTable("StreetFeatures");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TaxAnnouncement", b =>
+                {
+                    b.Property<long>("announcement_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("announcement_id"));
+
+                    b.Property<string>("body")
+                        .IsRequired()
+                        .HasMaxLength(800)
+                        .HasColumnType("nvarchar(800)");
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("created_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("creator_role")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
+
+                    b.Property<int>("recipient_count")
+                        .HasColumnType("int");
+
+                    b.Property<string>("segment")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("tax_year")
+                        .HasColumnType("int");
+
+                    b.Property<string>("title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int>("ward_unit_id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ward_unit_type")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);
+
+                    b.HasKey("announcement_id");
+
+                    b.ToTable("TaxAnnouncements", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TaxDeclaration", b =>
+                {
+                    b.Property<long>("declaration_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("declaration_id"));
+
+                    b.Property<string>("authority_reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<DateOnly>("filed_on")
+                        .HasColumnType("date");
+
+                    b.Property<string>("note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<byte>("period_no")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("period_type")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("receipt_url")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal>("revenue_declared")
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<decimal>("revenue_system")
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<int>("tax_year")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("updated_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("vendor_id")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("declaration_id");
+
+                    b.HasIndex("vendor_id", "tax_year", "period_type", "period_no")
+                        .IsUnique();
+
+                    b.ToTable("TaxDeclarations", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TaxIndustryRate", b =>
+                {
+                    b.Property<int>("rate_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("rate_id"));
+
+                    b.Property<string>("industry_code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("industry_name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("note")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<decimal>("pit_rate")
+                        .HasColumnType("decimal(5,4)");
+
+                    b.Property<int>("policy_id")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("vat_rate")
+                        .HasColumnType("decimal(5,4)");
+
+                    b.HasKey("rate_id");
+
+                    b.HasIndex("policy_id", "industry_code")
+                        .IsUnique();
+
+                    b.ToTable("TaxIndustryRates", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TaxPolicy", b =>
+                {
+                    b.Property<int>("policy_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("policy_id"));
+
+                    b.Property<byte>("annual_notice_day")
+                        .HasColumnType("tinyint");
+
+                    b.Property<byte>("annual_notice_month")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("created_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("creator_role")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](30),N'PLATFORM_ADMIN'))", true);
+
+                    b.Property<decimal>("einvoice_threshold")
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<decimal>("group2_ceiling")
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<decimal>("group3_ceiling")
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<string>("legal_basis")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<byte?>("midyear_notice_day")
+                        .HasColumnType("tinyint");
+
+                    b.Property<byte?>("midyear_notice_month")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("pit_deducts_threshold")
+                        .HasColumnType("bit");
+
+                    b.Property<byte?>("pit_finalization_day")
+                        .HasColumnType("tinyint");
+
+                    b.Property<byte?>("pit_finalization_month")
+                        .HasColumnType("tinyint");
+
+                    b.Property<decimal>("pit_profit_rate_g2")
+                        .HasColumnType("decimal(5,4)");
+
+                    b.Property<decimal>("pit_profit_rate_g3")
+                        .HasColumnType("decimal(5,4)");
+
+                    b.Property<decimal>("pit_profit_rate_g4")
+                        .HasColumnType("decimal(5,4)");
+
+                    b.Property<decimal>("revenue_threshold")
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<int>("tax_year")
+                        .HasColumnType("int");
+
+                    b.Property<int>("version_no")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("warn_ratio")
+                        .HasColumnType("decimal(5,4)");
+
+                    b.HasKey("policy_id");
+
+                    b.HasIndex("tax_year", "version_no")
+                        .IsUnique();
+
+                    b.ToTable("TaxPolicies", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TaxReferral", b =>
+                {
+                    b.Property<long>("referral_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("referral_id"));
+
+                    b.Property<string>("authority_reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<DateTime>("detected_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("handled_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("handled_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("handling_note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("reason_code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("referral_status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasDefaultValue("PENDING");
+
+                    b.Property<long>("source_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("source_type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("summary")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<long?>("vendor_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ward_unit_id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ward_unit_type")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);
+
+                    b.HasKey("referral_id");
+
+                    b.HasIndex("reason_code", "source_type", "source_id")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "ward_unit_id", "referral_status" }, "IX_TaxReferrals_Ward_Status");
+
+                    b.ToTable("TaxReferrals", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TreasuryStatementImport", b =>
+                {
+                    b.Property<long>("import_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("import_id"));
+
+                    b.Property<string>("file_name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("imported_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("imported_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("importer_role")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
+
+                    b.Property<int>("line_count")
+                        .HasColumnType("int");
+
+                    b.Property<int>("matched_count")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("period_from")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("period_to")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ward_unit_id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ward_unit_type")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);
+
+                    b.HasKey("import_id");
+
+                    b.HasIndex(new[] { "ward_unit_id", "imported_at" }, "IX_TreasuryStatementImports_Ward");
+
+                    b.ToTable("TreasuryStatementImports", (string)null);
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TreasuryStatementLine", b =>
+                {
+                    b.Property<long>("line_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("line_id"));
+
+                    b.Property<decimal>("amount")
+                        .HasColumnType("decimal(18, 0)");
+
+                    b.Property<string>("decision_number")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<long>("import_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("line_no")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("matched_penalty_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly?>("paid_on")
+                        .HasColumnType("date");
+
+                    b.Property<string>("payer_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("line_id");
+
+                    b.HasIndex(new[] { "reference" }, "IX_TreasuryStatementLines_Reference");
+
+                    b.HasIndex(new[] { "import_id", "line_no" }, "UQ_TreasuryStatementLines_Line")
+                        .IsUnique();
+
+                    b.ToTable("TreasuryStatementLines", (string)null);
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", b =>
                 {
                     b.Property<long>("user_id")
@@ -2159,14 +4249,38 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(20)")
                         .HasDefaultValue("ACTIVE");
 
+                    b.Property<string>("avatar_url")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<DateTime>("created_at")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("(sysutcdatetime())");
 
+                    b.Property<string>("email")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<bool>("email_notifications_enabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<DateTime?>("email_verified_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("failed_login_count")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("full_name")
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime?>("lockout_until")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("password_hash")
                         .IsRequired()
@@ -2185,6 +4299,10 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("sanction_authority_title")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTime?>("updated_at")
                         .HasColumnType("datetime2");
@@ -2391,14 +4509,38 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<decimal?>("charged_amount")
+                        .HasColumnType("decimal(18, 0)");
+
                     b.Property<DateTime>("created_at")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("(sysutcdatetime())");
 
+                    b.Property<DateTime?>("due_at")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("evidence_url")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<long?>("menu_item_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("posted_amount")
+                        .HasColumnType("decimal(18, 0)");
+
+                    b.Property<long?>("price_history_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("purchased_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("quantity")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("refund_amount")
+                        .HasColumnType("decimal(18, 0)");
 
                     b.Property<string>("report_reason")
                         .IsRequired()
@@ -2412,8 +4554,23 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(20)")
                         .HasDefaultValue("PENDING");
 
-                    b.Property<long>("reporter_user_id")
+                    b.Property<string>("report_type")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("GENERAL");
+
+                    b.Property<long?>("reporter_user_id")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("resolution")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("resolution_note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<DateTime?>("reviewed_at")
                         .HasColumnType("datetime2");
@@ -2439,17 +4596,68 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.HasKey("report_id")
                         .HasName("PK__VendorRe__779B7C584924C5EC");
 
-                    b.HasIndex("reporter_user_id");
+                    b.HasIndex("menu_item_id");
+
+                    b.HasIndex("price_history_id");
 
                     b.HasIndex("scanned_permit_id");
 
                     b.HasIndex("slot_id");
 
-                    b.HasIndex("vendor_id");
-
                     b.HasIndex("reviewed_by", "reviewer_role");
 
+                    b.HasIndex(new[] { "reporter_user_id", "created_at" }, "IX_VendorReports_Reporter");
+
+                    b.HasIndex(new[] { "report_status", "due_at" }, "IX_VendorReports_StatusDue");
+
+                    b.HasIndex(new[] { "vendor_id" }, "IX_VendorReports_Vendor");
+
+                    b.HasIndex(new[] { "reporter_user_id", "vendor_id" }, "UQ_VendorReports_OnePendingPerReporter")
+                        .IsUnique()
+                        .HasFilter("([report_status]='PENDING' AND [vendor_id] IS NOT NULL AND [reporter_user_id] IS NOT NULL)");
+
                     b.ToTable("VendorReports");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.VendorTaxProfile", b =>
+                {
+                    b.Property<long>("vendor_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("bank_accounts_notified_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("consent_updated_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("created_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<bool>("einvoice_registered")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("industry_code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("FOOD_SERVICE");
+
+                    b.Property<bool>("share_revenue_with_ward")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("tax_code")
+                        .HasMaxLength(14)
+                        .HasColumnType("nvarchar(14)");
+
+                    b.Property<DateTime?>("updated_at")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("vendor_id");
+
+                    b.ToTable("VendorTaxProfiles", (string)null);
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Violation", b =>
@@ -2460,8 +4668,30 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("violation_id"));
 
+                    b.Property<string>("bien_ban_so")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("containment_measures")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<long?>("contract_id")
                         .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("delivered_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("delivered_to_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("delivery_refusal_reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("delivery_refused")
+                        .HasColumnType("bit");
 
                     b.Property<string>("description")
                         .HasMaxLength(1000)
@@ -2470,6 +4700,27 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Property<string>("evidence_url")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("explanation_content")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("explanation_deadline_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("explanation_method")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("explanation_received_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("explanation_required")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("prepared_location")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
 
                     b.Property<DateTime>("recorded_at")
                         .ValueGeneratedOnAdd()
@@ -2506,10 +4757,54 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("violator_address")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateOnly?>("violator_date_of_birth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("violator_full_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("violator_gender")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateOnly?>("violator_id_issued_date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("violator_id_issued_place")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("violator_id_number")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("violator_nationality")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("witness_address")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("witness_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("witness_occupation")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("witness_role")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.HasKey("violation_id")
                         .HasName("PK__Violatio__8A989363E5B38433");
-
-                    b.HasIndex("source_report_id");
 
                     b.HasIndex("violation_type");
 
@@ -2521,7 +4816,144 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "vendor_id" }, "IX_Violations_Vendor");
 
+                    b.HasIndex(new[] { "source_report_id" }, "UQ_Violations_OnePerSourceReport")
+                        .IsUnique()
+                        .HasFilter("([source_report_id] IS NOT NULL)");
+
                     b.ToTable("Violations");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ViolationExhibit", b =>
+                {
+                    b.Property<long>("exhibit_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("exhibit_id"));
+
+                    b.Property<string>("condition_note")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("description")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("exhibit_status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("HELD");
+
+                    b.Property<DateTime>("held_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("held_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("held_with_record")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("hold_decided_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("hold_decided_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("hold_decider_role")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
+
+                    b.Property<string>("hold_decision_number")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("hold_extension_decision_number")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("hold_extension_ground")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("hold_extension_reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("hold_ground")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateOnly>("hold_until")
+                        .HasColumnType("date");
+
+                    b.Property<string>("holder_role")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
+
+                    b.Property<bool>("is_sealed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("photo_url")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal>("quantity")
+                        .HasColumnType("decimal(18, 2)");
+
+                    b.Property<string>("resolution_note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("resolved_at")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("resolved_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("resolver_role")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](30),N'WARD_AUTHORITY'))", true);
+
+                    b.Property<string>("unit")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("unsealed_reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<long>("violation_id")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool?>("violator_signed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("witness_name")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.HasKey("exhibit_id");
+
+                    b.HasIndex(new[] { "violation_id" }, "IX_ViolationExhibits_Violation");
+
+                    b.ToTable("ViolationExhibits", (string)null);
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ViolationType", b =>
@@ -2546,6 +4978,79 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.ToTable("ViolationTypes");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.WardCompliancePolicy", b =>
+                {
+                    b.Property<int>("ward_unit_id")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("unpaid_penalty_grace_days")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("updated_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long>("updated_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("violation_threshold_count")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("violation_window_days")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ward_unit_type")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);
+
+                    b.HasKey("ward_unit_id");
+
+                    b.HasIndex("updated_by");
+
+                    b.HasIndex("ward_unit_id", "ward_unit_type")
+                        .IsUnique()
+                        .HasFilter("[ward_unit_type] IS NOT NULL");
+
+                    b.ToTable("WardCompliancePolicies");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.WardRegistrationPolicy", b =>
+                {
+                    b.Property<int>("ward_unit_id")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("allow_presumptive_vat")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("enforce_form68")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("forbidden_name_words")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("updated_at")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<long?>("updated_by")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ward_unit_type")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasComputedColumnSql("(CONVERT([nvarchar](20),N'WARD'))", true);
+
+                    b.HasKey("ward_unit_id");
+
+                    b.ToTable("WardRegistrationPolicies", (string)null);
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ZoneFeeComponent", b =>
                 {
                     b.Property<int>("component_id")
@@ -2564,6 +5069,10 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
+                    b.Property<string>("legal_basis")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<int>("sort_order")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
@@ -2581,6 +5090,47 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "zone_id" }, "IX_ZoneFeeComponents_Zone");
 
                     b.ToTable("ZoneFeeComponents");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ZoneStreetSegment", b =>
+                {
+                    b.Property<int>("segment_id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("segment_id"));
+
+                    b.Property<decimal>("end_latitude")
+                        .HasColumnType("decimal(9, 6)");
+
+                    b.Property<decimal>("end_longitude")
+                        .HasColumnType("decimal(9, 6)");
+
+                    b.Property<int?>("planned_slots_a")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("planned_slots_b")
+                        .HasColumnType("int");
+
+                    b.Property<int>("sort_order")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<decimal>("start_latitude")
+                        .HasColumnType("decimal(9, 6)");
+
+                    b.Property<decimal>("start_longitude")
+                        .HasColumnType("decimal(9, 6)");
+
+                    b.Property<int>("zone_id")
+                        .HasColumnType("int");
+
+                    b.HasKey("segment_id");
+
+                    b.HasIndex(new[] { "zone_id" }, "IX_ZoneStreetSegments_Zone");
+
+                    b.ToTable("ZoneStreetSegments");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.vw_PermitValidity", b =>
@@ -2663,6 +5213,11 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.AddressChangeRequest", b =>
                 {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessLocation", "location")
+                        .WithMany("AddressChangeRequests")
+                        .HasForeignKey("location_id")
+                        .HasConstraintName("FK_AddressChangeRequests_Location");
+
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", "registration")
                         .WithMany()
                         .HasForeignKey("registration_id")
@@ -2686,6 +5241,8 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_AddressChangeRequests_Reviewer");
 
                     b.Navigation("UserAccount");
+
+                    b.Navigation("location");
 
                     b.Navigation("registration");
 
@@ -2715,6 +5272,17 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("actor_user");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessLocation", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", "registration")
+                        .WithMany("Locations")
+                        .HasForeignKey("registration_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_BusinessLocations_Registration");
+
+                    b.Navigation("registration");
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", b =>
                 {
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Vendor", "vendor")
@@ -2740,6 +5308,74 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("UserAccount");
 
                     b.Navigation("vendor");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistrationHouseholdMember", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", "registration")
+                        .WithMany("HouseholdMembers")
+                        .HasForeignKey("registration_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_HouseholdMembers_Registration");
+
+                    b.Navigation("registration");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatConversation", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", "customer_user")
+                        .WithMany("ChatConversations")
+                        .HasForeignKey("customer_user_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_ChatConversations_Customer");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Storefront", "storefront")
+                        .WithMany("ChatConversations")
+                        .HasForeignKey("storefront_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_ChatConversations_Storefront");
+
+                    b.Navigation("customer_user");
+
+                    b.Navigation("storefront");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatMessage", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatConversation", "conversation")
+                        .WithMany("ChatMessages")
+                        .HasForeignKey("conversation_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_ChatMessages_Conversation");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", "sender_user")
+                        .WithMany("ChatMessages")
+                        .HasForeignKey("sender_user_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_ChatMessages_Sender");
+
+                    b.Navigation("conversation");
+
+                    b.Navigation("sender_user");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatbotConversationRecord", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("owner_user_id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatbotMessageRecord", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatbotConversationRecord", null)
+                        .WithMany()
+                        .HasForeignKey("conversation_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Complaint", b =>
@@ -2769,6 +5405,17 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("order");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.DepositRefund", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RentalContract", "contract")
+                        .WithMany()
+                        .HasForeignKey("contract_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_DepositRefunds_Contract");
+
+                    b.Navigation("contract");
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.DigitalPermit", b =>
                 {
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RentalContract", "contract")
@@ -2778,6 +5425,17 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_DigitalPermits_Contract");
 
                     b.Navigation("contract");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.EmailVerification", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", "user")
+                        .WithMany("EmailVerifications")
+                        .HasForeignKey("user_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_EmailVerifications_User");
+
+                    b.Navigation("user");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FeeSchedule", b =>
@@ -2811,6 +5469,67 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_FoodCategories_CreatedBy");
 
                     b.Navigation("UserAccount");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FoodSafetyApplication", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("result_recorded_by")
+                        .HasConstraintName("FK_FoodSafetyApplications_ResultRecordedBy");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("reviewed_by")
+                        .HasConstraintName("FK_FoodSafetyApplications_ReviewedBy");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Storefront", "storefront")
+                        .WithMany()
+                        .HasForeignKey("storefront_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_FoodSafetyApplications_Storefront");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Vendor", "vendor")
+                        .WithMany()
+                        .HasForeignKey("vendor_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_FoodSafetyApplications_Vendor");
+
+                    b.Navigation("storefront");
+
+                    b.Navigation("vendor");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FoodSafetyApplicationItem", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FoodSafetyApplication", "application")
+                        .WithMany("FoodSafetyApplicationItems")
+                        .HasForeignKey("application_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_FoodSafetyApplicationItems_Application");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.MenuItem", "menu_item")
+                        .WithMany("FoodSafetyApplicationItems")
+                        .HasForeignKey("menu_item_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_FoodSafetyApplicationItems_MenuItem");
+
+                    b.Navigation("application");
+
+                    b.Navigation("menu_item");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FoodSafetyEvidence", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FoodSafetyApplication", "application")
+                        .WithMany("FoodSafetyEvidences")
+                        .HasForeignKey("application_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_FoodSafetyEvidence_Application");
+
+                    b.Navigation("application");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Invoice", b =>
@@ -2853,6 +5572,33 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_MenuItems_Storefront");
 
                     b.Navigation("category");
+
+                    b.Navigation("storefront");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.MenuItemPriceHistory", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", "changed_byNavigation")
+                        .WithMany()
+                        .HasForeignKey("changed_by")
+                        .IsRequired()
+                        .HasConstraintName("FK_MenuItemPriceHistory_ChangedBy");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.MenuItem", "menu_item")
+                        .WithMany("MenuItemPriceHistories")
+                        .HasForeignKey("menu_item_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_MenuItemPriceHistory_MenuItem");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Storefront", "storefront")
+                        .WithMany()
+                        .HasForeignKey("storefront_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_MenuItemPriceHistory_Storefront");
+
+                    b.Navigation("changed_byNavigation");
+
+                    b.Navigation("menu_item");
 
                     b.Navigation("storefront");
                 });
@@ -2924,6 +5670,16 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("order");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PayeeAccount", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Vendor", "vendor")
+                        .WithMany()
+                        .HasForeignKey("vendor_id")
+                        .HasConstraintName("FK_PayeeAccounts_Vendor");
+
+                    b.Navigation("vendor");
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PaymentCallbackEvent", b =>
                 {
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PaymentTransaction", "transaction")
@@ -2946,6 +5702,11 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasForeignKey("order_id")
                         .HasConstraintName("FK_PaymentTransactions_Order");
 
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PayeeAccount", "payee_account")
+                        .WithMany("PaymentTransactions")
+                        .HasForeignKey("payee_account_id")
+                        .HasConstraintName("FK_PaymentTransactions_PayeeAccount");
+
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Penalty", "penalty")
                         .WithMany("PaymentTransactions")
                         .HasForeignKey("penalty_id")
@@ -2954,6 +5715,8 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("fee_item");
 
                     b.Navigation("order");
+
+                    b.Navigation("payee_account");
 
                     b.Navigation("penalty");
                 });
@@ -3010,6 +5773,17 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("UserAccount");
 
                     b.Navigation("violation_typeNavigation");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PenaltyPaymentReceipt", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Penalty", "penalty")
+                        .WithMany()
+                        .HasForeignKey("penalty_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_PenaltyPaymentReceipts_Penalty");
+
+                    b.Navigation("penalty");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PermitScanLog", b =>
@@ -3075,6 +5849,23 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("payment_transaction");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RegistrationBusinessLine", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessLineCatalog", null)
+                        .WithMany()
+                        .HasForeignKey("line_code")
+                        .HasConstraintName("FK_RegistrationBusinessLines_Catalog");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", "registration")
+                        .WithMany("BusinessLines")
+                        .HasForeignKey("registration_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_RegistrationBusinessLines_Registration");
+
+                    b.Navigation("registration");
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RegistrationEvidence", b =>
                 {
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", "registration")
@@ -3082,6 +5873,18 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasForeignKey("registration_id")
                         .IsRequired()
                         .HasConstraintName("FK_RegistrationEvidence_Registration");
+
+                    b.Navigation("registration");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RegistrationIdentityClaim", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", "registration")
+                        .WithMany("IdentityClaims")
+                        .HasForeignKey("registration_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_RegistrationIdentityClaims_Registration");
 
                     b.Navigation("registration");
                 });
@@ -3107,6 +5910,11 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RentalApplication", b =>
                 {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessLocation", "location")
+                        .WithMany("RentalApplications")
+                        .HasForeignKey("location_id")
+                        .HasConstraintName("FK_RentalApplications_Location");
+
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", "registration")
                         .WithMany("RentalApplications")
                         .HasForeignKey("registration_id")
@@ -3126,6 +5934,8 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_RentalApplications_Reviewer");
 
                     b.Navigation("UserAccount");
+
+                    b.Navigation("location");
 
                     b.Navigation("registration");
 
@@ -3298,6 +6108,18 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("slot");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.SlotImage", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.SidewalkSlot", "slot")
+                        .WithMany("SlotImages")
+                        .HasForeignKey("slot_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_SlotImages_Slot");
+
+                    b.Navigation("slot");
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.SlotTransferRequest", b =>
                 {
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RentalContract", "contract")
@@ -3342,8 +6164,8 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_Storefronts_Contract");
 
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", "registration")
-                        .WithOne("Storefront")
-                        .HasForeignKey("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Storefront", "registration_id")
+                        .WithMany("Storefronts")
+                        .HasForeignKey("registration_id")
                         .IsRequired()
                         .HasConstraintName("FK_Storefronts_Registration");
 
@@ -3372,6 +6194,29 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_StreetFeatures_Zone");
 
                     b.Navigation("zone");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TaxIndustryRate", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TaxPolicy", "policy")
+                        .WithMany("TaxIndustryRates")
+                        .HasForeignKey("policy_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_TaxIndustryRates_Policy");
+
+                    b.Navigation("policy");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TreasuryStatementLine", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TreasuryStatementImport", "import")
+                        .WithMany("TreasuryStatementLines")
+                        .HasForeignKey("import_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_TreasuryStatementLines_Import");
+
+                    b.Navigation("import");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", b =>
@@ -3447,10 +6292,19 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.VendorReport", b =>
                 {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.MenuItem", "menu_item")
+                        .WithMany()
+                        .HasForeignKey("menu_item_id")
+                        .HasConstraintName("FK_VendorReports_MenuItem");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.MenuItemPriceHistory", "price_history")
+                        .WithMany("VendorReports")
+                        .HasForeignKey("price_history_id")
+                        .HasConstraintName("FK_VendorReports_PriceHistory");
+
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", "reporter_user")
                         .WithMany("VendorReportreporter_users")
                         .HasForeignKey("reporter_user_id")
-                        .IsRequired()
                         .HasConstraintName("FK_VendorReports_Reporter");
 
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.DigitalPermit", "scanned_permit")
@@ -3475,6 +6329,10 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_VendorReports_Reviewer");
 
                     b.Navigation("UserAccount");
+
+                    b.Navigation("menu_item");
+
+                    b.Navigation("price_history");
 
                     b.Navigation("reporter_user");
 
@@ -3532,6 +6390,37 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("violation_typeNavigation");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ViolationExhibit", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Violation", "violation")
+                        .WithMany("ViolationExhibits")
+                        .HasForeignKey("violation_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_ViolationExhibits_Violation");
+
+                    b.Navigation("violation");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.WardCompliancePolicy", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", "UserAccount")
+                        .WithMany()
+                        .HasForeignKey("updated_by")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_WardCompliancePolicies_UpdatedBy");
+
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.AdministrativeUnit", "AdministrativeUnit")
+                        .WithOne()
+                        .HasForeignKey("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.WardCompliancePolicy", "ward_unit_id", "ward_unit_type")
+                        .HasPrincipalKey("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.AdministrativeUnit", "unit_id", "unit_type")
+                        .HasConstraintName("FK_WardCompliancePolicies_Ward");
+
+                    b.Navigation("AdministrativeUnit");
+
+                    b.Navigation("UserAccount");
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ZoneFeeComponent", b =>
                 {
                     b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PricingZone", "zone")
@@ -3539,6 +6428,17 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                         .HasForeignKey("zone_id")
                         .IsRequired()
                         .HasConstraintName("FK_ZoneFeeComponents_Zone");
+
+                    b.Navigation("zone");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ZoneStreetSegment", b =>
+                {
+                    b.HasOne("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PricingZone", "zone")
+                        .WithMany("ZoneStreetSegments")
+                        .HasForeignKey("zone_id")
+                        .IsRequired()
+                        .HasConstraintName("FK_ZoneStreetSegments_Zone");
 
                     b.Navigation("zone");
                 });
@@ -3556,8 +6456,23 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("UserAccounts");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessLocation", b =>
+                {
+                    b.Navigation("AddressChangeRequests");
+
+                    b.Navigation("RentalApplications");
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.BusinessRegistration", b =>
                 {
+                    b.Navigation("BusinessLines");
+
+                    b.Navigation("HouseholdMembers");
+
+                    b.Navigation("IdentityClaims");
+
+                    b.Navigation("Locations");
+
                     b.Navigation("RegistrationEvidences");
 
                     b.Navigation("RentalApplications");
@@ -3566,7 +6481,12 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.Navigation("SlotHolds");
 
-                    b.Navigation("Storefront");
+                    b.Navigation("Storefronts");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ChatConversation", b =>
+                {
+                    b.Navigation("ChatMessages");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Complaint", b =>
@@ -3598,11 +6518,27 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("MenuItems");
                 });
 
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.FoodSafetyApplication", b =>
+                {
+                    b.Navigation("FoodSafetyApplicationItems");
+
+                    b.Navigation("FoodSafetyEvidences");
+                });
+
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.MenuItem", b =>
                 {
+                    b.Navigation("FoodSafetyApplicationItems");
+
+                    b.Navigation("MenuItemPriceHistories");
+
                     b.Navigation("OrderItems");
 
                     b.Navigation("ShoppingCartItems");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.MenuItemPriceHistory", b =>
+                {
+                    b.Navigation("VendorReports");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Order", b =>
@@ -3618,6 +6554,11 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("RefundTransactions");
 
                     b.Navigation("Review");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PayeeAccount", b =>
+                {
+                    b.Navigation("PaymentTransactions");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PaymentTransaction", b =>
@@ -3646,6 +6587,8 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("StreetFeatures");
 
                     b.Navigation("ZoneFeeComponents");
+
+                    b.Navigation("ZoneStreetSegments");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.RentalApplication", b =>
@@ -3684,6 +6627,8 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.Navigation("SlotHold");
 
+                    b.Navigation("SlotImages");
+
                     b.Navigation("VendorReports");
 
                     b.Navigation("Violations");
@@ -3691,6 +6636,8 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Storefront", b =>
                 {
+                    b.Navigation("ChatConversations");
+
                     b.Navigation("MenuItems");
 
                     b.Navigation("Orders");
@@ -3698,6 +6645,16 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Navigation("ShoppingCarts");
 
                     b.Navigation("StorefrontBusinessHours");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TaxPolicy", b =>
+                {
+                    b.Navigation("TaxIndustryRates");
+                });
+
+            modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.TreasuryStatementImport", b =>
+                {
+                    b.Navigation("TreasuryStatementLines");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.UserAccount", b =>
@@ -3710,9 +6667,15 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
 
                     b.Navigation("BusinessRegistrations");
 
+                    b.Navigation("ChatConversations");
+
+                    b.Navigation("ChatMessages");
+
                     b.Navigation("ComplaintUserAccounts");
 
                     b.Navigation("Complaintcustomer_users");
+
+                    b.Navigation("EmailVerifications");
 
                     b.Navigation("FoodCategories");
 
@@ -3792,6 +6755,8 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.Violation", b =>
                 {
                     b.Navigation("Penalty");
+
+                    b.Navigation("ViolationExhibits");
                 });
 
             modelBuilder.Entity("StreetBiz.Infrastructure.Persistence.ScaffoldedModels.ViolationType", b =>

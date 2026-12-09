@@ -19,6 +19,26 @@ public static class RegistrationStatuses
     public const string Rejected = "REJECTED";
     public const string Withdrawn = "WITHDRAWN";
 
+    /// <summary>
+    /// The household business has stopped (chấm dứt hoạt động). Terminal; no workflow leads here
+    /// yet -- it exists so BR-06 already treats a terminated household as no longer holding anyone.
+    /// </summary>
+    public const string Terminated = "TERMINATED";
+
+    public static readonly string[] All =
+        [Draft, Submitted, UnderReview, MoreInformationRequired, Approved, Rejected, Withdrawn, Terminated];
+
+    /// <summary>A registration in one of these no longer holds its vendor or its people (BR-06).</summary>
+    public static readonly string[] Ended = [Rejected, Withdrawn, Terminated];
+
+    /// <summary>
+    /// BR-06: every status but <see cref="Ended"/>, drafts included. A vendor has at most one live
+    /// registration, and an identification number stands in at most one live registration.
+    /// </summary>
+    public static readonly string[] Live = [Draft, Submitted, UnderReview, MoreInformationRequired, Approved];
+
+    public static bool IsLive(string status) => Live.Contains(status);
+
     /// <summary>Statuses that count as an active, in-flight application (BR-09).</summary>
     public static readonly string[] ActivePending = [Submitted, UnderReview];
 
@@ -37,9 +57,10 @@ public static class RegistrationStatuses
         [Submitted] = [UnderReview, MoreInformationRequired, Approved, Rejected, Withdrawn],
         [UnderReview] = [MoreInformationRequired, Approved, Rejected, Withdrawn],
         [MoreInformationRequired] = [Submitted, Withdrawn],
-        [Approved] = [Withdrawn],
+        [Approved] = [Withdrawn, Terminated],
         [Rejected] = [],
         [Withdrawn] = [],
+        [Terminated] = [],
     };
 
     /// <summary>A same-status "move" is allowed only where re-saving is meaningful (a SUBMITTED edit).</summary>
@@ -49,6 +70,48 @@ public static class RegistrationStatuses
     /// <summary>Statuses from which <paramref name="to"/> is reachable.</summary>
     public static string[] SourcesOf(string to) =>
         Transitions.Keys.Where(from => CanTransition(from, to)).ToArray();
+}
+
+/// <summary>
+/// BusinessRegistrations.entry_route (DB CHECK): how the vendor comes to the register (Bước 2).
+/// </summary>
+public static class EntryRoutes
+{
+    /// <summary>
+    /// The household already holds a Giấy chứng nhận đăng ký hộ kinh doanh: the vendor types its code,
+    /// date and issuer and uploads a photo; the officer compares it with the original and confirms.
+    /// No fee and no certificate of ours.
+    /// </summary>
+    public const string ExistingCertificate = "EXISTING_CERTIFICATE";
+
+    /// <summary>The full Mẫu số 1 filing (Thông tư 68/2025/TT-BTC).</summary>
+    public const string NewRegistration = "NEW_REGISTRATION";
+
+    /// <summary>
+    /// A low-income street or mobile vendor who need not register a household business (khoản 3
+    /// Điều 82 Nghị định 168/2025/NĐ-CP), outside every conditional line. ITINERANT only. The result
+    /// is a "Hồ sơ người bán", never a household business, and carries no household code.
+    /// </summary>
+    public const string ExemptItinerant = "EXEMPT_ITINERANT";
+
+    public static readonly string[] All = [ExistingCertificate, NewRegistration, ExemptItinerant];
+
+    /// <summary>Whether the registration is (or names) a household business, as opposed to a seller's file.</summary>
+    public static bool IsHousehold(string? route) => route != ExemptItinerant;
+
+    /// <summary>Whether the ward runs the issuing procedure (name, line, fee, certificate) for this route.</summary>
+    public static bool IssuesCertificate(string? route) => route is null or NewRegistration;
+}
+
+/// <summary>BusinessLocations.location_status values (DB CHECK).</summary>
+public static class LocationStatuses
+{
+    /// <summary>Added by the vendor; waits for the ward of the location.</summary>
+    public const string Pending = "PENDING";
+    public const string Active = "ACTIVE";
+    public const string Closed = "CLOSED";
+    public const string Rejected = "REJECTED";
+    public static readonly string[] All = [Pending, Active, Closed, Rejected];
 }
 
 /// <summary>RegistrationEvidence.evidence_type values (DB CHECK).</summary>
@@ -82,10 +145,13 @@ public static class EvidenceTypes
     /// <summary>Copy of the members' authorisation of one member as the household head.</summary>
     public const string HouseholdAuthorization = "HOUSEHOLD_AUTHORIZATION";
 
+    /// <summary>Photo of the Giấy chứng nhận đăng ký hộ kinh doanh the household already holds (EXISTING_CERTIFICATE).</summary>
+    public const string BusinessCertificate = "BUSINESS_CERTIFICATE";
+
     public static readonly string[] All =
     [
         IdentityDocument, IdentityDocumentBack, PortraitSelfie, BusinessLicense, AddressProof, Other,
-        HouseholdMemberId, HouseholdMeetingMinutes, HouseholdAuthorization,
+        HouseholdMemberId, HouseholdMeetingMinutes, HouseholdAuthorization, BusinessCertificate,
     ];
 
     /// <summary>Types that hold several files; every other type keeps one file (a new upload replaces it).</summary>
@@ -101,26 +167,37 @@ public static class EvidenceTypes
     /// is enforced server-side too (CR-04). The portrait is offered but never required: failing
     /// a third-party liveness call must never be what blocks a citizen from filing.
     /// </summary>
-    public static string[] RequiredFor(int householdMemberCount) =>
-        householdMemberCount > 0
+    /// <remarks>
+    /// By entry route: a household that already holds a certificate adds a photo of it and nothing
+    /// about its members (they were checked when it was issued); an exempt street vendor needs only
+    /// the CCCD.
+    /// </remarks>
+    public static string[] RequiredFor(int householdMemberCount, string? entryRoute = null) => entryRoute switch
+    {
+        EntryRoutes.ExistingCertificate => [IdentityDocument, IdentityDocumentBack, BusinessCertificate],
+        EntryRoutes.ExemptItinerant => [IdentityDocument, IdentityDocumentBack],
+        _ => householdMemberCount > 0
             ? [IdentityDocument, IdentityDocumentBack, HouseholdMemberId, HouseholdMeetingMinutes, HouseholdAuthorization]
-            : [IdentityDocument, IdentityDocumentBack];
+            : [IdentityDocument, IdentityDocumentBack],
+    };
 
     /// <summary>
     /// Vietnamese names of the required documents not yet on file; empty when complete.
     /// <paramref name="attached"/> lists one entry per file, so a household of three members
     /// needs three member-ID files.
     /// </summary>
-    public static IReadOnlyList<string> Missing(int householdMemberCount, IEnumerable<string> attached)
+    public static IReadOnlyList<string> Missing(
+        int householdMemberCount, IEnumerable<string> attached, string? entryRoute = null)
     {
         var files = attached.ToList();
-        var missing = RequiredFor(householdMemberCount)
+        var required = RequiredFor(householdMemberCount, entryRoute);
+        var missing = required
             .Where(type => !files.Contains(type))
             .Select(Label)
             .ToList();
 
         var memberIds = files.Count(type => type == HouseholdMemberId);
-        if (memberIds > 0 && memberIds < householdMemberCount)
+        if (required.Contains(HouseholdMemberId) && memberIds > 0 && memberIds < householdMemberCount)
         {
             missing.Add($"{Label(HouseholdMemberId)} (mới có {memberIds}/{householdMemberCount} thành viên)");
         }
@@ -139,6 +216,7 @@ public static class EvidenceTypes
         HouseholdMemberId => "Giấy tờ pháp lý của thành viên hộ gia đình",
         HouseholdMeetingMinutes => "Biên bản họp thành viên hộ gia đình",
         HouseholdAuthorization => "Văn bản ủy quyền làm chủ hộ kinh doanh",
+        BusinessCertificate => "Giấy chứng nhận đăng ký hộ kinh doanh đã được cấp",
         _ => "Giấy tờ khác",
     };
 }
@@ -148,8 +226,13 @@ public static class OwnerGenders
 {
     public const string Male = "MALE";
     public const string Female = "FEMALE";
+
+    /// <summary>Kept only so registrations saved before the card-only rule still read; never valid on a new filing.</summary>
     public const string Other = "OTHER";
     public static readonly string[] All = [Male, Female, Other];
+
+    /// <summary>What a citizen identity card prints: the only values a filing accepts (HKD-02).</summary>
+    public static readonly string[] OnCard = [Male, Female];
 }
 
 /// <summary>BusinessRegistrations.id_type values -- the legal document type backing owner identity.</summary>
@@ -157,8 +240,164 @@ public static class OwnerIdTypes
 {
     /// <summary>Căn cước công dân gắn chip / Căn cước (Luật Căn cước 2023).</summary>
     public const string CitizenId = "CCCD";
+
+    /// <summary>
+    /// Not accepted on a new filing: only a Vietnamese citizen may register a household business
+    /// (HKD-02). Kept so registrations saved before the rule still read.
+    /// </summary>
     public const string Passport = "PASSPORT";
     public static readonly string[] All = [CitizenId, Passport];
+
+    /// <summary>The identity documents a new filing may rest on.</summary>
+    public static readonly string[] ForNewFilings = [CitizenId];
+}
+
+/// <summary>BusinessRegistrations.registration_form values (Mẫu số 1 mục 6, DB CHECK).</summary>
+public static class RegistrationForms
+{
+    /// <summary>One individual registers the household business.</summary>
+    public const string Individual = "INDIVIDUAL";
+
+    /// <summary>Household members register it together; the members table lists the head too.</summary>
+    public const string Household = "HOUSEHOLD";
+    public static readonly string[] All = [Individual, Household];
+}
+
+/// <summary>BusinessRegistrations.vat_method values (Mẫu số 1 mục 5.4, DB CHECK).</summary>
+public static class VatMethods
+{
+    /// <summary>Kê khai.</summary>
+    public const string Declaration = "DECLARATION";
+
+    /// <summary>Khoán: offered only where the ward's policy allows it (WardRegistrationPolicies).</summary>
+    public const string Presumptive = "PRESUMPTIVE";
+    public static readonly string[] All = [Declaration, Presumptive];
+}
+
+/// <summary>
+/// The deficiency notices of a household registration filing (Mẫu số 1 Phụ lục II, Thông tư
+/// 68/2025/TT-BTC), each carrying its code. Wording drafted in the code base; to be checked against
+/// the "Mẫu giấy tờ &amp; trường dữ liệu" sheet, Thông báo thiếu sót.
+/// </summary>
+public static class RegistrationMessages
+{
+    public const string HKD01 = "HKD-01";
+    public const string HKD02 = "HKD-02";
+    public const string HKD03 = "HKD-03";
+    public const string HKD04 = "HKD-04";
+    public const string HKD05 = "HKD-05";
+    public const string HKD06 = "HKD-06";
+    public const string HKD07 = "HKD-07";
+    public const string HKD08 = "HKD-08";
+    public const string HKD09 = "HKD-09";
+    public const string HKD13 = "HKD-13";
+    public const string HKD15 = "HKD-15";
+    // TODO(HKD-10, HKD-11, HKD-12, HKD-14): defined in the sheet, not yet known here -- add them
+    // once the wording is confirmed, instead of guessing. The entry-route and location notices
+    // below therefore start at HKD-16 rather than borrow one of those numbers.
+    public const string HKD16 = "HKD-16";
+    public const string HKD17 = "HKD-17";
+    public const string HKD18 = "HKD-18";
+    public const string HKD19 = "HKD-19";
+    public const string HKD20 = "HKD-20";
+
+    public const string OcrNotConfirmed =
+        "HKD-01: Vui lòng soát lại và xác nhận các thông tin đã điền sẵn từ ảnh căn cước trước khi nộp hồ sơ.";
+
+    public const string OwnerUnderAge = "HKD-02: Chủ hộ kinh doanh phải đủ 18 tuổi tại ngày nộp hồ sơ.";
+    public const string IdNumberInvalid = "HKD-02: Số định danh cá nhân phải gồm đúng 12 chữ số.";
+    public const string CitizenIdOnly =
+        "HKD-02: Chỉ công dân Việt Nam được đăng ký hộ kinh doanh; vui lòng dùng căn cước (không dùng hộ chiếu).";
+    public const string GenderNotOnCard = "HKD-02: Giới tính chỉ nhận Nam hoặc Nữ, đúng như trên thẻ căn cước.";
+
+    // HKD-03 (BR-06): one live registration per account, and one identification number in only one
+    // live registration nationwide -- the owner's or a member's. The vendor never learns whose file
+    // holds the number: that is another person's data.
+    public const string IdentityTaken =
+        "HKD-03: Số định danh của chủ hộ hoặc của một thành viên hộ gia đình đã có trong một hồ sơ hộ kinh doanh khác còn hiệu lực. " +
+        "Mỗi cá nhân, kể cả thành viên hộ gia đình, chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc; muốn bán thêm điểm, hãy thêm địa điểm kinh doanh cho hộ đã có. " +
+        "Nếu số định danh bị sử dụng sai, vui lòng liên hệ UBND phường.";
+    public const string VendorHasLiveRegistration =
+        "HKD-03: Tài khoản đã có một hồ sơ còn hiệu lực (hồ sơ #{0}). Muốn bán thêm điểm, hãy thêm địa điểm kinh doanh cho hồ sơ đó; " +
+        "muốn lập hồ sơ khác, hãy rút hồ sơ đang có trước.";
+    // The account-level form, when only the database caught the second file (no file number at hand).
+    public const string VendorHasLiveRegistrationRace =
+        "HKD-03: Tài khoản đã có một hồ sơ còn hiệu lực. Muốn bán thêm điểm, hãy thêm địa điểm kinh doanh cho hồ sơ đó; " +
+        "muốn lập hồ sơ khác, hãy rút hồ sơ đang có trước.";
+    public const string IdentityTakenApproval =
+        "HKD-03: Không thể duyệt: số định danh của chủ hộ hoặc thành viên hộ gia đình trong hồ sơ này đã có trong hồ sơ còn hiệu lực {0}. " +
+        "Mỗi cá nhân chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc. Vui lòng từ chối hoặc yêu cầu bổ sung thông tin.";
+
+    // A forbidden word shares HKD-04 with a taken name: both are "choose another name" (assumed).
+    public const string NameHasForbiddenWord =
+        "HKD-04: Tên hộ kinh doanh không được chứa cụm từ \"{0}\" (dành cho doanh nghiệp hoặc bị cấm theo quy định của phường).";
+    public const string NameTaken =
+        "HKD-04: Tên hộ kinh doanh đã được dùng cho một hồ sơ khác trong phường (không phân biệt dấu, chữ hoa/thường). Vui lòng chọn tên khác.";
+
+    public const string AddressHasOldLevel =
+        "HKD-05: Địa chỉ phải ghi theo đơn vị hành chính hiện hành (số nhà, đường/thôn, phường/xã, tỉnh/thành phố), không ghi cấp quận, huyện, thị xã.";
+    public const string WardNotInEffect = "HKD-05: Phường/xã đăng ký không hợp lệ hoặc không còn hiệu lực.";
+
+    public const string MainLineRequired =
+        "HKD-06: Phải kê khai ít nhất một ngành, nghề kinh doanh và đúng một ngành chính có mã ngành cấp 4.";
+    public const string LineCodeInvalid =
+        "HKD-06: Mã ngành \"{0}\" không có trong Hệ thống ngành kinh tế Việt Nam (mã cấp 4 gồm 4 chữ số).";
+    public const string LineNameRequired = "HKD-06: Vui lòng nhập tên ngành, nghề kinh doanh.";
+
+    public const string ConditionalLine =
+        "HKD-07: Ngành \"{0}\" là ngành, nghề kinh doanh có điều kiện; hộ kinh doanh phải đáp ứng đủ điều kiện theo quy định trong suốt quá trình hoạt động.";
+
+    public const string ScaleOrVatInvalid =
+        "HKD-08: Vốn kinh doanh và số lao động không được âm; phương pháp tính thuế chỉ nhận kê khai hoặc khoán.";
+    public const string PresumptiveNotOffered =
+        "HKD-08: Phường chưa áp dụng phương pháp khoán thuế; vui lòng chọn phương pháp kê khai.";
+
+    public const string RegistrationFormInvalid = "HKD-09: Hình thức đăng ký chỉ nhận cá nhân hoặc các thành viên hộ gia đình.";
+    public const string HouseholdMembersInvalid =
+        "HKD-09: Khi các thành viên hộ gia đình cùng đăng ký, danh sách thành viên phải có ít nhất 2 người, gồm cả chủ hộ, và đúng một người là chủ hộ.";
+
+    public const string CommitmentsMissing =
+        "HKD-13: Vui lòng xác nhận đủ các cam kết trong Giấy đề nghị đăng ký hộ kinh doanh: {0}.";
+    public const string CommitDataSharing = "đồng ý chia sẻ thông tin đăng ký";
+    public const string CommitEligibility = "đủ điều kiện đăng ký hộ kinh doanh";
+    public const string CommitPremises = "quyền sử dụng hợp pháp địa điểm kinh doanh";
+    public const string CommitTruthful = "tính trung thực, chính xác của hồ sơ";
+
+    public const string IdExpired =
+        "HKD-15: Căn cước phải còn hạn: vui lòng nhập ngày hết hạn, và ngày đó phải sau ngày nộp hồ sơ.";
+
+    // ---- Entry routes (Bước 2) ----
+    public const string CertificateDetailsMissing =
+        "HKD-16: Vui lòng nhập mã số hộ kinh doanh, ngày cấp và cơ quan cấp đúng như trên Giấy chứng nhận đăng ký hộ kinh doanh đã có.";
+    public const string CertificateIssuedInFuture = "HKD-16: Ngày cấp Giấy chứng nhận đăng ký hộ kinh doanh không được sau ngày nộp hồ sơ.";
+    public const string HouseholdCodeInvalid =
+        "HKD-16: Mã số hộ kinh doanh chỉ gồm chữ số, chữ cái và dấu gạch ngang (tối đa 30 ký tự).";
+
+    public const string EntryRouteInvalid =
+        "HKD-17: Vui lòng chọn một trong ba lối vào: đã có Giấy chứng nhận, đăng ký hộ kinh doanh mới, hoặc bán hàng rong không phải đăng ký.";
+    public const string ExemptOnlyItinerant =
+        "HKD-17: Chỉ người bán hàng rong, kinh doanh lưu động mới chọn được \"Bán hàng rong, không phải đăng ký\".";
+
+    public const string ExemptConditionalLine =
+        "HKD-18: Ngành \"{0}\" là ngành, nghề kinh doanh có điều kiện nên không thuộc diện không phải đăng ký (khoản 3 Điều 82 Nghị định 168/2025/NĐ-CP). " +
+        "Vui lòng chọn \"Đăng ký hộ kinh doanh mới\".";
+
+    public const string ExemptDeclarationMissing =
+        "HKD-19: Vui lòng tự khai thuộc diện người bán hàng rong, kinh doanh lưu động có thu nhập thấp không phải đăng ký hộ kinh doanh (khoản 3 Điều 82 Nghị định 168/2025/NĐ-CP).";
+    public const string FoodSafetyCommitmentMissing =
+        "HKD-19: Vui lòng xác nhận bản cam kết bảo đảm an toàn thực phẩm (thức ăn đường phố, Điều 17 Nghị định 46/2026/NĐ-CP).";
+    public const string ExemptLineRequired = "HKD-06: Vui lòng kê khai ít nhất một ngành hàng kinh doanh.";
+
+    // ---- Business locations (Bước 2) ----
+    public const string LocationNeedsApprovedHousehold =
+        "HKD-20: Chỉ hộ kinh doanh đã được phường xác nhận mới thêm được địa điểm kinh doanh.";
+    public const string LocationNotForSeller =
+        "HKD-20: Hồ sơ người bán hàng rong không phải hộ kinh doanh nên không thêm được địa điểm; muốn bán tại nhiều điểm, vui lòng đăng ký hộ kinh doanh.";
+    public const string LocationNotActive =
+        "HKD-20: Địa điểm kinh doanh này chưa được phường duyệt hoặc đã đóng.";
+    public const string LocationAlreadyListed = "HKD-20: Hộ kinh doanh đã có địa điểm này.";
+    public const string LocationNotFound = "Không tìm thấy địa điểm kinh doanh.";
+    public const string LocationNotPending = "Địa điểm đã được xử lý trước đó. Vui lòng tải lại.";
 }
 
 /// <summary>Messages for the Vendor Business Registration workflow (REG), in Vietnamese.</summary>
@@ -171,13 +410,9 @@ public static class RegMessages
 
     // Mỗi cá nhân / thành viên hộ gia đình chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc.
     // The vendor never learns whose registration holds the number: that is another person's data.
-    public const string OneHouseholdPerPerson =
-        "Số CCCD của chủ hộ hoặc của một thành viên hộ gia đình trong hồ sơ này đã đứng tên trong hồ sơ hộ kinh doanh của một tài khoản khác. " +
-        "Mỗi cá nhân hoặc thành viên hộ gia đình chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc; vi phạm có thể bị xử phạt hành chính và buộc khắc phục hậu quả. " +
-        "Vui lòng kiểm tra lại thông tin, hoặc liên hệ UBND phường nếu số CCCD bị sử dụng sai.";
-    public const string OneHouseholdPerPersonApprovalBlocked =
-        "Không thể duyệt: số CCCD của chủ hộ hoặc thành viên hộ gia đình trong hồ sơ này đã đứng tên hộ kinh doanh đã được duyệt của một tài khoản khác (hồ sơ {0}). " +
-        "Mỗi cá nhân hoặc thành viên hộ gia đình chỉ được đăng ký 01 hộ kinh doanh trên phạm vi toàn quốc. Vui lòng từ chối hoặc yêu cầu bổ sung thông tin.";
+    // BR-06 now carries a code (Bước 2): kept as aliases so every caller reads the HKD-03 wording.
+    public const string OneHouseholdPerPerson = RegistrationMessages.IdentityTaken;
+    public const string OneHouseholdPerPersonApprovalBlocked = RegistrationMessages.IdentityTakenApproval;
     public const string FixedNeedsAddress = "Cửa hàng cố định cần nhập địa chỉ kinh doanh.";           // BR-07
     public const string UploadValidDocument = "Vui lòng tải lên giấy tờ tuỳ thân hoặc giấy phép kinh doanh hợp lệ."; // MSG14
     public const string NotEditable = "Hồ sơ không thể chỉnh sửa vì {0}.";                             // MSG62
@@ -196,6 +431,7 @@ public static class RegMessages
     public const string NotFound = "Không tìm thấy hồ sơ đăng ký.";
     public const string DisplayNameRequired = "Vui lòng nhập tên hộ kinh doanh.";
     public const string DisplayNameTooLong = "Tên hộ kinh doanh tối đa 180 ký tự.";
+    public const string HqPhoneInvalid = "Số điện thoại trụ sở không hợp lệ (8–20 chữ số).";
 
     /// <summary>Vietnamese wording for the status inserted into <see cref="NotEditable"/>.</summary>
     public static string StatusWord(string status) => status switch
@@ -203,6 +439,7 @@ public static class RegMessages
         RegistrationStatuses.Approved => "đã được duyệt",
         RegistrationStatuses.Rejected => "đã bị từ chối",
         RegistrationStatuses.Withdrawn => "đã được rút",
+        RegistrationStatuses.Terminated => "hộ kinh doanh đã chấm dứt hoạt động",
         RegistrationStatuses.UnderReview => "đang được xét duyệt",
         _ => status,
     };

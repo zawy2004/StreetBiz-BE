@@ -295,8 +295,25 @@ public sealed class WardComplianceService(
         var present = await db.RegistrationEvidences.AsNoTracking()
             .Where(e => e.registration_id == reg.registration_id).Select(e => e.evidence_type).ToListAsync(ct);
         var members = await db.BusinessRegistrationHouseholdMembers.AsNoTracking()
-            .CountAsync(m => m.registration_id == reg.registration_id, ct);
-        var missing = EvidenceTypes.Missing(members, present);
+            .CountAsync(m => m.registration_id == reg.registration_id && !m.is_owner, ct);
+        var missing = EvidenceTypes.Missing(members, present, reg.entry_route);
+
+        // A household that already holds its certificate, or an exempt street vendor, goes through no
+        // issuing procedure: the name, line and fee checks do not apply to them (Bước 2).
+        if (!EntryRoutes.IssuesCertificate(reg.entry_route))
+        {
+            const string NotApplicable = "Không áp dụng: hồ sơ không đề nghị cấp Giấy chứng nhận đăng ký hộ kinh doanh.";
+            return
+            [
+                new("DOCUMENTS", "Thành phần hồ sơ đầy đủ", missing.Count == 0,
+                    missing.Count == 0 ? "Đủ giấy tờ theo lối vào đã chọn." : $"Còn thiếu: {string.Join(", ", missing)}."),
+                new("IDENTITY", "Đã đối chiếu giấy tờ tùy thân", reg.identity_verified_at is not null,
+                    reg.identity_verified_at is not null ? "Cán bộ đã xác nhận đối chiếu CCCD." : "Cán bộ chưa xác nhận đối chiếu CCCD."),
+                new("NAME", "Tên hộ kinh doanh không trùng trong phường", true, NotApplicable),
+                new("BUSINESS_LINE", "Ngành, nghề không thuộc danh mục cấm", true, NotApplicable),
+                new("FEE", "Đã nộp lệ phí đăng ký", true, NotApplicable),
+            ];
+        }
 
         var key = HkdProcedure.NameKey(reg.display_name);
         var namesInWard = await db.BusinessRegistrations.AsNoTracking()
@@ -344,6 +361,11 @@ public sealed class WardComplianceService(
         if (reg.registration_status is not (RegistrationStatuses.Submitted or RegistrationStatuses.UnderReview))
         {
             throw new DomainRuleException("Chỉ ghi nhận lệ phí cho hồ sơ đang chờ xử lý.");
+        }
+        if (!EntryRoutes.IssuesCertificate(reg.entry_route))
+        {
+            throw new DomainRuleException(
+                "Hồ sơ này không thu lệ phí: hộ đã có Giấy chứng nhận, hoặc là người bán hàng rong không phải đăng ký.");
         }
 
         var now = Now;
@@ -702,6 +724,9 @@ public sealed class WardComplianceService(
         if (changed)
         {
             await db.SaveChangesAsync(ct);
+            // A number read off the card now holds the person's place (BR-06). Best effort: if another
+            // live file holds it, the officer sees HKD-03 when approving instead of a failed check here.
+            await Persistence.Repositories.IdentityClaims.SyncAsync(db, reg.registration_id, ct);
         }
 
         return result;
@@ -812,8 +837,8 @@ public sealed class WardComplianceService(
                 .Select(e => e.evidence_type)
                 .ToListAsync(ct);
             var memberCount = await db.BusinessRegistrationHouseholdMembers.AsNoTracking()
-                .CountAsync(m => m.registration_id == registrationId, ct);
-            var missing = EvidenceTypes.Missing(memberCount, present);
+                .CountAsync(m => m.registration_id == registrationId && !m.is_owner, ct);
+            var missing = EvidenceTypes.Missing(memberCount, present, reg.entry_route);
             if (missing.Count > 0)
             {
                 throw new DomainRuleException(
@@ -831,29 +856,37 @@ public sealed class WardComplianceService(
                     + string.Join(" ", failed.Select(c => c.Detail)));
             }
 
-            // One household business per person: the owner and every member must not already stand
-            // in another account's approved household business. The officer may see which file.
-            var identities = await HouseholdIdentityConflicts.IdentitiesOfAsync(db, registrationId, ct);
-            if (identities is not null)
+            // One household business per person (BR-06, HKD-03): the owner and every member must hold
+            // their place in no other live file. Claiming them is the race-proof check; the officer may
+            // see which file holds a number.
+            var taken = await Persistence.Repositories.IdentityClaims.SyncAsync(db, registrationId, ct);
+            if (taken.Count == 0)
             {
-                var taken = await HouseholdIdentityConflicts.FindAsync(
-                    db, identities.VendorId, identities.All, HouseholdIdentityConflicts.ApprovedOnly, ct);
-                if (taken.Count > 0)
+                var identities = await HouseholdIdentityConflicts.IdentitiesOfAsync(db, registrationId, ct);
+                if (identities is not null)
                 {
-                    throw new DomainRuleException(string.Format(
-                        RegMessages.OneHouseholdPerPersonApprovalBlocked,
-                        string.Join(", ", taken.Select(id => $"#{id}"))));
+                    // Files from before the claims table, never claimed, are caught here.
+                    taken = await HouseholdIdentityConflicts.FindAsync(
+                        db, registrationId, identities.All, HouseholdIdentityConflicts.Live, ct);
                 }
+            }
+            if (taken.Count > 0)
+            {
+                throw new DomainRuleException(string.Format(
+                    RegistrationMessages.IdentityTakenApproval,
+                    string.Join(", ", taken.Select(id => $"#{id}"))));
             }
         }
 
         var now = Now;
         var reason = decision.Reason.Trim();
         var expected = reg.registration_status;
-        // Step 3: approval issues the household business registration certificate.
+        // Step 3: approval issues the household business registration certificate -- only on a new
+        // filing. A household that already holds one keeps its own; an exempt seller gets none.
         var approved = newStatus == RegistrationStatuses.Approved;
-        var certificate = approved ? HkdProcedure.CertificateNumber(reg.ward_unit_id, reg.registration_id) : null;
-        DateTime? certificateIssuedAt = approved ? now : null;
+        var issues = approved && EntryRoutes.IssuesCertificate(reg.entry_route);
+        var certificate = issues ? HkdProcedure.CertificateNumber(reg.ward_unit_id, reg.registration_id) : null;
+        DateTime? certificateIssuedAt = issues ? now : null;
 
         // Conditional write: if the vendor withdrew or edited the file after this officer opened
         // it, the status no longer matches and the decision is refused instead of overwriting.
@@ -874,6 +907,16 @@ public sealed class WardComplianceService(
 
         // The row changed behind the change tracker's back; drop stale copies so the detail re-read is fresh.
         db.ChangeTracker.Clear();
+
+        if (approved)
+        {
+            await AddHeadOfficeAsync(reg, actor.UserId, now, ct);
+        }
+        else if (RegistrationStatuses.Ended.Contains(newStatus))
+        {
+            // A rejected file lets its people go (BR-06).
+            await Persistence.Repositories.IdentityClaims.SyncAsync(db, registrationId, ct);
+        }
 
         // Audit Log [BR-46]
         db.AuditLogs.Add(new AuditLog
@@ -899,6 +942,10 @@ public sealed class WardComplianceService(
                 notification_type = "ENROLLMENT_STATUS_UPDATE",
                 title = newStatus switch
                 {
+                    RegistrationStatuses.Approved when reg.entry_route == EntryRoutes.ExistingCertificate =>
+                        "Phường đã xác nhận Giấy chứng nhận đăng ký hộ kinh doanh",
+                    RegistrationStatuses.Approved when reg.entry_route == EntryRoutes.ExemptItinerant =>
+                        "Phường đã xác nhận hồ sơ người bán",
                     RegistrationStatuses.Approved => "Đã cấp Giấy chứng nhận đăng ký hộ kinh doanh",
                     // WARD-06: say plainly that the file is waiting on the vendor, not just "updated".
                     RegistrationStatuses.MoreInformationRequired => "Hồ sơ điểm bán cần bổ sung",
@@ -906,6 +953,12 @@ public sealed class WardComplianceService(
                 },
                 body = newStatus switch
                 {
+                    RegistrationStatuses.Approved when reg.entry_route == EntryRoutes.ExistingCertificate =>
+                        $"UBND Phường đã đối chiếu Giấy chứng nhận đăng ký hộ kinh doanh số {reg.household_business_code} của '{reg.display_name}' với bản chính. " +
+                        "Hộ có thể thuê ô vỉa hè và mở gian hàng.",
+                    RegistrationStatuses.Approved when reg.entry_route == EntryRoutes.ExemptItinerant =>
+                        $"UBND Phường đã xác nhận hồ sơ người bán '{reg.display_name}' (thuộc diện không phải đăng ký hộ kinh doanh, khoản 3 Điều 82 Nghị định 168/2025/NĐ-CP). " +
+                        "Đây không phải Giấy chứng nhận đăng ký hộ kinh doanh.",
                     RegistrationStatuses.Approved =>
                         $"Hộ kinh doanh '{reg.display_name}' đã được cấp Giấy chứng nhận đăng ký hộ kinh doanh số {certificate}. " +
                         "Tải giấy chứng nhận trong chi tiết hồ sơ; liên hệ cơ quan thuế để kê khai, nộp thuế và treo biển hiệu tại địa điểm kinh doanh.",
@@ -925,6 +978,36 @@ public sealed class WardComplianceService(
         return await GetEnrollmentDetailAsync(actor, registrationId, ct);
     }
     #endregion
+
+    /// <summary>
+    /// A confirmed household that trades at its registered address gets that address as its first
+    /// business location, ACTIVE (Bước 2): adjacent slots and address changes then refer to it.
+    /// </summary>
+    private async Task AddHeadOfficeAsync(BusinessRegistration reg, long officerUserId, DateTime now, CancellationToken ct)
+    {
+        if (reg.vendor_type != VendorTypes.FixedStorefront || string.IsNullOrWhiteSpace(reg.declared_address)
+            || !EntryRoutes.IsHousehold(reg.entry_route)
+            || await db.BusinessLocations.AnyAsync(l => l.registration_id == reg.registration_id && l.is_head_office, ct))
+        {
+            return;
+        }
+
+        db.BusinessLocations.Add(new BusinessLocation
+        {
+            registration_id = reg.registration_id,
+            address = reg.declared_address,
+            ward_unit_id = reg.ward_unit_id,
+            latitude = reg.address_latitude,
+            longitude = reg.address_longitude,
+            location_status = LocationStatuses.Active,
+            is_head_office = true,
+            reviewed_by = officerUserId,
+            reviewed_at = now,
+            review_decision_reason = "Trụ sở hộ kinh doanh, xác nhận cùng hồ sơ.",
+            created_at = now,
+        });
+        await db.SaveChangesAsync(ct);
+    }
 
     #region Rental Applications & Temporary Usage Permits
     public async Task<IReadOnlyList<WardRentalApplicationListItemDto>> ListRentalApplicationsAsync(

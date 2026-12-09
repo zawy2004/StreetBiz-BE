@@ -750,8 +750,10 @@ public sealed partial class WardComplianceServiceTests
     }
 
     [Fact]
-    public async Task Two_files_still_waiting_with_one_cccd_do_not_block_the_first_approval()
+    public async Task A_file_still_waiting_with_the_same_cccd_blocks_the_approval()
     {
+        // BR-06 (Nghị định 168/2025): every live file -- not only an approved one -- holds its people,
+        // so a second file naming the same CCCD cannot be approved while the first is still waiting.
         using var f = await Fixture.Create();
         await ShareOneCccd(f, "SUBMITTED");
         await GiveRequiredEvidence(f, registrationId: 2);
@@ -759,10 +761,12 @@ public sealed partial class WardComplianceServiceTests
         await service.ConfirmIdentityAsync(f.Actor, 2, new ConfirmEnrollmentIdentity("Đã đối chiếu CCCD"), default);
         await service.RecordEnrollmentFeeAsync(f.Actor, 2, new RecordEnrollmentFee(true, null, null), default);
 
-        var result = await service.DecideEnrollmentAsync(f.Actor, 2,
-            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
+        var error = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
+            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
 
-        Assert.Equal("APPROVED", result.Status);
+        Assert.StartsWith("HKD-03", error.Message);
+        using var db = f.NewDb();
+        Assert.Equal("SUBMITTED", (await db.BusinessRegistrations.SingleAsync(r => r.registration_id == 2)).registration_status);
     }
 
     [Fact]
@@ -1185,9 +1189,14 @@ public sealed partial class WardComplianceServiceTests
         using var f = await Fixture.Create();
         using (var db = f.NewDb())
         {
+            // BR-06: one live file per account, so the two other files belong to two more vendors.
+            db.UserAccounts.AddRange(
+                new UserAccount { user_id = 12, phone_number = "0900000012", password_hash = "x", full_name = "Chủ hộ C", role_code = "VENDOR", account_status = "ACTIVE" },
+                new UserAccount { user_id = 13, phone_number = "0900000013", password_hash = "x", full_name = "Chủ hộ D", role_code = "VENDOR", account_status = "ACTIVE" });
+            db.Vendors.AddRange(new Vendor { vendor_id = 12, user_id = 12 }, new Vendor { vendor_id = 13, user_id = 13 });
             db.BusinessRegistrations.AddRange(
-                new BusinessRegistration { registration_id = 3, vendor_id = 10, ward_unit_id = 1, vendor_type = "FIXED_STOREFRONT", display_name = "Nhanh", registration_status = "SUBMITTED", fast_track_flag = true, created_at = new DateTime(2026, 10, 3) },
-                new BusinessRegistration { registration_id = 4, vendor_id = 11, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = "Cũ", registration_status = "SUBMITTED", created_at = new DateTime(2026, 10, 1) });
+                new BusinessRegistration { registration_id = 3, vendor_id = 12, ward_unit_id = 1, vendor_type = "FIXED_STOREFRONT", display_name = "Nhanh", registration_status = "SUBMITTED", fast_track_flag = true, created_at = new DateTime(2026, 10, 3) },
+                new BusinessRegistration { registration_id = 4, vendor_id = 13, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = "Cũ", registration_status = "SUBMITTED", created_at = new DateTime(2026, 10, 1) });
             (await db.BusinessRegistrations.SingleAsync(r => r.registration_id == 2)).created_at = new DateTime(2026, 10, 2);
             await db.SaveChangesAsync();
         }
@@ -1756,8 +1765,9 @@ public sealed partial class WardComplianceServiceTests
                 vendor_id = 10,
                 ward_unit_id = 1,
                 vendor_type = "ITINERANT",
-                display_name = "Hồ sơ chưa duyệt của hộ A",
-                registration_status = "SUBMITTED"
+                // BR-06: hộ A already has a live file (1), so this other one is an old, withdrawn file.
+                display_name = "Hồ sơ đã rút của hộ A",
+                registration_status = "WITHDRAWN"
             });
             seed.RentalApplications.Add(new RentalApplication
             {
@@ -1802,7 +1812,7 @@ public sealed partial class WardComplianceServiceTests
         var detail = await service.GetRenewalDetailAsync(f.Actor, 605, default);
 
         Assert.Equal(3, detail.RegistrationId);
-        Assert.Equal("SUBMITTED", detail.RegistrationStatus);
+        Assert.Equal("WITHDRAWN", detail.RegistrationStatus);
         Assert.False(detail.CanApprove);
         Assert.Contains(detail.Blockers, b => b.Contains("BR-16", StringComparison.OrdinalIgnoreCase));
 
