@@ -427,6 +427,78 @@ public sealed class WardConfigurationServiceTests
         Assert.Empty((await f.Service().GetZoneAsync(f.Actor, 1, default)).StreetSegments!);
     }
 
+    // StreetAxis (16.057 -> 16.059, lng 108.21995) cut at 16.058.
+    private static readonly ZoneStreetAxisDto SouthHalf = new(16.057000m, 108.219950m, 16.058000m, 108.219950m);
+    private static readonly ZoneStreetAxisDto NorthHalf = new(16.058000m, 108.219950m, 16.059000m, 108.219950m);
+
+    [Fact]
+    public async Task A_split_keeps_the_first_row_adds_the_rest_in_order_and_moves_later_stretches_up()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(AcrossAxis, one.VersionToken), default);
+        var firstId = two.StreetSegments![0].SegmentId;
+
+        var saved = await f.Service().SplitZoneStreetSegmentAsync(f.Actor, 1, firstId,
+            new SplitZoneStreetSegmentRequest([new ZoneStreetPieceDto(SouthHalf, 4, 5), new ZoneStreetPieceDto(NorthHalf, 6, null)], two.VersionToken), default);
+
+        Assert.Equal([SouthHalf, NorthHalf, AcrossAxis], saved.StreetSegments!.Select(s => s.Axis));
+        Assert.Equal(firstId, saved.StreetSegments![0].SegmentId);
+        Assert.Equal([4, 6, null], saved.StreetSegments!.Select(s => s.PlannedSlotsA));
+        Assert.Equal([5, null, null], saved.StreetSegments!.Select(s => s.PlannedSlotsB));
+        Assert.Equal(1, await f.AuditCount("ZONE_STREET_SEGMENT_SPLIT"));
+    }
+
+    [Fact]
+    public async Task A_split_that_is_not_one_line_or_leaves_the_stretch_saves_nothing()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        var id = one.StreetSegments![0].SegmentId;
+        async Task<string> Code(params ZoneStreetPieceDto[] pieces) =>
+            (await Assert.ThrowsAsync<WardException>(() => f.Service().SplitZoneStreetSegmentAsync(
+                f.Actor, 1, id, new SplitZoneStreetSegmentRequest(pieces, one.VersionToken), default))).Code;
+
+        // A gap between the pieces.
+        Assert.Equal("street_axes_not_one_line", await Code(
+            new ZoneStreetPieceDto(SouthHalf, null, null),
+            new ZoneStreetPieceDto(new ZoneStreetAxisDto(16.058200m, 108.219950m, 16.059000m, 108.219950m), null, null)));
+        // Does not run to the stretch's end.
+        Assert.Equal("street_split_ends", await Code(
+            new ZoneStreetPieceDto(SouthHalf, null, null),
+            new ZoneStreetPieceDto(new ZoneStreetAxisDto(16.058000m, 108.219950m, 16.058800m, 108.219950m), null, null)));
+        // The cut is some 11 m off the line.
+        Assert.Equal("street_split_off_line", await Code(
+            new ZoneStreetPieceDto(new ZoneStreetAxisDto(16.057000m, 108.219950m, 16.058000m, 108.220050m), null, null),
+            new ZoneStreetPieceDto(new ZoneStreetAxisDto(16.058000m, 108.220050m, 16.059000m, 108.219950m), null, null)));
+        // One piece is not a split.
+        Assert.Equal("street_split_pieces", await Code(new ZoneStreetPieceDto(StreetAxis, null, null)));
+
+        Assert.Equal(StreetAxis, Assert.Single((await f.Service().GetZoneAsync(f.Actor, 1, default)).StreetSegments!).Axis);
+        Assert.Equal(0, await f.AuditCount("ZONE_STREET_SEGMENT_SPLIT"));
+    }
+
+    [Fact]
+    public async Task A_split_on_a_stale_version_is_a_conflict_and_cannot_go_past_twenty_stretches()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        var id = one.StreetSegments![0].SegmentId;
+        var pieces = new[] { new ZoneStreetPieceDto(SouthHalf, null, null), new ZoneStreetPieceDto(NorthHalf, null, null) };
+
+        await Assert.ThrowsAsync<ConflictException>(() => f.Service().SplitZoneStreetSegmentAsync(
+            f.Actor, 1, id, new SplitZoneStreetSegmentRequest(pieces, zone.VersionToken), default));
+
+        // Twenty pieces out of one stretch is the most the zone can hold; twenty-one is too many.
+        var tooMany = Enumerable.Range(0, 21).Select(i => new ZoneStreetPieceDto(SouthHalf, null, null)).ToArray();
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().SplitZoneStreetSegmentAsync(
+            f.Actor, 1, id, new SplitZoneStreetSegmentRequest(tooMany, one.VersionToken), default));
+        Assert.Equal("street_segments_full", ex.Code);
+    }
+
     [Fact]
     public async Task A_zone_with_an_area_takes_a_line_only_inside_it_and_saves_none_of_it_otherwise()
     {
