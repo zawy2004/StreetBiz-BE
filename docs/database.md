@@ -125,7 +125,9 @@ centre lines, with every slot AVAILABLE: Trần Hưng Đạo on the east bank of
 in ward 12 An Hải (officer `0983000003`), and the Võ Nguyên Giáp beach promenade (`NHS-VNG`,
 `VNG-01..08`, sea side only) in ward 14 Ngũ Hành Sơn (officer `0983000014`). It then gives
 every zone one stretch of street (`ZoneStreetSegments`) with its planned positions per side,
-so the ward's slot plan (`/ward/slots/editor` → Sơ đồ) opens ready.
+so the ward's slot plan (`/ward/slots/editor` → Sơ đồ) opens ready. Bạch Đằng (zone 1) is the
+exception: its stalls stand in six clusters, so it has six stretches, one plan each. The other
+zones keep one stretch with gaps, which the plan offers to split ("Tách thành … đoạn").
 
 Section 17 adds Đà Nẵng's night markets as EVENT zones (rented by the day, 17:00-23:00,
 open from the day the seed runs for 45 days), every slot AVAILABLE: Chợ đêm Sơn Trà on Mai Hắc

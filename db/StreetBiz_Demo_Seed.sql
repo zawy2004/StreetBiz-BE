@@ -3398,7 +3398,14 @@ END;
 GO
 
 -- The slot plan of every zone: one stretch of street each, and how many positions each side shows.
-IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 1) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (1, 16.072569, 108.224874, 16.074596, 108.224482, 21, 12, 1);
+-- Bạch Đằng: its stalls stand in six clusters, so it has six stretches, one plan each.
+IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 1) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES
+    (1, 16.072569, 108.224874, 16.072816, 108.224826, 5, 5, 1),
+    (1, 16.072816, 108.224826, 16.073067, 108.224778, 2, 0, 2),
+    (1, 16.073067, 108.224778, 16.073442, 108.224705, 1, 5, 3),
+    (1, 16.073442, 108.224705, 16.073840, 108.224628, 7, 0, 4),
+    (1, 16.073840, 108.224628, 16.074155, 108.224567, 1, 0, 5),
+    (1, 16.074155, 108.224567, 16.074596, 108.224482, 5, 2, 6);
 IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 2) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (2, 16.059661, 108.217061, 16.059383, 108.217083, 3, 4, 1);
 IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 4) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (4, 16.080576, 108.234349, 16.080507, 108.234909, 3, 3, 1);
 IF NOT EXISTS (SELECT 1 FROM ZoneStreetSegments WHERE zone_id = 5) INSERT INTO ZoneStreetSegments (zone_id, start_latitude, start_longitude, end_latitude, end_longitude, planned_slots_a, planned_slots_b, sort_order) VALUES (5, 16.061934, 108.224248, 16.062258, 108.224248, 4, 3, 1);
