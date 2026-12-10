@@ -50,14 +50,84 @@ public sealed partial class PlatformAdministrationRepository
             .Take(pageSize)
             .Select(OfficerProjection)
             .ToListAsync(cancellationToken);
-        return new PlatformPage<PlatformOfficerRow>(items, page, pageSize, total);
+        return new PlatformPage<PlatformOfficerRow>(await WithFunctionsAsync(items, cancellationToken), page, pageSize, total);
     }
 
-    public Task<PlatformOfficerRow?> GetOfficerAsync(long userId, CancellationToken cancellationToken) =>
-        db.UserAccounts.AsNoTracking()
+    public async Task<PlatformOfficerRow?> GetOfficerAsync(long userId, CancellationToken cancellationToken)
+    {
+        var row = await db.UserAccounts.AsNoTracking()
             .Where(user => user.user_id == userId && user.role_code == RoleCodes.WardAuthority)
             .Select(OfficerProjection)
             .SingleOrDefaultAsync(cancellationToken);
+        return row is null ? null : (await WithFunctionsAsync([row], cancellationToken))[0];
+    }
+
+    private async Task<List<PlatformOfficerRow>> WithFunctionsAsync(
+        IReadOnlyList<PlatformOfficerRow> rows, CancellationToken cancellationToken)
+    {
+        var ids = rows.Select(r => r.UserId).ToList();
+        var functions = await db.WardStaffFunctions.AsNoTracking()
+            .Where(f => ids.Contains(f.account_id))
+            .Select(f => new { f.account_id, f.function_code })
+            .ToListAsync(cancellationToken);
+        return rows
+            .Select(r => r with
+            {
+                Functions = WardFunctions.All
+                    .Where(code => functions.Any(f => f.account_id == r.UserId && f.function_code == code))
+                    .ToList(),
+            })
+            .ToList();
+    }
+
+    public async Task<OfficerChangeResult> SetOfficerFunctionsAsync(
+        long userId,
+        IReadOnlyList<string> functions,
+        long actorUserId,
+        CancellationToken cancellationToken)
+    {
+        var outcome = await db.ExecuteInTransactionAsync(async transaction =>
+        {
+            var user = await FindOfficerAsync(userId, cancellationToken);
+            if (user is null)
+            {
+                return OfficerChangeOutcome.NotFound;
+            }
+
+            var current = await db.WardStaffFunctions.Where(f => f.account_id == userId).ToListAsync(cancellationToken);
+            var previous = current.Select(f => f.function_code).ToList();
+            db.WardStaffFunctions.RemoveRange(current.Where(f => !functions.Contains(f.function_code)));
+            foreach (var function in functions.Where(f => !previous.Contains(f)))
+            {
+                db.WardStaffFunctions.Add(new WardStaffFunction
+                {
+                    account_id = userId,
+                    function_code = function,
+                    assigned_by = actorUserId,
+                    assigned_at = Now,
+                });
+            }
+            Audit(
+                actorUserId,
+                OfficerAuditActions.Functions,
+                AccountAuditActions.EntityType,
+                userId,
+                new { previous, functions });
+            AddNotification(
+                userId,
+                "ACCOUNT_STATUS",
+                "Đã cập nhật chức năng xử lý hồ sơ",
+                "Chức năng của bạn trong thủ tục đăng ký hộ kinh doanh: "
+                    + string.Join(", ", functions.Select(WardFunctions.Label)) + ".",
+                AccountAuditActions.EntityType,
+                userId);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return OfficerChangeOutcome.Updated;
+        }, IsolationLevel.Serializable, cancellationToken);
+
+        return await ResultAsync(outcome, userId, cancellationToken);
+    }
 
     public async Task<OfficerChangeResult> CreateOfficerAsync(
         NewOfficer officer,
@@ -97,13 +167,23 @@ public sealed partial class PlatformAdministrationRepository
             };
             db.UserAccounts.Add(account);
             await db.SaveChangesAsync(cancellationToken);
+            foreach (var function in officer.Functions ?? [])
+            {
+                db.WardStaffFunctions.Add(new WardStaffFunction
+                {
+                    account_id = account.user_id,
+                    function_code = function,
+                    assigned_by = actorUserId,
+                    assigned_at = Now,
+                });
+            }
 
             Audit(
                 actorUserId,
                 OfficerAuditActions.Create,
                 AccountAuditActions.EntityType,
                 account.user_id,
-                new { wardUnitId = officer.WardUnitId, sanctionAuthorityTitle = officer.SanctionAuthorityTitle });
+                new { wardUnitId = officer.WardUnitId, sanctionAuthorityTitle = officer.SanctionAuthorityTitle, functions = officer.Functions });
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             createdId = account.user_id;

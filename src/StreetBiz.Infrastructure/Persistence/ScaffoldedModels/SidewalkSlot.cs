@@ -48,6 +48,9 @@ public partial class SidewalkSlot
 
     public bool has_trash_bin { get; set; }
 
+    /// <summary>Bước 8: a prime slot; applying needs vendor level >= 4.</summary>
+    public bool is_prime { get; set; }
+
     public string? business_category { get; set; }
 
     public virtual ICollection<AddressChangeRequest> AddressChangeRequests { get; set; } = new List<AddressChangeRequest>();

@@ -359,7 +359,9 @@ GO
    A FIXED_STOREFRONT must declare an address (CK_BusinessRegistrations_FixedNeedsAddress);
    an ITINERANT need not, and never trades at its registered address
    (no_fixed_location = 1, CK_BusinessRegistrations_ItinerantNoFixedLocation).
-   Names are written as Mẫu số 1 writes them: "HỘ KINH DOANH" + the proper name, in capitals. A reviewed row's reviewed_by must hold WARD_AUTHORITY
+   display_name is the shop's name as the household typed it; household_business_name is the name as
+   Mẫu số 1 writes it ("HỘ KINH DOANH" + the proper name, in capitals), filled for every household
+   business at the end of this script (a seller's file, EXEMPT_ITINERANT, has none). A reviewed row's reviewed_by must hold WARD_AUTHORITY
    (FK_BusinessRegistrations_Reviewer).
    ============================================================ */
 
@@ -374,45 +376,45 @@ BEGIN
          no_fixed_location)
     VALUES
         -- APPROVED, with a contract, permit, fees and a storefront underneath it.
-        (1, 1, 'FIXED_STOREFRONT', N'HỘ KINH DOANH BÁNH MÌ & XÔI CÔ LAN',
+        (1, 1, 'FIXED_STOREFRONT', N'Bánh mì & Xôi Cô Lan',
             N'123 Bạch Đằng, Phường Hải Châu, Đà Nẵng', 16.072626, 108.224771, 10,
             'APPROVED', 0, 2, N'Hồ sơ đầy đủ, vị trí phù hợp quy hoạch vỉa hè.',
             DATEADD(DAY, -28, SYSUTCDATETIME()), DATEADD(DAY, -32, SYSUTCDATETIME()), 0),
 
         -- SUBMITTED with complete evidence: the ward sees REVIEW/APPROVE/REJECT/REQUEST_INFO.
-        (2, 41, 'ITINERANT', N'HỘ KINH DOANH XE NƯỚC MÍA CHÚ SÁU', NULL, NULL, NULL, 10,
+        (2, 41, 'ITINERANT', N'Xe nước mía Chú Sáu', NULL, NULL, NULL, 10,
             'SUBMITTED', 0, NULL, NULL, NULL, DATEADD(DAY, -3, SYSUTCDATETIME()), 1),
 
         -- SUBMITTED with NO evidence: BR-07 blocks approval, so the ward sees the
         -- blocker banner and only REVIEW/REJECT/REQUEST_INFO.
-        (3, 42, 'FIXED_STOREFRONT', N'HỘ KINH DOANH QUÁN CHÈ CÔ HOA',
+        (3, 42, 'FIXED_STOREFRONT', N'Quán chè Cô Hoa',
             N'88 Điện Biên Phủ, Phường Thanh Khê, Đà Nẵng', 16.066229, 108.205945, 11,
             'SUBMITTED', 1, NULL, NULL, NULL, DATEADD(DAY, -1, SYSUTCDATETIME()), 0),
 
         -- UNDER_REVIEW: an officer has claimed the case.
-        (4, 4, 'ITINERANT', N'HỘ KINH DOANH GÁNH BÚN MINH KHÔI', NULL, NULL, NULL, 10,
+        (4, 4, 'ITINERANT', N'Gánh bún Minh Khôi', NULL, NULL, NULL, 10,
             'UNDER_REVIEW', 0, 2, NULL, DATEADD(DAY, -1, SYSUTCDATETIME()),
             DATEADD(DAY, -5, SYSUTCDATETIME()), 1),
 
         -- MORE_INFORMATION_REQUIRED: the vendor sees the reason and can edit (REG-04).
-        (5, 43, 'ITINERANT', N'HỘ KINH DOANH XE BÁNH TRÁNG NƯỚNG', NULL, NULL, NULL, 10,
+        (5, 43, 'ITINERANT', N'Xe bánh tráng nướng', NULL, NULL, NULL, 10,
             'MORE_INFORMATION_REQUIRED', 0, 2,
             N'Ảnh CCCD mặt sau bị mờ, đề nghị chụp lại rõ nét.',
             DATEADD(DAY, -6, SYSUTCDATETIME()), DATEADD(DAY, -9, SYSUTCDATETIME()), 1),
 
         -- REJECTED.
-        (6, 4, 'FIXED_STOREFRONT', N'HỘ KINH DOANH QUẦY CÀ PHÊ VỈA HÈ',
+        (6, 4, 'FIXED_STOREFRONT', N'Quầy cà phê vỉa hè',
             N'12 Bạch Đằng, Phường Hải Châu, Đà Nẵng', 16.070200, 108.224100, 10,
             'REJECTED', 0, 2,
             N'Vị trí đăng ký nằm trong hành lang an toàn giao thông, không thuộc khu vực được phép kinh doanh.',
             DATEADD(DAY, -14, SYSUTCDATETIME()), DATEADD(DAY, -18, SYSUTCDATETIME()), 0),
 
         -- WITHDRAWN by the vendor (REG-05).
-        (7, 4, 'ITINERANT', N'HỘ KINH DOANH XE HOA QUẢ DẠO', NULL, NULL, NULL, 10,
+        (7, 4, 'ITINERANT', N'Xe hoa quả dạo', NULL, NULL, NULL, 10,
             'WITHDRAWN', 0, NULL, NULL, NULL, DATEADD(DAY, -21, SYSUTCDATETIME()), 1),
 
         -- DRAFT: never submitted, visible only to its owner.
-        (8, 44, 'ITINERANT', N'HỘ KINH DOANH QUẦY ĐỒ CHAY', NULL, NULL, NULL, 10,
+        (8, 44, 'ITINERANT', N'Quầy đồ chay', NULL, NULL, NULL, 10,
             'DRAFT', 0, NULL, NULL, NULL, DATEADD(DAY, -2, SYSUTCDATETIME()), 1);
         -- Registration 9 (Bún chả Hải Châu, a second household of vendor 1) is gone: under BR-06
         -- it is business location 2 of registration 1, below.
@@ -433,7 +435,7 @@ BEGIN
          fast_track_flag, reviewed_by, review_decision_reason, reviewed_at, created_at,
          no_fixed_location)
     VALUES
-        (10, 2, 'ITINERANT', N'HỘ KINH DOANH XE NƯỚC ÉP TÁM Ù', NULL, NULL, NULL, 10,
+        (10, 2, 'ITINERANT', N'Xe nước ép Tám Ù', NULL, NULL, NULL, 10,
             'APPROVED', 0, 2, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh lưu động.',
             DATEADD(DAY, -8, SYSUTCDATETIME()), DATEADD(DAY, -12, SYSUTCDATETIME()), 1);
     SET IDENTITY_INSERT BusinessRegistrations OFF;
@@ -1912,42 +1914,42 @@ BEGIN
 
     SET IDENTITY_INSERT BusinessRegistrations ON;
     INSERT INTO BusinessRegistrations (registration_id, vendor_id, vendor_type, display_name, declared_address, address_latitude, address_longitude, ward_unit_id, registration_status, fast_track_flag, reviewed_by, review_decision_reason, reviewed_at, created_at, updated_at, id_number, id_type, id_issued_date, id_issued_place, owner_date_of_birth, owner_gender, owner_ethnicity, owner_nationality, permanent_address, contact_address, business_line, business_line_code, capital_amount, labor_count, planned_start_date, biometric_consent_at, food_safety_commitment_at, identity_verified_by, identity_verified_at, identity_verification_note, ai_check_result, ai_checked_at, no_fixed_location) VALUES
-        (11, 5, N'ITINERANT', N'HỘ KINH DOANH MÌ QUẢNG CÔ HẠNH', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1809658, SYSUTCDATETIME()), DATEADD(SECOND, -2155258, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 1, CAST(DATEADD(DAY, -19, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2155258, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (12, 6, N'ITINERANT', N'HỘ KINH DOANH BÚN CHẢ CÁ BÀ LỰU', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1896058, SYSUTCDATETIME()), DATEADD(SECOND, -2241658, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 2, CAST(DATEADD(DAY, -20, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2241658, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (13, 7, N'ITINERANT', N'HỘ KINH DOANH BÁNH MÌ PHỐ HỘI', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1982458, SYSUTCDATETIME()), DATEADD(SECOND, -2328058, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 3, CAST(DATEADD(DAY, -21, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2328058, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (14, 8, N'ITINERANT', N'HỘ KINH DOANH CƠM GÀ ÚT LY', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2068858, SYSUTCDATETIME()), DATEADD(SECOND, -2414458, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 1, CAST(DATEADD(DAY, -22, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2414458, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (15, 9, N'ITINERANT', N'HỘ KINH DOANH BÁNH XÈO – NEM LỤI CÔ TƯ', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2155258, SYSUTCDATETIME()), DATEADD(SECOND, -2500858, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 2, CAST(DATEADD(DAY, -23, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2500858, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (16, 10, N'ITINERANT', N'HỘ KINH DOANH BÚN BÒ HUẾ O THƯƠNG', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2241658, SYSUTCDATETIME()), DATEADD(SECOND, -2587258, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 3, CAST(DATEADD(DAY, -24, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2587258, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (17, 11, N'ITINERANT', N'HỘ KINH DOANH ĂN VẶT SINH VIÊN FPT', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2328058, SYSUTCDATETIME()), DATEADD(SECOND, -2673658, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 1, CAST(DATEADD(DAY, -25, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2673658, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (18, 12, N'ITINERANT', N'HỘ KINH DOANH TRÀ SỮA – NƯỚC ÉP MÂY', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2414458, SYSUTCDATETIME()), DATEADD(SECOND, -2760058, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 2, CAST(DATEADD(DAY, -26, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2760058, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (19, 13, N'ITINERANT', N'HỘ KINH DOANH CHÈ BÉ NA', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2500858, SYSUTCDATETIME()), DATEADD(SECOND, -2846458, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 3, CAST(DATEADD(DAY, -27, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2846458, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (20, 14, N'ITINERANT', N'HỘ KINH DOANH XÔI & BÁNH BAO SÁNG', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2587258, SYSUTCDATETIME()), DATEADD(SECOND, -2932858, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 1, CAST(DATEADD(DAY, -28, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2932858, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (21, 15, N'ITINERANT', N'HỘ KINH DOANH PHỞ BẮC HẢI CHÂU', NULL, NULL, NULL, 10, N'APPROVED', 0, 2, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1801084, SYSUTCDATETIME()), DATEADD(SECOND, -2146684, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 1, CAST(DATEADD(DAY, -19, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2146684, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (22, 16, N'ITINERANT', N'HỘ KINH DOANH BÚN CHẢ – NEM NƯỚNG HÀ THÀNH', NULL, NULL, NULL, 10, N'APPROVED', 0, 2, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1887484, SYSUTCDATETIME()), DATEADD(SECOND, -2233084, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 2, CAST(DATEADD(DAY, -20, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2233084, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (23, 17, N'ITINERANT', N'HỘ KINH DOANH CHÁO – BÁNH CANH TRẦN PHÚ', NULL, NULL, NULL, 10, N'APPROVED', 0, 2, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1973884, SYSUTCDATETIME()), DATEADD(SECOND, -2319484, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 3, CAST(DATEADD(DAY, -21, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2319484, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (24, 18, N'ITINERANT', N'HỘ KINH DOANH CÀ PHÊ – NƯỚC MÍA CÔ BA', NULL, NULL, NULL, 10, N'APPROVED', 0, 2, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2060284, SYSUTCDATETIME()), DATEADD(SECOND, -2405884, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 1, CAST(DATEADD(DAY, -22, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2405884, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (25, 19, N'ITINERANT', N'HỘ KINH DOANH ĐỒ NƯỚNG THANH KHÊ', NULL, NULL, NULL, 11, N'APPROVED', 0, 3, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2146684, SYSUTCDATETIME()), DATEADD(SECOND, -2492284, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 2, CAST(DATEADD(DAY, -23, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2492284, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (26, 20, N'ITINERANT', N'HỘ KINH DOANH HẢI SẢN BÌNH DÂN ÚT HIỀN', NULL, NULL, NULL, 11, N'APPROVED', 0, 3, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2233084, SYSUTCDATETIME()), DATEADD(SECOND, -2578684, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 3, CAST(DATEADD(DAY, -24, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2578684, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (27, 21, N'ITINERANT', N'HỘ KINH DOANH BÁNH CĂN – BÁNH XÈO MỆ TƯ', NULL, NULL, NULL, 11, N'APPROVED', 0, 3, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2319484, SYSUTCDATETIME()), DATEADD(SECOND, -2665084, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 1, CAST(DATEADD(DAY, -25, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2665084, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (28, 22, N'ITINERANT', N'HỘ KINH DOANH BÁNH TRÁNG CUỐN THỊT HEO BÀ MƯỜI', NULL, NULL, NULL, 107, N'APPROVED', 0, 25, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2405884, SYSUTCDATETIME()), DATEADD(SECOND, -2751484, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 2, CAST(DATEADD(DAY, -26, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2751484, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (29, 23, N'ITINERANT', N'HỘ KINH DOANH CƠM BÌNH DÂN CẨM LỆ', NULL, NULL, NULL, 107, N'APPROVED', 0, 25, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2492284, SYSUTCDATETIME()), DATEADD(SECOND, -2837884, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 3, CAST(DATEADD(DAY, -27, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2837884, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (30, 24, N'ITINERANT', N'HỘ KINH DOANH KEM – NƯỚC DỪA CẨM LỆ', NULL, NULL, NULL, 107, N'APPROVED', 0, 25, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2578684, SYSUTCDATETIME()), DATEADD(SECOND, -2924284, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 1, CAST(DATEADD(DAY, -28, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2924284, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (31, 25, N'ITINERANT', N'HỘ KINH DOANH BÚN MẮM NÊM DÌ SÁU', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1728238, SYSUTCDATETIME()), DATEADD(SECOND, -2073838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 1, CAST(DATEADD(DAY, -18, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2073838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (32, 26, N'ITINERANT', N'HỘ KINH DOANH PHỞ – HỦ TIẾU SÁNG SỚM', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1814638, SYSUTCDATETIME()), DATEADD(SECOND, -2160238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 2, CAST(DATEADD(DAY, -19, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2160238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (33, 27, N'ITINERANT', N'HỘ KINH DOANH CƠM TẤM ÚT NHỎ', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1901038, SYSUTCDATETIME()), DATEADD(SECOND, -2246638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 3, CAST(DATEADD(DAY, -20, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2246638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (34, 28, N'ITINERANT', N'HỘ KINH DOANH BÁNH MÌ SÀI GÒN CÔ ÚT', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1987438, SYSUTCDATETIME()), DATEADD(SECOND, -2333038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 1, CAST(DATEADD(DAY, -21, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2333038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (35, 29, N'ITINERANT', N'HỘ KINH DOANH ỐC – HẢI SẢN BÉ BA', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2073838, SYSUTCDATETIME()), DATEADD(SECOND, -2419438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 2, CAST(DATEADD(DAY, -22, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2419438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (36, 30, N'ITINERANT', N'HỘ KINH DOANH ĐỒ NƯỚNG SÂN TRƯỜNG', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2160238, SYSUTCDATETIME()), DATEADD(SECOND, -2505838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 3, CAST(DATEADD(DAY, -23, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2505838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (37, 31, N'ITINERANT', N'HỘ KINH DOANH BÁNH CUỐN – BÁNH BÈO HUẾ', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2246638, SYSUTCDATETIME()), DATEADD(SECOND, -2592238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 1, CAST(DATEADD(DAY, -24, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2592238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (38, 32, N'ITINERANT', N'HỘ KINH DOANH CHÁO – BÁNH CANH CÔ NGUYỆT', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2333038, SYSUTCDATETIME()), DATEADD(SECOND, -2678638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 2, CAST(DATEADD(DAY, -25, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2678638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (39, 33, N'ITINERANT', N'HỘ KINH DOANH TRÀ CHANH – NƯỚC ÉP SINH VIÊN', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2419438, SYSUTCDATETIME()), DATEADD(SECOND, -2765038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 3, CAST(DATEADD(DAY, -26, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2765038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (40, 34, N'ITINERANT', N'HỘ KINH DOANH CÀ PHÊ MUỐI GÓC PHỐ', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2505838, SYSUTCDATETIME()), DATEADD(SECOND, -2851438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 1, CAST(DATEADD(DAY, -27, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2851438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (41, 35, N'ITINERANT', N'HỘ KINH DOANH CHÈ – KEM BƠ THU HÀ', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2592238, SYSUTCDATETIME()), DATEADD(SECOND, -2937838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 2, CAST(DATEADD(DAY, -28, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2937838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (42, 36, N'ITINERANT', N'HỘ KINH DOANH CƠM NHÀ MẸ NẤU', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2678638, SYSUTCDATETIME()), DATEADD(SECOND, -3024238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 3, CAST(DATEADD(DAY, -29, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -3024238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (43, 37, N'ITINERANT', N'HỘ KINH DOANH BÚN CHẢ HÀ NỘI SINH VIÊN', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2765038, SYSUTCDATETIME()), DATEADD(SECOND, -3110638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 1, CAST(DATEADD(DAY, -30, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -3110638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (44, 38, N'ITINERANT', N'HỘ KINH DOANH XÔI GÀ – BÁNH BAO CÔ MAI', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2851438, SYSUTCDATETIME()), DATEADD(SECOND, -3197038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 2, CAST(DATEADD(DAY, -31, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -3197038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (45, 39, N'ITINERANT', N'HỘ KINH DOANH ĂN VẶT CỔNG TRƯỜNG', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2937838, SYSUTCDATETIME()), DATEADD(SECOND, -3283438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 3, CAST(DATEADD(DAY, -32, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -3283438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
-        (46, 40, N'ITINERANT', N'HỘ KINH DOANH MÌ QUẢNG – BÚN BÒ ÔN THI', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -3024238, SYSUTCDATETIME()), DATEADD(SECOND, -3369838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 1, CAST(DATEADD(DAY, -33, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -3369838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1);
+        (11, 5, N'ITINERANT', N'Mì Quảng Cô Hạnh', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1809658, SYSUTCDATETIME()), DATEADD(SECOND, -2155258, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 1, CAST(DATEADD(DAY, -19, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2155258, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (12, 6, N'ITINERANT', N'Bún chả cá Bà Lựu', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1896058, SYSUTCDATETIME()), DATEADD(SECOND, -2241658, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 2, CAST(DATEADD(DAY, -20, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2241658, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (13, 7, N'ITINERANT', N'Bánh mì Phố Hội', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1982458, SYSUTCDATETIME()), DATEADD(SECOND, -2328058, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 3, CAST(DATEADD(DAY, -21, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2328058, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (14, 8, N'ITINERANT', N'Cơm gà Út Ly', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2068858, SYSUTCDATETIME()), DATEADD(SECOND, -2414458, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 1, CAST(DATEADD(DAY, -22, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2414458, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (15, 9, N'ITINERANT', N'Bánh xèo – Nem lụi Cô Tư', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2155258, SYSUTCDATETIME()), DATEADD(SECOND, -2500858, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 2, CAST(DATEADD(DAY, -23, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2500858, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (16, 10, N'ITINERANT', N'Bún bò Huế O Thương', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2241658, SYSUTCDATETIME()), DATEADD(SECOND, -2587258, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 3, CAST(DATEADD(DAY, -24, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2587258, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (17, 11, N'ITINERANT', N'Ăn vặt Sinh Viên FPT', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2328058, SYSUTCDATETIME()), DATEADD(SECOND, -2673658, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 1, CAST(DATEADD(DAY, -25, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2673658, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (18, 12, N'ITINERANT', N'Trà sữa – Nước ép Mây', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2414458, SYSUTCDATETIME()), DATEADD(SECOND, -2760058, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 2, CAST(DATEADD(DAY, -26, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2760058, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (19, 13, N'ITINERANT', N'Chè Bé Na', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2500858, SYSUTCDATETIME()), DATEADD(SECOND, -2846458, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 3, CAST(DATEADD(DAY, -27, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2846458, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (20, 14, N'ITINERANT', N'Xôi & Bánh bao Sáng', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2587258, SYSUTCDATETIME()), DATEADD(SECOND, -2932858, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 1, CAST(DATEADD(DAY, -28, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2932858, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (21, 15, N'ITINERANT', N'Phở Bắc Hải Châu', NULL, NULL, NULL, 10, N'APPROVED', 0, 2, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1801084, SYSUTCDATETIME()), DATEADD(SECOND, -2146684, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 1, CAST(DATEADD(DAY, -19, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2146684, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (22, 16, N'ITINERANT', N'Bún chả – Nem nướng Hà Thành', NULL, NULL, NULL, 10, N'APPROVED', 0, 2, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1887484, SYSUTCDATETIME()), DATEADD(SECOND, -2233084, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 2, CAST(DATEADD(DAY, -20, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2233084, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (23, 17, N'ITINERANT', N'Cháo – Bánh canh Trần Phú', NULL, NULL, NULL, 10, N'APPROVED', 0, 2, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1973884, SYSUTCDATETIME()), DATEADD(SECOND, -2319484, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 3, CAST(DATEADD(DAY, -21, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2319484, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (24, 18, N'ITINERANT', N'Cà phê – Nước mía Cô Ba', NULL, NULL, NULL, 10, N'APPROVED', 0, 2, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2060284, SYSUTCDATETIME()), DATEADD(SECOND, -2405884, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 1, CAST(DATEADD(DAY, -22, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2405884, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (25, 19, N'ITINERANT', N'Đồ nướng Thanh Khê', NULL, NULL, NULL, 11, N'APPROVED', 0, 3, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2146684, SYSUTCDATETIME()), DATEADD(SECOND, -2492284, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 2, CAST(DATEADD(DAY, -23, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2492284, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (26, 20, N'ITINERANT', N'Hải sản bình dân Út Hiền', NULL, NULL, NULL, 11, N'APPROVED', 0, 3, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2233084, SYSUTCDATETIME()), DATEADD(SECOND, -2578684, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 3, CAST(DATEADD(DAY, -24, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2578684, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (27, 21, N'ITINERANT', N'Bánh căn – Bánh xèo Mệ Tư', NULL, NULL, NULL, 11, N'APPROVED', 0, 3, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2319484, SYSUTCDATETIME()), DATEADD(SECOND, -2665084, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 1, CAST(DATEADD(DAY, -25, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2665084, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (28, 22, N'ITINERANT', N'Bánh tráng cuốn thịt heo Bà Mười', NULL, NULL, NULL, 107, N'APPROVED', 0, 25, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2405884, SYSUTCDATETIME()), DATEADD(SECOND, -2751484, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 2, CAST(DATEADD(DAY, -26, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2751484, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (29, 23, N'ITINERANT', N'Cơm bình dân Cẩm Lệ', NULL, NULL, NULL, 107, N'APPROVED', 0, 25, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2492284, SYSUTCDATETIME()), DATEADD(SECOND, -2837884, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 3, CAST(DATEADD(DAY, -27, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2837884, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (30, 24, N'ITINERANT', N'Kem – Nước dừa Cẩm Lệ', NULL, NULL, NULL, 107, N'APPROVED', 0, 25, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2578684, SYSUTCDATETIME()), DATEADD(SECOND, -2924284, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 1, CAST(DATEADD(DAY, -28, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2924284, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (31, 25, N'ITINERANT', N'Bún mắm nêm Dì Sáu', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1728238, SYSUTCDATETIME()), DATEADD(SECOND, -2073838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 1, CAST(DATEADD(DAY, -18, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2073838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (32, 26, N'ITINERANT', N'Phở – Hủ tiếu Sáng Sớm', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1814638, SYSUTCDATETIME()), DATEADD(SECOND, -2160238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 2, CAST(DATEADD(DAY, -19, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2160238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (33, 27, N'ITINERANT', N'Cơm tấm Út Nhỏ', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1901038, SYSUTCDATETIME()), DATEADD(SECOND, -2246638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 3, CAST(DATEADD(DAY, -20, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2246638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (34, 28, N'ITINERANT', N'Bánh mì Sài Gòn Cô Út', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -1987438, SYSUTCDATETIME()), DATEADD(SECOND, -2333038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 1, CAST(DATEADD(DAY, -21, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2333038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (35, 29, N'ITINERANT', N'Ốc – Hải sản Bé Ba', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2073838, SYSUTCDATETIME()), DATEADD(SECOND, -2419438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 2, CAST(DATEADD(DAY, -22, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2419438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (36, 30, N'ITINERANT', N'Đồ nướng Sân Trường', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2160238, SYSUTCDATETIME()), DATEADD(SECOND, -2505838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 3, CAST(DATEADD(DAY, -23, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2505838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (37, 31, N'ITINERANT', N'Bánh cuốn – Bánh bèo Huế', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2246638, SYSUTCDATETIME()), DATEADD(SECOND, -2592238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 1, CAST(DATEADD(DAY, -24, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2592238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (38, 32, N'ITINERANT', N'Cháo – Bánh canh Cô Nguyệt', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2333038, SYSUTCDATETIME()), DATEADD(SECOND, -2678638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 2, CAST(DATEADD(DAY, -25, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2678638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (39, 33, N'ITINERANT', N'Trà chanh – Nước ép Sinh Viên', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2419438, SYSUTCDATETIME()), DATEADD(SECOND, -2765038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 3, CAST(DATEADD(DAY, -26, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2765038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (40, 34, N'ITINERANT', N'Cà phê muối Góc Phố', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2505838, SYSUTCDATETIME()), DATEADD(SECOND, -2851438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 1, CAST(DATEADD(DAY, -27, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2851438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (41, 35, N'ITINERANT', N'Chè – Kem bơ Thu Hà', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2592238, SYSUTCDATETIME()), DATEADD(SECOND, -2937838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 2, CAST(DATEADD(DAY, -28, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -2937838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (42, 36, N'ITINERANT', N'Cơm nhà Mẹ Nấu', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2678638, SYSUTCDATETIME()), DATEADD(SECOND, -3024238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 3, CAST(DATEADD(DAY, -29, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -3024238, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (43, 37, N'ITINERANT', N'Bún chả Hà Nội Sinh Viên', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2765038, SYSUTCDATETIME()), DATEADD(SECOND, -3110638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 15000000, 1, CAST(DATEADD(DAY, -30, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -3110638, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (44, 38, N'ITINERANT', N'Xôi gà – Bánh bao Cô Mai', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2851438, SYSUTCDATETIME()), DATEADD(SECOND, -3197038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 20000000, 2, CAST(DATEADD(DAY, -31, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -3197038, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (45, 39, N'ITINERANT', N'Ăn vặt Cổng Trường', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -2937838, SYSUTCDATETIME()), DATEADD(SECOND, -3283438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 25000000, 3, CAST(DATEADD(DAY, -32, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -3283438, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1),
+        (46, 40, N'ITINERANT', N'Mì Quảng – Bún bò Ôn Thi', NULL, NULL, NULL, 14, N'APPROVED', 0, 11, N'Hồ sơ đầy đủ, đủ điều kiện kinh doanh tại tuyến được quy hoạch.', DATEADD(SECOND, -3024238, SYSUTCDATETIME()), DATEADD(SECOND, -3369838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'Việt Nam', NULL, NULL, N'Dịch vụ ăn uống đường phố', NULL, 30000000, 1, CAST(DATEADD(DAY, -33, SYSUTCDATETIME()) AS DATE), NULL, DATEADD(SECOND, -3369838, SYSUTCDATETIME()), NULL, NULL, NULL, NULL, NULL, 1);
     SET IDENTITY_INSERT BusinessRegistrations OFF;
 
     SET IDENTITY_INSERT RentalApplications ON;
@@ -3772,8 +3774,260 @@ GO
 
 
 /* ============================================================
+   Bước 5: who does what in the registration procedure (WardStaffFunctions).
+   0983000001 (Phường Hải Châu) holds all three functions -- reception, specialist, approver;
+   0983000004 is a second Hải Châu officer, specialist only, so a file there is reviewed by one
+   officer and decided by another (the officer who wrote the opinion cannot decide it).
+   Officers with no row (the other wards) hold all three, as before Bước 5.
+   Same demo password as the other seeded accounts.
+   ============================================================ */
+IF NOT EXISTS (SELECT 1 FROM UserAccounts WHERE phone_number = N'0983000004')
+   AND NOT EXISTS (SELECT 1 FROM UserAccounts WHERE user_id = 57)
+   AND EXISTS (SELECT 1 FROM UserAccounts WHERE user_id = 2 AND phone_number = N'0983000001')
+BEGIN
+    SET IDENTITY_INSERT UserAccounts ON;
+    INSERT INTO UserAccounts
+        (user_id, phone_number, password_hash, full_name, role_code, ward_unit_id, account_status, phone_verified_at)
+    VALUES
+        (57, N'0983000004', N'$2a$12$JKEHknbT9p45.1ftBRU.tu8AydaqFuuPI4NTNUPRdnBbOlfviRTx2',
+             N'Phan Văn Đức', N'WARD_AUTHORITY', 10, N'ACTIVE', SYSUTCDATETIME());
+    SET IDENTITY_INSERT UserAccounts OFF;
+END;
+GO
+
+INSERT INTO WardStaffFunctions (account_id, function_code, assigned_by)
+SELECT f.account_id, f.function_code, 1
+FROM (VALUES (2, N'RECEPTION'), (2, N'SPECIALIST'), (2, N'APPROVER'), (57, N'SPECIALIST')) AS f(account_id, function_code)
+WHERE EXISTS (SELECT 1 FROM UserAccounts AS u WHERE u.user_id = f.account_id AND u.role_code = N'WARD_AUTHORITY')
+  AND NOT EXISTS (SELECT 1 FROM WardStaffFunctions AS w WHERE w.account_id = f.account_id AND w.function_code = f.function_code);
+GO
+
+
+/* ============================================================
+   Bước 7: food safety mode of every seeded file -- what the API works out on each save:
+   street food (itinerant, or a storefront of at most street_food_max_labor workers) signs the
+   commitment, any other food business needs the certificate, the rest is NOT_APPLICABLE.
+   ============================================================ */
+UPDATE r SET food_safety_mode =
+    CASE
+        WHEN ISNULL(c.is_food_related, 0) = 0 THEN N'NOT_APPLICABLE'
+        WHEN r.vendor_type = N'ITINERANT' OR ISNULL(r.labor_count, 1) <= ISNULL(p.street_food_max_labor, 3) THEN N'COMMITMENT'
+        ELSE N'CERTIFICATE'
+    END
+FROM BusinessRegistrations AS r
+OUTER APPLY (SELECT TOP 1 l.line_code FROM RegistrationBusinessLines AS l
+             WHERE l.registration_id = r.registration_id AND l.is_main = 1) AS m
+LEFT JOIN BusinessLineCatalog AS c ON c.code = COALESCE(m.line_code, r.business_line_code)
+LEFT JOIN WardRegistrationPolicies AS p ON p.ward_unit_id = r.ward_unit_id
+WHERE r.food_safety_mode IS NULL;
+GO
+
+
+/* ============================================================
+   Bước 8: vendor levels 0-5. The ladder (VendorLevelDefinitions, what the API also falls back to),
+   and one demo vendor at every level -- the data below is what makes the evaluator give each
+   level, so the daily sweep leaves them where they are:
+     level 0  vendor 44 (Quầy đồ chay)         a draft only, nothing verified
+     level 1  vendor 4  (Gánh bún Minh Khôi)   CCCD confirmed by the ward, file still under review
+     level 2  vendor 1  (Bánh mì & Xôi Cô Lan) approved, but 3 violations in 90 days (below level 3)
+     level 3  vendor 2  (Xe nước ép Tám Ù)     approved, clean -- an inspection is scheduled
+     level 3  vendor 17 (Cháo – Bánh canh)     inspection passed, public notice still running
+     level 4  vendor 15 (Phở Bắc Hải Châu)     inspection passed, 7-day notice ended without objection
+     level 5  vendor 16 (Bún chả – Nem nướng)  as level 4, approved 120 days ago, no violation
+   ============================================================ */
+INSERT INTO VendorLevelDefinitions (level, name, description, required_checks)
+SELECT d.level, d.name, d.description, d.required_checks
+FROM (VALUES
+    (CAST(0 AS TINYINT), N'Tài khoản', N'Có tài khoản người bán đang hoạt động.', N'["ACCOUNT_ACTIVE"]'),
+    (CAST(1 AS TINYINT), N'Xác minh danh tính', N'CCCD đã được cán bộ đối chiếu và còn hạn.', N'["IDENTITY_VERIFIED","ID_NOT_EXPIRED"]'),
+    (CAST(2 AS TINYINT), N'Hồ sơ hộ kinh doanh đã duyệt', N'Được cấp Giấy chứng nhận đăng ký hộ kinh doanh; đủ điều kiện an toàn thực phẩm nếu bán đồ ăn.', N'["REGISTRATION_APPROVED","FOOD_SAFETY_OK"]'),
+    (CAST(3 AS TINYINT), N'Đủ điều kiện thuê ô', N'Không nợ phạt quá hạn, vi phạm dưới ngưỡng.', N'["NO_OVERDUE_PENALTY","VIOLATIONS_BELOW_THRESHOLD"]'),
+    (CAST(4 AS TINYINT), N'Đã kiểm tra thực địa', N'Phường kiểm tra thực địa đạt và đã niêm yết công khai không có phản đối.', N'["SITE_INSPECTION_PASSED","PUBLIC_NOTICE_CLEARED"]'),
+    (CAST(5 AS TINYINT), N'Uy tín', N'Vận hành ổn định theo ngưỡng cấu hình, không vi phạm gần đây.', N'["OPERATING_DAYS","NO_RECENT_VIOLATIONS"]')
+) AS d(level, name, description, required_checks)
+WHERE NOT EXISTS (SELECT 1 FROM VendorLevelDefinitions AS x WHERE x.level = d.level);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM VendorLevels)
+   AND EXISTS (SELECT 1 FROM Vendors WHERE vendor_id IN (1, 2, 4, 15, 16, 17, 44))
+BEGIN
+    -- Level 1: the ward confirmed the CCCD of the file under review.
+    UPDATE BusinessRegistrations
+    SET identity_verified_by = 2, identity_verified_at = DATEADD(DAY, -1, SYSUTCDATETIME()),
+        identity_verification_note = N'Đã đối chiếu CCCD bản chính tại bộ phận một cửa.'
+    WHERE registration_id = 4 AND identity_verified_at IS NULL;
+
+    -- Levels 3-5 (Hải Châu): CCCD confirmed and the street-food commitment signed.
+    UPDATE BusinessRegistrations
+    SET identity_verified_by = COALESCE(identity_verified_by, 2),
+        identity_verified_at = COALESCE(identity_verified_at, DATEADD(DAY, -30, SYSUTCDATETIME())),
+        food_safety_commitment_at = COALESCE(food_safety_commitment_at, DATEADD(DAY, -30, SYSUTCDATETIME()))
+    WHERE registration_id IN (10, 21, 22, 23);
+
+    -- Level 5: trading since 120 days ago.
+    UPDATE BusinessRegistrations
+    SET reviewed_at = DATEADD(DAY, -120, SYSUTCDATETIME()),
+        certificate_issued_at = DATEADD(DAY, -120, SYSUTCDATETIME())
+    WHERE registration_id = 22;
+
+    DECLARE @checklist NVARCHAR(200) = N'{"correctLocation":true,"correctBusinessLine":true,"hygiene":true,"walkwayClear":true}';
+    DECLARE @i15 BIGINT, @i16 BIGINT, @i17 BIGINT;
+
+    INSERT INTO SiteInspections (vendor_id, ward_unit_id, inspector_id, scheduled_at, done_at, result, checklist, photos, note, created_by)
+    VALUES (15, 10, 2, DATEADD(DAY, -9, SYSUTCDATETIME()), DATEADD(DAY, -8, SYSUTCDATETIME()), N'PASS', @checklist, N'[]', N'Gánh phở đặt đúng vị trí, sạch sẽ.', 2);
+    SET @i15 = SCOPE_IDENTITY();
+    INSERT INTO SiteInspections (vendor_id, ward_unit_id, inspector_id, scheduled_at, done_at, result, checklist, photos, note, created_by)
+    VALUES (16, 10, 2, DATEADD(DAY, -101, SYSUTCDATETIME()), DATEADD(DAY, -100, SYSUTCDATETIME()), N'PASS', @checklist, N'[]', NULL, 2);
+    SET @i16 = SCOPE_IDENTITY();
+    INSERT INTO SiteInspections (vendor_id, ward_unit_id, inspector_id, scheduled_at, done_at, result, checklist, photos, note, created_by)
+    VALUES (17, 10, 2, DATEADD(DAY, -3, SYSUTCDATETIME()), DATEADD(DAY, -2, SYSUTCDATETIME()), N'PASS', @checklist, N'[]', NULL, 2);
+    SET @i17 = SCOPE_IDENTITY();
+    -- Vendor 2 is next: scheduled for tomorrow morning (the ward's "Lịch kiểm tra thực địa").
+    INSERT INTO SiteInspections (vendor_id, ward_unit_id, scheduled_at, note, created_by)
+    VALUES (2, 10, DATEADD(HOUR, 26, CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2)), N'Kiểm tra tuyến xe nước ép lưu động.', 2);
+
+    INSERT INTO PublicNotices (vendor_id, ward_unit_id, inspection_id, content, starts_at, ends_at, objections_count)
+    VALUES
+        (15, 10, @i15, N'Niêm yết công khai: hộ kinh doanh "HỘ KINH DOANH PHỞ BẮC HẢI CHÂU" đã được phường kiểm tra thực địa đạt và đề nghị công nhận cấp 4. Ý kiến phản đối gửi UBND phường trong 7 ngày.',
+            DATEADD(DAY, -8, SYSUTCDATETIME()), DATEADD(DAY, -1, SYSUTCDATETIME()), 0),
+        (16, 10, @i16, N'Niêm yết công khai: hộ kinh doanh "HỘ KINH DOANH BÚN CHẢ – NEM NƯỚNG HÀ THÀNH" đã được phường kiểm tra thực địa đạt và đề nghị công nhận cấp 4. Ý kiến phản đối gửi UBND phường trong 7 ngày.',
+            DATEADD(DAY, -100, SYSUTCDATETIME()), DATEADD(DAY, -93, SYSUTCDATETIME()), 0),
+        (17, 10, @i17, N'Niêm yết công khai: hộ kinh doanh "HỘ KINH DOANH CHÁO – BÁNH CANH TRẦN PHÚ" đã được phường kiểm tra thực địa đạt và đề nghị công nhận cấp 4. Ý kiến phản đối gửi UBND phường trong 7 ngày.',
+            DATEADD(DAY, -2, SYSUTCDATETIME()), DATEADD(DAY, 5, SYSUTCDATETIME()), 0);
+
+    INSERT INTO VendorLevels (vendor_id, current_level, updated_at)
+    VALUES (44, 0, SYSUTCDATETIME()), (4, 1, SYSUTCDATETIME()), (1, 2, SYSUTCDATETIME()), (2, 3, SYSUTCDATETIME()),
+           (17, 3, SYSUTCDATETIME()), (15, 4, SYSUTCDATETIME()), (16, 5, SYSUTCDATETIME());
+
+    -- The history the vendors see: how each got there (vendor 1 fell back on its violations).
+    INSERT INTO LevelEvents (vendor_id, from_level, to_level, reason_code, actor_id, created_at)
+    VALUES
+        (4, 0, 1, N'IDENTITY_VERIFIED', 2, DATEADD(DAY, -1, SYSUTCDATETIME())),
+        (1, 0, 3, N'REGISTRATION_APPROVED', 2, DATEADD(DAY, -28, SYSUTCDATETIME())),
+        (1, 3, 2, N'VIOLATIONS_OVER_THRESHOLD', NULL, DATEADD(DAY, -5, SYSUTCDATETIME())),
+        (2, 0, 3, N'REGISTRATION_APPROVED', 2, DATEADD(DAY, -8, SYSUTCDATETIME())),
+        (17, 0, 3, N'REGISTRATION_APPROVED', 2, DATEADD(DAY, -30, SYSUTCDATETIME())),
+        (15, 0, 3, N'REGISTRATION_APPROVED', 2, DATEADD(DAY, -30, SYSUTCDATETIME())),
+        (15, 3, 4, N'PUBLIC_NOTICE_CLEARED', NULL, DATEADD(DAY, -1, SYSUTCDATETIME())),
+        (16, 0, 3, N'REGISTRATION_APPROVED', 2, DATEADD(DAY, -120, SYSUTCDATETIME())),
+        (16, 3, 4, N'PUBLIC_NOTICE_CLEARED', NULL, DATEADD(DAY, -93, SYSUTCDATETIME())),
+        (16, 4, 5, N'DAILY_REVIEW', NULL, DATEADD(DAY, -30, SYSUTCDATETIME()));
+END;
+GO
+
+-- Prime slots (level 4 and above may apply): the first pitch of the busiest Hải Châu zones.
+UPDATE SidewalkSlots SET is_prime = 1 WHERE slot_code IN (N'BD-01', N'BD-02', N'THD-01') AND is_prime = 0;
+GO
+
+
+/* ============================================================
+   Bước 9: the procedures after the certificate (Mẫu số 2-6), in ward 10 (Hải Châu):
+     registration 24 (Cà phê – Nước mía Cô Ba)  SUSPENDED: notified 3 days ago, resumes by itself in 10 days
+     registration 21 (Phở Bắc Hải Châu)         one approved change (capital), so a version in
+                                                  RegistrationHistory and "thay đổi lần thứ 1"
+     registration 23 (Cháo – Bánh canh Trần Phú) a change of business line waiting at reception
+   ============================================================ */
+IF NOT EXISTS (SELECT 1 FROM RegistrationChangeRequests)
+   AND EXISTS (SELECT 1 FROM BusinessRegistrations WHERE registration_id IN (21, 23, 24) AND registration_status = 'APPROVED')
+BEGIN
+    DECLARE @today DATE = CAST(SYSUTCDATETIME() AS DATE);
+    DECLARE @from DATE = DATEADD(DAY, -3, @today), @to DATE = DATEADD(DAY, 10, @today);
+    DECLARE @c21 BIGINT;
+
+    INSERT INTO RegistrationChangeRequests (registration_id, kind, payload, status, ward_unit_id, receipt_number,
+        requested_by, created_at, received_at, decided_at, decided_by)
+    SELECT 24, N'SUSPEND',
+        CONCAT(N'{"fromDate":"', CONVERT(CHAR(10), @from, 23), N'","toDate":"', CONVERT(CHAR(10), @to, 23), N'","reason":"Chủ hộ về quê chăm người nhà."}'),
+        N'RECORDED', 10, N'DEMO-TĐ-24', v.user_id, DATEADD(DAY, -4, SYSUTCDATETIME()), DATEADD(DAY, -3, SYSUTCDATETIME()), DATEADD(DAY, -3, SYSUTCDATETIME()), 2
+    FROM Vendors AS v WHERE v.vendor_id = 18;
+    UPDATE BusinessRegistrations
+    SET registration_status = 'SUSPENDED', suspended_from = @from, suspended_to = @to
+    WHERE registration_id = 24;
+
+    INSERT INTO RegistrationChangeRequests (registration_id, kind, payload, status, ward_unit_id, receipt_number, due_date,
+        requested_by, created_at, received_at, decided_at, decided_by, decision_reason)
+    SELECT 21, N'CHANGE',
+        CONCAT(N'{"changes":[{"field":"capital","label":"Vốn kinh doanh","oldValue":"', FORMAT(COALESCE(r.capital_amount, 0), 'N0', 'vi-VN'),
+               N'","newValue":"35.000.000"}],"input":{"capitalAmount":35000000},"reason":"Thêm gánh thứ hai."}'),
+        N'APPROVED', 10, N'DEMO-TĐ-21', DATEADD(DAY, -17, @today), v.user_id,
+        DATEADD(DAY, -21, SYSUTCDATETIME()), DATEADD(DAY, -20, SYSUTCDATETIME()), DATEADD(DAY, -18, SYSUTCDATETIME()), 2,
+        N'Nội dung thay đổi phù hợp.'
+    FROM BusinessRegistrations AS r JOIN Vendors AS v ON v.vendor_id = r.vendor_id WHERE r.registration_id = 21;
+    SET @c21 = SCOPE_IDENTITY();
+    INSERT INTO RegistrationHistory (registration_id, change_request_id, version, snapshot, created_by, created_at)
+    SELECT r.registration_id, @c21, 1,
+        (SELECT r.display_name, r.household_business_name, r.declared_address, r.ward_unit_id, r.business_line,
+                r.business_line_code, r.capital_amount, r.id_number, r.household_business_code, r.certificate_number,
+                0 AS certificate_change_count
+         FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+        2, DATEADD(DAY, -18, SYSUTCDATETIME())
+    FROM BusinessRegistrations AS r WHERE r.registration_id = 21;
+    UPDATE BusinessRegistrations
+    SET capital_amount = 35000000, certificate_change_count = 1, certificate_changed_at = DATEADD(DAY, -18, SYSUTCDATETIME())
+    WHERE registration_id = 21;
+    INSERT INTO RegistrationReviews (registration_id, change_request_id, step, officer_id, outcome, opinion, created_at)
+    VALUES
+        (21, @c21, N'RECEPTION', 2, N'COMPLETE', NULL, DATEADD(DAY, -20, SYSUTCDATETIME())),
+        (21, @c21, N'REVIEW', 2, N'APPROVE', N'Vốn tăng phù hợp quy mô gánh hàng.', DATEADD(DAY, -19, SYSUTCDATETIME())),
+        (21, @c21, N'DECISION', 2, N'APPROVE', N'Nội dung thay đổi phù hợp.', DATEADD(DAY, -18, SYSUTCDATETIME()));
+
+    INSERT INTO RegistrationChangeRequests (registration_id, kind, payload, status, ward_unit_id, requested_by, created_at)
+    SELECT 23, N'CHANGE',
+        CONCAT(N'{"changes":[{"field":"businessLine","label":"Ngành, nghề kinh doanh","oldValue":"', STRING_ESCAPE(COALESCE(r.business_line, N''), 'json'),
+               N'","newValue":"Bán cháo, bánh canh và nước giải khát"}],"input":{"businessLine":"Bán cháo, bánh canh và nước giải khát"},"reason":"Bán thêm nước giải khát."}'),
+        N'SUBMITTED', 10, v.user_id, DATEADD(HOUR, -5, SYSUTCDATETIME())
+    FROM BusinessRegistrations AS r JOIN Vendors AS v ON v.vendor_id = r.vendor_id
+    WHERE r.registration_id = 23;
+END;
+GO
+
+
+/* ============================================================
+   Bước 10: consents and the post-audit.
+     Every account that filed a registration consented to processing and ID photos (version
+     2026-12), and to ethnicity when it gave one. Ward 10's post-audit list: registration 23
+     waiting (PENDING), registration 21 checked and passed.
+   ============================================================ */
+IF NOT EXISTS (SELECT 1 FROM ConsentRecords)
+BEGIN
+    INSERT INTO ConsentRecords (account_id, purpose, consent_text_version, granted_at)
+    SELECT v.user_id, p.purpose, N'2026-12', MIN(r.created_at)
+    FROM BusinessRegistrations AS r
+    JOIN Vendors AS v ON v.vendor_id = r.vendor_id
+    CROSS JOIN (VALUES (N'REGISTRATION_PROCESSING'), (N'ID_IMAGE_STORAGE')) AS p(purpose)
+    WHERE r.registration_status <> 'DRAFT'
+    GROUP BY v.user_id, p.purpose;
+
+    INSERT INTO ConsentRecords (account_id, purpose, consent_text_version, granted_at)
+    SELECT v.user_id, N'ETHNICITY', N'2026-12', MIN(r.created_at)
+    FROM BusinessRegistrations AS r
+    JOIN Vendors AS v ON v.vendor_id = r.vendor_id
+    WHERE r.registration_status <> 'DRAFT' AND r.owner_ethnicity IS NOT NULL
+    GROUP BY v.user_id;
+END;
+GO
+
+UPDATE BusinessRegistrations
+SET post_audit_status = N'PENDING', post_audit_selected_at = DATEADD(DAY, -1, SYSUTCDATETIME())
+WHERE registration_id = 23 AND registration_status = 'APPROVED' AND post_audit_status IS NULL;
+UPDATE BusinessRegistrations
+SET post_audit_status = N'PASSED', post_audit_selected_at = DATEADD(DAY, -8, SYSUTCDATETIME()),
+    post_audit_by = 2, post_audit_at = DATEADD(DAY, -6, SYSUTCDATETIME()),
+    post_audit_note = N'Đối chiếu thực tế khớp hồ sơ.'
+WHERE registration_id = 21 AND registration_status = 'APPROVED' AND post_audit_status IS NULL;
+GO
+
+
+/* ============================================================
    Summary
    ============================================================ */
+-- The official name (Mẫu số 1) of every household business: "HỘ KINH DOANH " + its name in capitals.
+-- The API derives it the same way on every save; a seller's file (EXEMPT_ITINERANT) has none.
+UPDATE BusinessRegistrations
+SET household_business_name = N'HỘ KINH DOANH ' + UPPER(LTRIM(RTRIM(display_name)))
+WHERE entry_route <> 'EXEMPT_ITINERANT' AND household_business_name IS NULL;
+GO
+
 SELECT
     (SELECT COUNT(*) FROM UserAccounts)           AS [accounts],
     (SELECT COUNT(*) FROM Vendors)                AS [vendors],

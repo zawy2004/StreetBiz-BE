@@ -65,6 +65,8 @@ public sealed class EntryRouteAndLocationSystemTests : IDisposable
                 ["Jwt:Audience"] = "StreetBiz",
                 ["Permit:SigningKey"] = Key,
                 ["OrderPickup:SigningKey"] = Key,
+                // Entry routes and locations, not the vendor ladder (Bước 8 has its own system tests).
+                ["VendorLevels:Enforce"] = "false",
             }));
             builder.ConfigureServices(services =>
             {
@@ -173,10 +175,18 @@ public sealed class EntryRouteAndLocationSystemTests : IDisposable
         (await SubmitAsync(vendor, id)).GetProperty("registrationStatus").GetString().Should().Be("SUBMITTED");
         await PostOkAsync(officer, $"/api/ward/enrollments/{id}/fee", new { exempt = true });
         await ApproveAsync(officer, id);
+        // Bước 6: the approval waits for the household business code from the (simulated) tax gateway.
+        Status(id).Should().Be("AWAITING_TAX_CODE");
+        using (var scope = host.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<StreetBiz.Application.Features.TaxRegistration.ITaxRegistrationProcessor>()
+                .ProcessAsync(id, CancellationToken.None)).Should().BeTrue();
+        }
 
         using var db = NewContext();
         var stored = db.BusinessRegistrations.AsNoTracking().Single(r => r.registration_id == id);
         stored.registration_status.Should().Be("APPROVED");
+        stored.household_business_code.Should().StartWith("SIM");
         stored.certificate_number.Should().NotBeNullOrEmpty();
         db.RegistrationIdentityClaims.AsNoTracking().Single(c => c.id_number == "048190000203").registration_id.Should().Be(id);
     }
@@ -511,6 +521,7 @@ public sealed class EntryRouteAndLocationSystemTests : IDisposable
         }
 
         db.Vendors.AddRange(new Vendor { vendor_id = VendorUser, user_id = VendorUser }, new Vendor { vendor_id = OtherVendorUser, user_id = OtherVendorUser });
+        db.WardTaxOffices.Add(new WardTaxOffice { ward_unit_id = Ward, ward_unit_type = "WARD", tax_office_name = "Thuế thành phố Đà Nẵng" });
         db.BusinessLineCatalog.AddRange(
             new BusinessLineCatalog { code = "5610", name = "Nhà hàng và các dịch vụ ăn uống phục vụ lưu động", is_food_related = true },
             new BusinessLineCatalog { code = "4724", name = "Bán lẻ sản phẩm thuốc lá, thuốc lào trong các cửa hàng chuyên doanh", is_conditional = true });

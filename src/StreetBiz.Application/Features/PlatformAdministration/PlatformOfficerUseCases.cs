@@ -56,7 +56,8 @@ public sealed record CreatePlatformOfficerCommand(
     string PhoneNumber,
     string FullName,
     int WardUnitId,
-    string? SanctionAuthorityTitle) : IRequest<PlatformOfficerCredentialDto>;
+    string? SanctionAuthorityTitle,
+    IReadOnlyList<string>? Functions = null) : IRequest<PlatformOfficerCredentialDto>;
 
 public sealed class CreatePlatformOfficerCommandValidator : AbstractValidator<CreatePlatformOfficerCommand>
 {
@@ -74,6 +75,9 @@ public sealed class CreatePlatformOfficerCommandValidator : AbstractValidator<Cr
             .WithMessage("Họ tên phải từ 2 đến 150 ký tự.");
         RuleFor(x => x.WardUnitId).GreaterThan(0);
         RuleFor(x => x.SanctionAuthorityTitle).MaximumLength(100);
+        RuleFor(x => x.Functions!).Must(PlatformOfficerMapping.ValidFunctions)
+            .WithMessage(PlatformOfficerMapping.FunctionsMessage)
+            .When(x => x.Functions is not null);
     }
 }
 
@@ -95,7 +99,8 @@ public sealed class CreatePlatformOfficerCommandHandler(
                 request.FullName.Trim(),
                 request.WardUnitId,
                 PlatformOfficerMapping.CleanTitle(request.SanctionAuthorityTitle),
-                passwordHasher.Hash(temporaryPassword)),
+                passwordHasher.Hash(temporaryPassword),
+                request.Functions is null ? null : PlatformOfficerMapping.CleanFunctions(request.Functions)),
             actor.UserId,
             cancellationToken);
         return new PlatformOfficerCredentialDto(result.ToDtoOrThrow(), temporaryPassword);
@@ -239,14 +244,54 @@ public sealed class ResetOfficerPasswordCommandHandler(
     }
 }
 
+/// <summary>Bước 5: what the officer does in the registration procedure; at least one function.</summary>
+public sealed record SetOfficerFunctionsCommand(long UserId, IReadOnlyList<string> Functions)
+    : IRequest<PlatformOfficerDto>;
+
+public sealed class SetOfficerFunctionsCommandValidator : AbstractValidator<SetOfficerFunctionsCommand>
+{
+    public SetOfficerFunctionsCommandValidator()
+    {
+        RuleFor(x => x.UserId).GreaterThan(0);
+        RuleFor(x => x.Functions).Must(PlatformOfficerMapping.ValidFunctions)
+            .WithMessage(PlatformOfficerMapping.FunctionsMessage);
+    }
+}
+
+public sealed class SetOfficerFunctionsCommandHandler(
+    IPlatformAdminContext actorContext,
+    IPlatformAdministrationRepository repository)
+    : IRequestHandler<SetOfficerFunctionsCommand, PlatformOfficerDto>
+{
+    public async Task<PlatformOfficerDto> Handle(SetOfficerFunctionsCommand request, CancellationToken cancellationToken)
+    {
+        var actor = await actorContext.RequireAsync(cancellationToken);
+        var result = await repository.SetOfficerFunctionsAsync(
+            request.UserId, PlatformOfficerMapping.CleanFunctions(request.Functions), actor.UserId, cancellationToken);
+        return result.ToDtoOrThrow();
+    }
+}
+
 internal static class PlatformOfficerMapping
 {
+    public const string FunctionsMessage =
+        "Chọn ít nhất một chức năng: RECEPTION (tiếp nhận), SPECIALIST (chuyên viên), APPROVER (lãnh đạo phê duyệt).";
+
+    public static bool ValidFunctions(IReadOnlyList<string>? functions) =>
+        functions is { Count: > 0 } && functions.All(f => WardFunctions.IsValid(f?.Trim().ToUpperInvariant()));
+
+    public static IReadOnlyList<string> CleanFunctions(IReadOnlyList<string> functions) =>
+        WardFunctions.All.Where(f => functions.Any(g => string.Equals(g?.Trim(), f, StringComparison.OrdinalIgnoreCase))).ToList();
+
     public static string? CleanTitle(string? title) =>
         string.IsNullOrWhiteSpace(title) ? null : title.Trim();
 
     public static PlatformOfficerDto ToDto(this PlatformOfficerRow row) => new(
         row.UserId, row.FullName, row.PhoneNumber, row.WardUnitId, row.WardName, row.AccountStatus,
-        row.SanctionAuthorityTitle, row.CreatedAt, row.LastLoginAt, row.ActiveSessions);
+        row.SanctionAuthorityTitle, row.CreatedAt, row.LastLoginAt, row.ActiveSessions)
+    {
+        Functions = row.Functions,
+    };
 
     public static PlatformOfficerDto ToDtoOrThrow(this OfficerChangeResult result) =>
         result.Outcome switch

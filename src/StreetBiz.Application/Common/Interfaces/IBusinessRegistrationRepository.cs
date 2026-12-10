@@ -6,6 +6,10 @@ public interface IBusinessRegistrationRepository
 {
     /// <summary>True when the vendor has a SUBMITTED/UNDER_REVIEW registration other than <paramref name="excludeRegistrationId"/>.</summary>
     Task<bool> HasActivePendingAsync(long vendorId, CancellationToken cancellationToken, long? excludeRegistrationId = null);
+
+    /// <summary>Bước 7: who files (and whether the household head confirmed) and the food safety facts.</summary>
+    Task<RegistrationFilingParty?> GetFilingPartyAsync(long registrationId, CancellationToken cancellationToken) =>
+        Task.FromResult<RegistrationFilingParty?>(null);
     Task<long> CreateAsync(long vendorId, NewBizRegistration data, CancellationToken cancellationToken);
 
     Task<BizRegistration?> GetByIdAsync(long registrationId, CancellationToken cancellationToken);

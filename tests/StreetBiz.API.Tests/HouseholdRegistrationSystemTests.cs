@@ -104,7 +104,9 @@ public sealed class HouseholdRegistrationSystemTests : IDisposable
     {
         var draft = await CreateDraftAsync(LegacyDraft("Bún bò cô Ba"));
 
-        draft.GetProperty("displayName").GetString().Should().Be("HỘ KINH DOANH BÚN BÒ CÔ BA");
+        // The shop keeps its name; the official Mẫu số 1 name is derived beside it.
+        draft.GetProperty("displayName").GetString().Should().Be("Bún bò cô Ba");
+        draft.GetProperty("householdBusinessName").GetString().Should().Be("HỘ KINH DOANH BÚN BÒ CÔ BA");
         draft.GetProperty("registrationStatus").GetString().Should().Be("DRAFT");
         var line = draft.GetProperty("businessLines").EnumerateArray().Should().ContainSingle().Subject;
         line.GetProperty("lineCode").GetString().Should().Be("5610");

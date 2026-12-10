@@ -38,7 +38,8 @@ public sealed class PlatformOperationsController(ISender sender) : ControllerBas
                 request.PhoneNumber,
                 request.FullName,
                 request.WardUnitId,
-                request.SanctionAuthorityTitle),
+                request.SanctionAuthorityTitle,
+                request.Functions),
             cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return Ok(created);
@@ -69,6 +70,14 @@ public sealed class PlatformOperationsController(ISender sender) : ControllerBas
         [FromBody] SanctionAuthorityRequest request,
         CancellationToken cancellationToken) =>
         Ok(await sender.Send(new SetOfficerSanctionAuthorityCommand(userId, request.Title), cancellationToken));
+
+    /// <summary>Bước 5: what the officer does in the registration procedure (RECEPTION, SPECIALIST, APPROVER).</summary>
+    [HttpPut("officers/{userId:long}/functions")]
+    public async Task<ActionResult<PlatformOfficerDto>> SetOfficerFunctions(
+        long userId,
+        [FromBody] OfficerFunctionsRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await sender.Send(new SetOfficerFunctionsCommand(userId, request.Functions), cancellationToken));
 
     /// <summary>Issues a new temporary password (in this response only) and signs the officer out everywhere.</summary>
     [HttpPost("officers/{userId:long}/reset-password")]
@@ -130,7 +139,10 @@ public sealed record CreateOfficerRequest(
     string PhoneNumber,
     string FullName,
     int WardUnitId,
-    string? SanctionAuthorityTitle);
+    string? SanctionAuthorityTitle,
+    IReadOnlyList<string>? Functions = null);
+
+public sealed record OfficerFunctionsRequest(IReadOnlyList<string> Functions);
 
 public sealed record SanctionAuthorityRequest(string? Title);
 

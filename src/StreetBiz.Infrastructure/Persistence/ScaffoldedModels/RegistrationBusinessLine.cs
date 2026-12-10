@@ -45,6 +45,15 @@ public partial class WardRegistrationPolicy
 
     public string? forbidden_name_words { get; set; }
 
+    /// <summary>Bước 4: the fee for a NEW_REGISTRATION; 0 = none.</summary>
+    public decimal registration_fee_amount { get; set; }
+
+    /// <summary>Bước 4: working days to decide once a file is received.</summary>
+    public int processing_days { get; set; } = 3;
+
+    /// <summary>Bước 7: a food storefront with at most this many workers counts as street food.</summary>
+    public int street_food_max_labor { get; set; } = 3;
+
     public long? updated_by { get; set; }
 
     public DateTime updated_at { get; set; }

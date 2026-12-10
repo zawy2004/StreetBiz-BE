@@ -114,6 +114,9 @@ public interface IPayeeAccountRepository
     /// <summary>A successful check: ACTIVE again, with what the provider reported.</summary>
     Task MarkCheckedAsync(long payeeAccountId, PayeeChannelInfo channel, DateTime now, CancellationToken cancellationToken);
 
+    /// <summary>Bước 4: the ward's own receiving account (the registration fee is paid into it).</summary>
+    Task<PayeeSummary?> GetForWardRegistrationAsync(int wardUnitId, CancellationToken cancellationToken);
+
     /// <summary>The ward account that receives this rental-fee instalment (the ward of its slot).</summary>
     Task<PayeeSummary?> GetForFeeItemAsync(long feeItemId, CancellationToken cancellationToken);
 

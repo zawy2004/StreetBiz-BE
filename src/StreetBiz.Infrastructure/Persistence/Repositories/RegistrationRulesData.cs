@@ -21,7 +21,7 @@ public sealed class RegistrationRulesData(StreetBizDbContext db) : IRegistration
 
         var words = (row.forbidden_name_words ?? string.Empty)
             .Split(['\n', '\r', ';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return new(row.enforce_form68, row.allow_presumptive_vat, words);
+        return new(row.enforce_form68, row.allow_presumptive_vat, words, row.registration_fee_amount, row.processing_days);
     }
 
     public async Task<IReadOnlyList<BusinessLineCatalogEntry>> FindBusinessLinesAsync(

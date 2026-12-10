@@ -1,7 +1,9 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using StreetBiz.API.Filters;
 using StreetBiz.Application.Common.Security;
+using StreetBiz.Application.Features.VendorLevels;
 using StreetBiz.Application.DTOs.RentalApplications;
 using StreetBiz.Application.Features.RentalApplications.GetApplication;
 using StreetBiz.Application.Features.RentalApplications.SubmitAdjacentApplication;
@@ -14,13 +16,16 @@ namespace StreetBiz.API.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/vendor/rental-applications")]
-public sealed class RentalApplicationsController(ISender sender) : ControllerBase
+public sealed class RentalApplicationsController(ISender sender, IVendorLevelService levels) : ControllerBase
 {
     /// <summary>SIDE-03B: submit an application for an open slot chosen from the map.</summary>
     [HttpPost("open-slot")]
+    [RequireVendorLevel(VendorFeatures.RentalApplication)]
     public async Task<ActionResult<RentalApplicationDto>> SubmitOpenSlot(
         SubmitOpenSlotApplicationRequest request, CancellationToken cancellationToken)
     {
+        // Bước 8: a prime slot needs a higher level than an ordinary one.
+        await levels.RequireForSlotAsync(request.SlotId, cancellationToken);
         var result = await sender.Send(new SubmitOpenSlotApplicationCommand(
             request.RegistrationId, request.SlotId, request.RequestedTermDays, request.CommitmentsAccepted), cancellationToken);
         return Ok(new { message = SideMessages.ApplicationSubmitted, data = result });
@@ -28,9 +33,12 @@ public sealed class RentalApplicationsController(ISender sender) : ControllerBas
 
     /// <summary>SIDE-03A: submit a storefront-adjacent application.</summary>
     [HttpPost("adjacent")]
+    [RequireVendorLevel(VendorFeatures.RentalApplication)]
     public async Task<ActionResult<RentalApplicationDto>> SubmitAdjacent(
         SubmitAdjacentApplicationRequest request, CancellationToken cancellationToken)
     {
+        // Bước 8: a prime slot needs a higher level than an ordinary one.
+        await levels.RequireForSlotAsync(request.SlotId, cancellationToken);
         var result = await sender.Send(new SubmitAdjacentApplicationCommand(
             request.RegistrationId, request.SlotId, request.RequestedTermDays, request.LocationId), cancellationToken);
         return Ok(new { message = SideMessages.ApplicationSubmitted, data = result });

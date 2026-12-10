@@ -12,9 +12,14 @@ namespace StreetBiz.Application.Tests;
 public sealed class RegistrationRulesTests
 {
     [Theory]
-    [InlineData("SUBMITTED", "UNDER_REVIEW", true)]
-    [InlineData("SUBMITTED", "APPROVED", true)]
-    [InlineData("UNDER_REVIEW", "MORE_INFORMATION_REQUIRED", true)]
+    // Bước 5: reception, review and decision are separate steps; nothing skips one.
+    [InlineData("SUBMITTED", "RECEIVED", true)]
+    [InlineData("RECEIVED", "UNDER_REVIEW", true)]
+    [InlineData("PENDING_APPROVAL", "APPROVED", true)]
+    [InlineData("PENDING_APPROVAL", "MORE_INFORMATION_REQUIRED", true)]
+    [InlineData("SUBMITTED", "UNDER_REVIEW", false)]
+    [InlineData("SUBMITTED", "APPROVED", false)]
+    [InlineData("UNDER_REVIEW", "MORE_INFORMATION_REQUIRED", false)]
     [InlineData("MORE_INFORMATION_REQUIRED", "SUBMITTED", true)]
     [InlineData("APPROVED", "WITHDRAWN", true)]
     [InlineData("WITHDRAWN", "APPROVED", false)]
@@ -170,6 +175,62 @@ public sealed class FileRegistrationTests
         result.RegistrationStatus.Should().Be(RegistrationStatuses.Submitted);
     }
 
+    private (Mock<IPayeeAccountRepository> Payees, StreetBiz.Application.Features.VendorRegistration.FileRegistration.FileRegistrationCommandHandler Handler)
+        WithWardFee(decimal fee, bool payeeActive)
+    {
+        var rules = RulesDataFakes.Lenient();
+        rules.Setup(d => d.GetPolicyAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(StreetBiz.Application.Common.Models.WardRegistrationPolicy.Default with { RegistrationFeeAmount = fee });
+        var payees = new Mock<IPayeeAccountRepository>();
+        payees.Setup(p => p.GetForWardRegistrationAsync(1, default))
+            .ReturnsAsync(new PayeeSummary(9, "WARD", "UBND Phường Một", "VCB", "****1234", "UBND PHUONG MOT", payeeActive));
+        var fees = new StreetBiz.Application.Features.VendorRegistration.RegistrationFees(rules.Object, payees.Object);
+        return (payees, new(vendorContext.Object, repository.Object, rules.Object, units.Object, new FakeUnitOfWork(), fees));
+    }
+
+    private void FilableDraft()
+    {
+        vendorContext.Setup(v => v.RequireOwnedRegistrationAsync(5, default)).ReturnsAsync(Draft());
+        repository.Setup(r => r.ListEvidenceAsync(5, default)).ReturnsAsync(
+            [Evidence(EvidenceTypes.IdentityDocument), Evidence(EvidenceTypes.IdentityDocumentBack)]);
+        repository.Setup(r => r.TryTransitionAsync(5, RegistrationStatuses.Submitted, default)).ReturnsAsync(true);
+        repository.Setup(r => r.GetByIdAsync(5, default))
+            .ReturnsAsync(Draft() with { RegistrationStatus = RegistrationStatuses.Submitted });
+    }
+
+    [Fact]
+    public async Task Where_the_ward_charges_a_fee_online_the_draft_waits_for_payment_instead_of_being_filed()
+    {
+        FilableDraft();
+        var (_, handler) = WithWardFee(100_000m, payeeActive: true);
+
+        var result = await handler.Handle(
+            new StreetBiz.Application.Features.VendorRegistration.FileRegistration.FileRegistrationCommand(5), default);
+
+        result.RegistrationStatus.Should().Be(RegistrationStatuses.Draft);
+        result.FeeDue.Should().NotBeNull();
+        result.FeeDue!.Amount.Should().Be(100_000m);
+        result.FeeDue.PayeeName.Should().Be("UBND Phường Một");
+        repository.Verify(r => r.ClaimIdentitiesAsync(5, default), Times.Once);
+        repository.Verify(r => r.TryTransitionAsync(It.IsAny<long>(), It.IsAny<string>(), default), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(100_000, false)]
+    public async Task Without_a_fee_or_a_ward_payos_account_the_draft_is_filed_directly(int fee, bool payeeActive)
+    {
+        FilableDraft();
+        var (_, handler) = WithWardFee(fee, payeeActive);
+
+        var result = await handler.Handle(
+            new StreetBiz.Application.Features.VendorRegistration.FileRegistration.FileRegistrationCommand(5), default);
+
+        result.RegistrationStatus.Should().Be(RegistrationStatuses.Submitted);
+        result.FeeDue.Should().BeNull();
+        repository.Verify(r => r.TryTransitionAsync(5, RegistrationStatuses.Submitted, default), Times.Once);
+    }
+
     private static readonly StreetBiz.Application.Common.Models.BizHouseholdMember[] TwoMembers =
     [
         new(1, "Phạm Văn Hùng", null, "048083000011", "Chồng", null),
@@ -188,9 +249,14 @@ public sealed class FileRegistrationTests
             new StreetBiz.Application.Features.VendorRegistration.FileRegistration.FileRegistrationCommand(5), default);
 
         var message = (await act.Should().ThrowAsync<DomainRuleException>()).Which.Message;
-        message.Should().Contain("Giấy tờ pháp lý của thành viên hộ gia đình")
-            .And.Contain("Biên bản họp thành viên hộ gia đình")
-            .And.Contain("Văn bản ủy quyền làm chủ hộ kinh doanh");
+        message.Should().Contain("Giấy tờ pháp lý của thành viên hộ gia đình");
+
+        // Bước 7 (HKD-10): with the members' IDs, the authorisation OR the meeting minutes is still needed.
+        repository.Setup(r => r.ListEvidenceAsync(5, default)).ReturnsAsync(
+            [Evidence(EvidenceTypes.IdentityDocument), Evidence(EvidenceTypes.IdentityDocumentBack),
+             Evidence(EvidenceTypes.HouseholdMemberId), Evidence(EvidenceTypes.HouseholdMemberId)]);
+        (await act.Should().ThrowAsync<DomainRuleException>()).Which.Message
+            .Should().Contain("HKD-10").And.Contain("biên bản họp thành viên hộ gia đình");
         repository.Verify(r => r.TryTransitionAsync(It.IsAny<long>(), It.IsAny<string>(), default), Times.Never);
     }
 

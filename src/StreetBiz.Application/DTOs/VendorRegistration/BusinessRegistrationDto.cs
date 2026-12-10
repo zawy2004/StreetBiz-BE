@@ -66,7 +66,13 @@ public sealed record BusinessRegistrationDto(
     string? ExistingCertificateIssuer = null,
     DateTime? LowIncomeDeclaredAt = null,
     /// <summary>"Hồ sơ người bán" for an exempt street vendor; "Hộ kinh doanh" otherwise.</summary>
-    string? ResultKind = null);
+    string? ResultKind = null,
+    /// <summary>"HỘ KINH DOANH …" as Mẫu số 1 writes it; null for a seller's file. DisplayName stays the shop's name.</summary>
+    string? HouseholdBusinessName = null)
+{
+    /// <summary>Bước 4: set while a NEW_REGISTRATION draft owes the ward's fee before it is filed.</summary>
+    public RegistrationFeeDueDto? FeeDue { get; init; }
+}
 
 /// <summary>A declared business line (Mẫu số 1 mục 4).</summary>
 public sealed record RegistrationBusinessLineDto(string? LineCode, string LineName, bool IsMain);
@@ -82,6 +88,18 @@ public sealed record BusinessLineDto(string Code, string Name, bool IsConditiona
 /// its current filing and the day the result is due, whether the fee is recorded, and the
 /// certificate once approved.
 /// </summary>
+/// <summary>
+/// Bước 4: the registration fee owed before the filing goes to the ward, paid by VietQR into the
+/// ward's own payOS account. <see cref="LastPaymentStatus"/> is the latest attempt (PENDING, FAILED…).
+/// </summary>
+public sealed record RegistrationFeeDueDto(
+    decimal Amount,
+    string PayeeName,
+    string? BankName,
+    string? AccountName,
+    long? LastTransactionId,
+    string? LastPaymentStatus);
+
 public sealed record RegistrationProcedureDto(
     string ReceiptNumber,
     DateTime SubmittedAt,
@@ -91,7 +109,17 @@ public sealed record RegistrationProcedureDto(
     decimal? FeeAmount,
     string? FeeReceiptNumber,
     string? CertificateNumber,
-    DateTime? CertificateIssuedAt);
+    DateTime? CertificateIssuedAt)
+{
+    /// <summary>Bước 4: true once the reception desk accepted the filing (status RECEIVED or later).</summary>
+    public DateTime? ReceivedAt { get; init; }
+
+    /// <summary>Bước 4: working days left until <see cref="ResultDueOn"/> while the file is with the ward.</summary>
+    public int? WorkingDaysLeft { get; init; }
+
+    /// <summary>Bước 4: when the fee was paid online (payOS).</summary>
+    public DateTime? FeePaidAt { get; init; }
+}
 
 public sealed record HouseholdMemberDto(
     long MemberId,

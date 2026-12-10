@@ -19,6 +19,11 @@ public partial class StreetBizDbContext
         ConfigureFinanceCompliance(modelBuilder);
         ConfigureSanctions(modelBuilder);
         ConfigureHouseholdRegistration(modelBuilder);
+        ConfigureRegistrationProcedure(modelBuilder);
+        ConfigureRegistrationWorkflow(modelBuilder);
+        ConfigureVendorLevels(modelBuilder);
+        ConfigureRegistrationChanges(modelBuilder);
+        ConfigureDataProtection(modelBuilder);
         // The scaffold uses --use-database-names, so property names already equal
         // column names. Keep the commerce table names explicit so a future DbSet
         // rename cannot silently redirect order/payment mappings.

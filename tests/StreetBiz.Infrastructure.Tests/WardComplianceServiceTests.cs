@@ -548,7 +548,7 @@ public sealed partial class WardComplianceServiceTests
             using var word = WordprocessingDocument.Open(stream, false);
             var text = word.MainDocumentPart!.Document!.Body!.InnerText;
             Assert.Contains("GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH DOANH", text);
-            Assert.Contains("Hộ A", text); // display_name
+            Assert.Contains("HỘ A", text); // display_name, in capitals as Mẫu số 1 asks
             Assert.Contains("Mẫu số 1", text); // petition header, not an agency letterhead
             Assert.DoesNotContain("BẢN NHÁP", text);
         }
@@ -702,7 +702,8 @@ public sealed partial class WardComplianceServiceTests
         var result = await service.DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
 
-        Assert.Equal("APPROVED", result.Status);
+        // Bước 6: an approval goes to the tax office for the household business code first.
+        Assert.Equal("AWAITING_TAX_CODE", result.Status);
         Assert.True(result.IdentityVerified);
     }
 
@@ -942,7 +943,7 @@ public sealed partial class WardComplianceServiceTests
 
         var ex = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
-        Assert.Contains("Biên bản họp thành viên hộ gia đình", ex.Message);
+        Assert.Contains("Giấy tờ pháp lý của thành viên hộ gia đình", ex.Message);
 
         using (var db = f.NewDb())
         {
@@ -959,7 +960,7 @@ public sealed partial class WardComplianceServiceTests
 
         var approved = await f.NewService().DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
-        Assert.Equal("APPROVED", approved.Status);
+        Assert.Equal("AWAITING_TAX_CODE", approved.Status);
     }
 
     [Theory]
@@ -1026,8 +1027,9 @@ public sealed partial class WardComplianceServiceTests
         var notice = await verify.Notifications.SingleAsync(n => n.related_entity_type == "BusinessRegistration" && n.related_entity_id == 2);
         Assert.Equal(reg.vendor.user_id, notice.user_id);
         Assert.Equal("Hồ sơ điểm bán cần bổ sung", notice.title);
-        Assert.Contains("Bổ sung ảnh CCCD mặt sau rõ nét", notice.body);
-        Assert.Contains("nộp lại", notice.body);
+        // Bước 5: reception names the items to add; only they are opened for editing.
+        Assert.Contains("yêu cầu bổ sung", notice.body);
+        Assert.Contains("Chỉ những nội dung này được mở để sửa", notice.body);
         Assert.Single(verify.AuditLogs.Where(a => a.action == "ENROLLMENT_MORE_INFORMATION_REQUIRED" && a.entity_id == 2));
     }
 
@@ -1247,13 +1249,11 @@ public sealed partial class WardComplianceServiceTests
         var approved = await f.NewService().DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
 
-        Assert.Equal("APPROVED", approved.Status);
-        Assert.Equal("HKD-1-000002", approved.Procedure!.CertificateNumber);
-        Assert.NotNull(approved.Procedure.CertificateIssuedAt);
+        // Bước 6: the certificate is issued once the tax office returns the household business code.
+        Assert.Equal("AWAITING_TAX_CODE", approved.Status);
+        Assert.Null(approved.Procedure!.CertificateNumber);
         using var read = f.NewDb();
         Assert.Single(await read.AuditLogs.Where(a => a.action == "ENROLLMENT_FEE_RECORDED").ToListAsync());
-        var note = await read.Notifications.SingleAsync(n => n.user_id == 11);
-        Assert.Contains("HKD-1-000002", note.body);
     }
 
     [Fact]
@@ -1353,6 +1353,13 @@ public sealed partial class WardComplianceServiceTests
             r.fee_recorded_at = DateTime.UtcNow;
         });
         await f.NewService().DecideEnrollmentAsync(f.Actor, 2, new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
+        // Bước 6: the tax office's code arrives and the certificate is issued.
+        await SetRegistration(f, 2, r =>
+        {
+            r.registration_status = "APPROVED";
+            r.certificate_number = "HKD-1-000002";
+            r.certificate_issued_at = DateTime.UtcNow;
+        });
         var certificate = DocxText((await f.NewService().GenerateEnrollmentProcedureDocumentAsync(f.Actor, 2, "certificate", default)).Content);
         Assert.Contains("GIẤY CHỨNG NHẬN ĐĂNG KÝ HỘ KINH DOANH", certificate);
         Assert.Contains("Số đăng ký: HKD-1-000002", certificate);

@@ -13,7 +13,12 @@ public sealed record RegistrationProcedure(
     string? FeeReceiptNumber,
     DateTime? FeeRecordedAt,
     string? CertificateNumber,
-    DateTime? CertificateIssuedAt);
+    DateTime? CertificateIssuedAt,
+    // Bước 4: the reception receipt and the fee paid online.
+    string? ReceiptNumber = null,
+    DateTime? ReceivedAt = null,
+    DateOnly? DueDate = null,
+    DateTime? FeePaidAt = null);
 
 /// <summary>Application-facing projection of a business registration.</summary>
 public sealed record BizRegistration(
@@ -153,3 +158,19 @@ public sealed record NewRegistrationEvidence(
     string EvidenceType,
     string FileUrl,
     string? OcrExtractedData);
+
+/// <summary>
+/// Bước 7: a filing made for someone else (the household head confirms it in their own account) and
+/// the food safety facts the filing check reports on (ATTP-01/02, never blocking).
+/// </summary>
+public sealed record RegistrationFilingParty(
+    long? OwnerAccountId,
+    DateTime? OwnerConfirmedAt,
+    long? FilerAuthorizationEvidenceId,
+    string? FoodSafetyMode,
+    DateTime? FoodSafetyCommitmentAt,
+    string? FoodSafetyCertificateNumber,
+    DateOnly? FoodSafetyCertificateExpiresOn)
+{
+    public bool FiledOnBehalf => OwnerAccountId is not null;
+}

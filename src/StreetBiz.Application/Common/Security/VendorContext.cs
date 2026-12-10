@@ -77,16 +77,7 @@ public static class RegistrationMapper
             m.Gender, m.Nationality, m.Ethnicity, m.PermanentAddress, m.CurrentAddress, m.IsOwner))
             .ToList(),
         r.Procedure is { SubmittedAt: { } submittedAt } p
-            ? new RegistrationProcedureDto(
-                HkdProcedure.ReceiptNumber(r.RegistrationId, Math.Max(p.FilingCount, 1)),
-                submittedAt,
-                p.ResultDueOn,
-                HkdProcedure.IsOverdue(r.RegistrationStatus, p.ResultDueOn, BusinessCalendar.Today(DateTime.UtcNow)),
-                p.FeeStatus,
-                p.FeeAmount,
-                p.FeeReceiptNumber,
-                p.CertificateNumber,
-                p.CertificateIssuedAt)
+            ? ProcedureDto(r, p, submittedAt)
             : null,
         form.RegistrationForm, form.BusinessNameForeign, form.BusinessNameShort, form.HqPhone,
         form.NoFixedLocation, form.CurrentAddress, form.IdExpiryDate, form.TaxNoticeAddress, form.VatMethod,
@@ -97,7 +88,33 @@ public static class RegistrationMapper
         notices?.Where(n => !n.Blocking).Select(n => new RegistrationNoticeDto(n.Code, n.Field, n.Message)).ToList(),
         form.EntryRoute, form.HouseholdBusinessCode, form.ExistingCertificateIssuedOn, form.ExistingCertificateIssuer,
         form.LowIncomeDeclaredAt,
-        EntryRoutes.IsHousehold(form.EntryRoute) ? "Hộ kinh doanh" : "Hồ sơ người bán");
+        EntryRoutes.IsHousehold(form.EntryRoute) ? "Hộ kinh doanh" : "Hồ sơ người bán",
+        form.HouseholdBusinessName);
+    }
+
+    private static RegistrationProcedureDto ProcedureDto(BizRegistration r, RegistrationProcedure p, DateTime submittedAt)
+    {
+        // Bước 4: a received file carries its reception receipt and due date; an older one the
+        // filing receipt ("12.2/TNHS") and the due day set when it was filed.
+        var today = BusinessCalendar.Today(DateTime.UtcNow);
+        var due = p.DueDate ?? p.ResultDueOn;
+        return new RegistrationProcedureDto(
+            p.ReceiptNumber ?? HkdProcedure.ReceiptNumber(r.RegistrationId, Math.Max(p.FilingCount, 1)),
+            submittedAt,
+            due,
+            HkdProcedure.IsOverdue(r.RegistrationStatus, due, today),
+            p.FeeStatus,
+            p.FeeAmount,
+            p.FeeReceiptNumber,
+            p.CertificateNumber,
+            p.CertificateIssuedAt)
+        {
+            ReceivedAt = p.ReceivedAt,
+            WorkingDaysLeft = due is { } d && RegistrationStatuses.IsWithWard(r.RegistrationStatus)
+                ? HkdProcedure.WorkingDaysLeft(today, d)
+                : null,
+            FeePaidAt = p.FeePaidAt,
+        };
     }
 
     public static RegistrationEvidenceDto ToDto(this BizRegistrationEvidence e) => new(

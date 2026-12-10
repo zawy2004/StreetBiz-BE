@@ -68,6 +68,16 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
                     Detail = app.Message,
                 };
 
+                if (app is StreetBiz.Application.Features.VendorLevels.VendorLevelRequiredException level)
+                {
+                    // Bước 8: what the vendor still has to do, so the client can send them there.
+                    problem.Extensions["code"] = level.ErrorCode;
+                    problem.Extensions["feature"] = level.Feature;
+                    problem.Extensions["requiredLevel"] = level.RequiredLevel;
+                    problem.Extensions["currentLevel"] = level.CurrentLevel;
+                    problem.Extensions["missing"] = level.Missing;
+                }
+
                 if (app is TooManyRequestsException tooMany)
                 {
                     httpContext.Response.Headers.RetryAfter = tooMany.RetryAfterSeconds.ToString();

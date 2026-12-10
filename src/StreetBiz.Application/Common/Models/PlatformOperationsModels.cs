@@ -11,14 +11,19 @@ public sealed record PlatformOfficerRow(
     string? SanctionAuthorityTitle,
     DateTime CreatedAt,
     DateTime? LastLoginAt,
-    int ActiveSessions);
+    int ActiveSessions)
+{
+    /// <summary>Bước 5: RECEPTION/SPECIALIST/APPROVER held (empty = none recorded, which counts as all three).</summary>
+    public IReadOnlyList<string> Functions { get; init; } = [];
+}
 
 public sealed record NewOfficer(
     string PhoneNumber,
     string FullName,
     int WardUnitId,
     string? SanctionAuthorityTitle,
-    string PasswordHash);
+    string PasswordHash,
+    IReadOnlyList<string>? Functions = null);
 
 public enum OfficerChangeOutcome
 {

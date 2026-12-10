@@ -45,8 +45,35 @@ public static class BusinessCalendar
     /// example Ngày Văn hóa Việt Nam, or next year's Giỗ Tổ), on top of
     /// <see cref="VietnamPublicHolidays"/>. Called once at startup from configuration.
     /// </summary>
-    public static void Configure(IEnumerable<DateOnly> extraHolidays, IEnumerable<DateOnly> extraWorkingDays) =>
-        calendar = WorkingDayCalendar.Create(extraHolidays, extraWorkingDays);
+    public static void Configure(IEnumerable<DateOnly> extraHolidays, IEnumerable<DateOnly> extraWorkingDays)
+    {
+        lock (Gate)
+        {
+            configured = (extraHolidays.ToArray(), extraWorkingDays.ToArray());
+            Rebuild();
+        }
+    }
+
+    /// <summary>
+    /// Bước 4: the days kept in WorkingCalendarHolidays (a ward or admin edits them), added on top of
+    /// the built-in holidays and the configured ones. Replaces the previous stored set as a whole.
+    /// </summary>
+    public static void UseStoredDays(IEnumerable<DateOnly> holidays, IEnumerable<DateOnly> workingDays)
+    {
+        lock (Gate)
+        {
+            stored = (holidays.ToArray(), workingDays.ToArray());
+            Rebuild();
+        }
+    }
+
+    private static readonly object Gate = new();
+    private static (DateOnly[] Holidays, DateOnly[] WorkingDays) configured = ([], []);
+    private static (DateOnly[] Holidays, DateOnly[] WorkingDays) stored = ([], []);
+
+    private static void Rebuild() =>
+        calendar = WorkingDayCalendar.Create(
+            configured.Holidays.Concat(stored.Holidays), configured.WorkingDays.Concat(stored.WorkingDays));
 
     /// <summary>
     /// A state-sector working day in Việt Nam: Monday to Friday, minus public holidays and the

@@ -264,6 +264,7 @@ public partial class StreetBizDbContext : DbContext
             entity.Property(e => e.fee_amount).HasColumnType("decimal(18, 0)");
             entity.Property(e => e.fee_receipt_number).HasMaxLength(50);
             entity.Property(e => e.certificate_number).HasMaxLength(30);
+            entity.Property(e => e.household_business_name).HasMaxLength(200);
             entity.HasIndex(e => e.certificate_number, "UX_BusinessRegistrations_Certificate")
                 .IsUnique()
                 .HasFilter("([certificate_number] IS NOT NULL)");

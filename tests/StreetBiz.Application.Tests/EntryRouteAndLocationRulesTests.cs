@@ -174,7 +174,9 @@ public sealed class EntryRouteAndLocationRulesTests
             EvidenceTypes.IdentityDocument, EvidenceTypes.IdentityDocumentBack, EvidenceTypes.BusinessCertificate);
         EvidenceTypes.RequiredFor(3, EntryRoutes.ExemptItinerant).Should().Equal(
             EvidenceTypes.IdentityDocument, EvidenceTypes.IdentityDocumentBack);
-        EvidenceTypes.RequiredFor(2, EntryRoutes.NewRegistration).Should().Contain(EvidenceTypes.HouseholdMeetingMinutes);
+        // Bước 7 (HKD-10): the authorisation OR the meeting minutes, checked by LacksHouseholdAuthorization.
+        EvidenceTypes.RequiredFor(2, EntryRoutes.NewRegistration).Should().Contain(EvidenceTypes.HouseholdMemberId)
+            .And.NotContain(EvidenceTypes.HouseholdMeetingMinutes);
         EvidenceTypes.RequiredFor(0).Should().Equal(EvidenceTypes.IdentityDocument, EvidenceTypes.IdentityDocumentBack);
     }
 

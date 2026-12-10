@@ -317,7 +317,8 @@ public sealed class RegistrationInputTests
     {
         var data = await RegistrationInput.BuildAsync(Command(), RulesDataFakes.Lenient(Food).Object, default);
 
-        data.DisplayName.Should().Be("HỘ KINH DOANH BÚN BÒ");
+        // The name is kept as typed; the official "HỘ KINH DOANH …" form is derived when it is saved.
+        data.DisplayName.Should().Be("bún bò");
         data.Form!.BusinessLines.Should().Equal(new RegistrationBusinessLine("5610", "Bán bún bò", true));
         data.Form.NoFixedLocation.Should().BeTrue();
         data.Form.RegistrationForm.Should().Be(RegistrationForms.Individual);

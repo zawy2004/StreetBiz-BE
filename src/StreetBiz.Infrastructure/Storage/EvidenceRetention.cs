@@ -35,7 +35,10 @@ public sealed class EvidenceRetentionSweeper(StreetBizDbContext db, IFileStorage
     public static readonly string[] InReview =
     [
         RegistrationStatuses.Submitted,
+        RegistrationStatuses.Received,
         RegistrationStatuses.UnderReview,
+        RegistrationStatuses.PendingApproval,
+        RegistrationStatuses.AwaitingTaxCode,
         RegistrationStatuses.MoreInformationRequired,
     ];
 
@@ -111,6 +114,8 @@ public sealed class EvidenceRetentionService(
             using var scope = scopeFactory.CreateScope();
             var disposed = await scope.ServiceProvider.GetRequiredService<EvidenceRetentionSweeper>()
                 .SweepAsync(cancellationToken);
+            // Bước 10: photos of closed files after N days and of abandoned drafts after 30.
+            disposed += await scope.ServiceProvider.GetRequiredService<Services.DataRetention>().SweepAsync(cancellationToken);
             if (disposed > 0)
             {
                 // A count only: never which person or which file.

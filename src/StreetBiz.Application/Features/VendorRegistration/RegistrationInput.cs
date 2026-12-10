@@ -11,7 +11,7 @@ public static class RegistrationInput
     private static readonly Regex LevelFourCode = new(@"^\d{4}$", RegexOptions.Compiled);
 
     /// <summary>
-    /// The name gets its "HỘ KINH DOANH " prefix in capitals; the business lines are the ones sent
+    /// The name is tidied (its official "HỘ KINH DOANH " form is derived on save); the business lines are the ones sent
     /// or, from an older client, one line derived from BusinessLine/BusinessLineCode; the legacy
     /// columns mirror the main line so every older reader keeps working.
     /// </summary>
@@ -35,10 +35,10 @@ public static class RegistrationInput
         var main = lines.FirstOrDefault(l => l.IsMain) ?? lines.FirstOrDefault();
         var members = x.HouseholdMembers ?? [];
 
-        // A seller's file (EXEMPT_ITINERANT) is not a household business, so its name gets no prefix.
-        var name = x.EntryRoute == EntryRoutes.ExemptItinerant
-            ? HouseholdBusinessName.Tidy(x.DisplayName)
-            : HouseholdBusinessName.Normalize(x.DisplayName);
+        // The name is kept as typed (it is the shop's name on the map, the marketplace and the
+        // ward's queue); the official "HỘ KINH DOANH …" form is derived from it when it is saved
+        // (household_business_name), and only for a household business (not a seller's file).
+        var name = HouseholdBusinessName.Tidy(x.DisplayName);
 
         return new NewBizRegistration(
             x.VendorType, name, x.DeclaredAddress,
@@ -126,6 +126,9 @@ public static class RegistrationInput
                 OcrConfirmedAt = Tick(form.OcrConfirmed, before.OcrConfirmedAt, now),
                 BusinessLines = form.BusinessLines ?? before.BusinessLines,
                 EntryRoute = form.EntryRoute ?? before.EntryRoute,
+                HouseholdBusinessName = EntryRoutes.IsHousehold(form.EntryRoute ?? before.EntryRoute)
+                    ? HouseholdBusinessName.Normalize(data.DisplayName)
+                    : null,
                 HouseholdBusinessCode = form.HouseholdBusinessCode,
                 ExistingCertificateIssuedOn = form.ExistingCertificateIssuedOn,
                 ExistingCertificateIssuer = form.ExistingCertificateIssuer,

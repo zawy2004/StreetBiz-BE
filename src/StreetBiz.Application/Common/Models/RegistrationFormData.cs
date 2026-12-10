@@ -1,3 +1,5 @@
+using StreetBiz.Application.Common.Security;
+
 namespace StreetBiz.Application.Common.Models;
 
 /// <summary>A business line declared on a registration (Mẫu số 1 mục 4).</summary>
@@ -13,7 +15,10 @@ public sealed record BusinessLineCatalogEntry(string Code, string Name, bool IsC
 public sealed record WardRegistrationPolicy(
     bool EnforceForm68,
     bool AllowPresumptiveVat,
-    IReadOnlyList<string> ForbiddenNameWords)
+    IReadOnlyList<string> ForbiddenNameWords,
+    // Bước 4: the fee for a NEW_REGISTRATION (0 = none) and the working days to decide once received.
+    decimal RegistrationFeeAmount = 0,
+    int ProcessingDays = HkdProcedure.ReviewWorkingDays)
 {
     public static readonly WardRegistrationPolicy Default = new(false, false, []);
 }
@@ -50,7 +55,12 @@ public sealed record RegistrationFormData(
     DateOnly? ExistingCertificateIssuedOn = null,
     string? ExistingCertificateIssuer = null,
     /// <summary>EXEMPT_ITINERANT: when the vendor declared the khoản 3 Điều 82 low-income exemption.</summary>
-    DateTime? LowIncomeDeclaredAt = null)
+    DateTime? LowIncomeDeclaredAt = null,
+    /// <summary>
+    /// The name as Mẫu số 1 writes it ("HỘ KINH DOANH " + the proper name, in capitals), derived from
+    /// the display name on save; null for a seller's file (EXEMPT_ITINERANT), which is not a household business.
+    /// </summary>
+    string? HouseholdBusinessName = null)
 {
     public static readonly RegistrationFormData Empty = new(
         Security.RegistrationForms.Individual, null, null, null, false, null, null, null,

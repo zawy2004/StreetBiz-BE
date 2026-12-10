@@ -10,6 +10,7 @@ public static class OfficerAuditActions
     public const string Reactivate = "ADM_OFFICER_REACTIVATE";
     public const string SanctionAuthority = "ADM_OFFICER_SANCTION_AUTHORITY";
     public const string PasswordReset = "ADM_OFFICER_PASSWORD_RESET";
+    public const string Functions = "ADM_OFFICER_FUNCTIONS";
 }
 
 /// <summary>Order refunds a platform administrator records once the money went back.</summary>

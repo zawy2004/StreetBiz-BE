@@ -28,6 +28,30 @@ public sealed class BusinessRegistrationRepositoryTests
     }
 
     [Fact]
+    public async Task The_shop_keeps_its_name_and_the_official_household_name_follows_it_except_for_a_sellers_file()
+    {
+        var (db, repo, id) = await Draft();
+        using var _ = db;
+
+        var row = await db.NewContext().BusinessRegistrations.SingleAsync(r => r.registration_id == id);
+        Assert.Equal("Quán C", row.display_name);
+        Assert.Equal("HỘ KINH DOANH QUÁN C", row.household_business_name);
+        Assert.Equal("HỘ KINH DOANH QUÁN C", (await repo.GetByIdAsync(id, default))!.FormOrDefault.HouseholdBusinessName);
+
+        // Renamed: the official name follows. Turned into a seller's file: it has none.
+        await repo.UpdateAndResubmitAsync(id, Data(name: "Bánh mì  Cô Ba"), default);
+        Assert.Equal("HỘ KINH DOANH BÁNH MÌ CÔ BA",
+            (await db.NewContext().BusinessRegistrations.SingleAsync(r => r.registration_id == id)).household_business_name);
+        await repo.UpdateAndResubmitAsync(id, Data(type: VendorTypes.Itinerant, name: "Xe chè") with
+        {
+            Form = new NewRegistrationFormData(EntryRoute: EntryRoutes.ExemptItinerant),
+        }, default);
+        var seller = await db.NewContext().BusinessRegistrations.SingleAsync(r => r.registration_id == id);
+        Assert.Equal("Xe chè", seller.display_name);
+        Assert.Null(seller.household_business_name);
+    }
+
+    [Fact]
     public async Task A_new_registration_is_a_draft_with_its_owner_business_and_household_data()
     {
         var (db, repo, id) = await Draft(new NewHouseholdMember("Nguyễn Văn B", null, "048090000999", "Chồng", 5_000_000m));
@@ -159,7 +183,7 @@ public sealed class BusinessRegistrationRepositoryTests
     }
 
     [Fact]
-    public async Task Filing_is_received_with_a_numbered_receipt_and_a_due_day_three_working_days_on()
+    public async Task Filing_is_sent_to_the_ward_with_a_provisional_due_day_three_working_days_on()
     {
         var (db, repo, id) = await Draft();
         using var _ = db;
@@ -172,10 +196,10 @@ public sealed class BusinessRegistrationRepositoryTests
         Assert.Equal(1, row.filing_count);
         // Received Sunday 01/11/2026 (Vietnam time): Monday, Tuesday, Wednesday.
         Assert.Equal(new DateOnly(2026, 11, 4), row.result_due_on);
-        var receipt = await read.Notifications.SingleAsync(n => n.user_id != Officer);
-        Assert.Equal("Phường đã tiếp nhận hồ sơ", receipt.title);
-        Assert.Contains($"{id}.1/TNHS", receipt.body);
-        Assert.Contains("04/11/2026", receipt.body);
+        Assert.Null(row.receipt_number);
+        var sent = await read.Notifications.SingleAsync(n => n.user_id != Officer);
+        Assert.Equal("Đã gửi hồ sơ tới phường", sent.title);
+        Assert.Contains("số biên nhận", sent.body);
     }
 
     [Fact]

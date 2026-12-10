@@ -206,7 +206,7 @@ public sealed class WardComplianceHandlerTests
         await new CheckWardFastTrackQueryHandler(actor.Object, service.Object).Handle(new CheckWardFastTrackQuery(7), ct);
         await new GetAiDocumentExtractQueryHandler(actor.Object, service.Object).Handle(new GetAiDocumentExtractQuery(7), ct);
 
-        service.Verify(s => s.ListEnrollmentsAsync(Officer, "SUBMITTED", 2, ct, "ITINERANT"));
+        service.Verify(s => s.ListEnrollmentsAsync(Officer, "SUBMITTED", 2, ct, "ITINERANT", false));
         service.Verify(s => s.GetEnrollmentDetailAsync(Officer, 7, ct));
         service.Verify(s => s.GenerateEnrollmentDocumentAsync(Officer, 7, "pdf", ct));
         service.Verify(s => s.DecideEnrollmentAsync(Officer, 7, decision, ct));

@@ -90,7 +90,8 @@ public sealed class ControllerRouteSweepTests : IDisposable
             DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(10),
             new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Key)), SecurityAlgorithms.HmacSha256)));
 
-    private sealed record Call(string Method, string Url, string? Body, string Action);
+    /// <summary><paramref name="Mediated"/>: the controller dispatches through MediatR (the service-backed ones of Bước 4-10 do not).</summary>
+    private sealed record Call(string Method, string Url, string? Body, string Action, bool Mediated);
 
     /// <summary>One call per (verb, controller action), with its route values and body filled in.</summary>
     private List<Call> Calls()
@@ -116,10 +117,12 @@ public sealed class ControllerRouteSweepTests : IDisposable
             var bodyParam = action.Parameters.FirstOrDefault(p => p.BindingInfo?.BindingSource == BindingSource.Body
                 || (p.BindingInfo?.BindingSource is null && !IsSimple(p.ParameterType) && p.ParameterType != typeof(CancellationToken)
                     && !typeof(IFormFile).IsAssignableFrom(p.ParameterType) && !typeof(IFormFileCollection).IsAssignableFrom(p.ParameterType)));
+            var mediated = action.ControllerTypeInfo.GetConstructors().Any(c => c.GetParameters()
+                .Any(p => p.ParameterType == typeof(MediatR.ISender) || p.ParameterType == typeof(MediatR.IMediator)));
             foreach (var verb in verbs)
             {
                 var body = verb is "GET" or "DELETE" || bodyParam is null ? null : JsonSerializer.Serialize(Sample(bodyParam.ParameterType, 0));
-                calls.Add(new(verb, query.Length > 0 ? $"{path}?{query}" : path, body, $"{action.ControllerName}.{action.ActionName}"));
+                calls.Add(new(verb, query.Length > 0 ? $"{path}?{query}" : path, body, $"{action.ControllerName}.{action.ActionName}", mediated));
             }
         }
         return calls;
@@ -205,13 +208,14 @@ public sealed class ControllerRouteSweepTests : IDisposable
             {
                 broken.Add($"{(int)response.StatusCode} {call.Method} {call.Url} ({call.Action})");
             }
-            if (sender.Requests.Count > before) dispatched++;
+            if (call.Mediated && sender.Requests.Count > before) dispatched++;
         }
 
-        output.WriteLine($"{calls.Count} actions, {dispatched} reached MediatR");
+        var mediatedCalls = calls.Count(c => c.Mediated);
+        output.WriteLine($"{calls.Count} actions, {mediatedCalls} on MediatR controllers, {dispatched} reached MediatR");
         Assert.True(broken.Count == 0, "unroutable actions:\n" + string.Join("\n", broken));
         // Upload, health and redirect actions answer without a command; everything else must reach one.
-        Assert.True(dispatched >= calls.Count * 0.85, $"only {dispatched} of {calls.Count} actions reached MediatR");
+        Assert.True(dispatched >= mediatedCalls * 0.85, $"only {dispatched} of {mediatedCalls} MediatR-controller actions reached MediatR");
     }
 
     [Fact]
