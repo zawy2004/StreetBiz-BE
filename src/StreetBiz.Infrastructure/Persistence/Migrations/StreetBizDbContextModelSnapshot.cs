@@ -264,6 +264,10 @@ namespace StreetBiz.Infrastructure.Persistence.Migrations
                     b.Property<bool>("is_food_related")
                         .HasColumnType("bit");
 
+                    b.Property<string>("keywords")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.Property<string>("name")
                         .IsRequired()
                         .HasMaxLength(300)

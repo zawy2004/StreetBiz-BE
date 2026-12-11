@@ -30,6 +30,9 @@ public partial class BusinessLineCatalog
     public bool is_conditional { get; set; }
 
     public bool is_food_related { get; set; }
+
+    /// <summary>Everyday words for the line ("trà đá, cà phê"), comma-separated, so a vendor finds it without its official name.</summary>
+    public string? keywords { get; set; }
 }
 
 /// <summary>A ward's pilot parameters for household registration. Schema: see db/StreetBiz_SQL_Server.sql.</summary>

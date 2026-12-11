@@ -6,7 +6,9 @@ namespace StreetBiz.Application.Common.Models;
 public sealed record RegistrationBusinessLine(string? LineCode, string LineName, bool IsMain);
 
 /// <summary>A level-4 code of the Hệ thống ngành kinh tế Việt Nam (BusinessLineCatalog).</summary>
-public sealed record BusinessLineCatalogEntry(string Code, string Name, bool IsConditional, bool IsFoodRelated);
+/// <param name="Keywords">Everyday words for the line, comma-separated (search and examples only; never a rule).</param>
+public sealed record BusinessLineCatalogEntry(
+    string Code, string Name, bool IsConditional, bool IsFoodRelated, string? Keywords = null);
 
 /// <summary>
 /// A ward's pilot parameters for household registration (WardRegistrationPolicies). A ward with

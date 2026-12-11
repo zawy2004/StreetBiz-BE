@@ -48,7 +48,9 @@ public sealed class RegistrationRulesData(StreetBizDbContext db) : IRegistration
         return rows
             .Where(c => key.Length == 0
                         || c.code.StartsWith(key, StringComparison.Ordinal)
-                        || HkdProcedure.Fold(c.name).Contains(key, StringComparison.Ordinal))
+                        || HkdProcedure.Fold(c.name).Contains(key, StringComparison.Ordinal)
+                        // "trà đá" finds 5630 Dịch vụ phục vụ đồ uống: vendors know their dish, not the VSIC name.
+                        || (c.keywords is not null && HkdProcedure.Fold(c.keywords).Contains(key, StringComparison.Ordinal)))
             .Take(limit)
             .Select(ToEntry)
             .ToList();
@@ -81,5 +83,5 @@ public sealed class RegistrationRulesData(StreetBizDbContext db) : IRegistration
             cancellationToken);
 
     private static BusinessLineCatalogEntry ToEntry(ScaffoldedModels.BusinessLineCatalog c) =>
-        new(c.code.Trim(), c.name, c.is_conditional, c.is_food_related);
+        new(c.code.Trim(), c.name, c.is_conditional, c.is_food_related, c.keywords);
 }

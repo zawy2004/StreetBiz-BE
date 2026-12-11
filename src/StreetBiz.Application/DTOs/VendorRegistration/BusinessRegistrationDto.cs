@@ -81,7 +81,9 @@ public sealed record RegistrationBusinessLineDto(string? LineCode, string LineNa
 public sealed record RegistrationNoticeDto(string Code, string Field, string Message);
 
 /// <summary>A level-4 code of the Hệ thống ngành kinh tế Việt Nam (GET /api/business-lines).</summary>
-public sealed record BusinessLineDto(string Code, string Name, bool IsConditional, bool IsFoodRelated);
+/// <param name="Keywords">Everyday words for the line ("trà đá, cà phê"), shown as examples in the picker.</param>
+public sealed record BusinessLineDto(
+    string Code, string Name, bool IsConditional, bool IsFoodRelated, string? Keywords = null);
 
 /// <summary>
 /// Where the registration stands at the registration office, for the household: the receipt of

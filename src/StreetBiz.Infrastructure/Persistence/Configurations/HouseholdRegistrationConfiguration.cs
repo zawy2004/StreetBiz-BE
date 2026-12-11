@@ -118,6 +118,7 @@ public partial class StreetBizDbContext
             entity.HasKey(e => e.code);
             entity.Property(e => e.code).HasMaxLength(4).IsUnicode(false).IsFixedLength();
             entity.Property(e => e.name).HasMaxLength(300);
+            entity.Property(e => e.keywords).HasMaxLength(400);
         });
 
         builder.Entity<RegistrationBusinessLine>(entity =>

@@ -609,6 +609,10 @@ CREATE TABLE BusinessLineCatalog (
     name             NVARCHAR(300)  NOT NULL,
     is_conditional   BIT            NOT NULL CONSTRAINT DF_BusinessLineCatalog_Conditional DEFAULT 0,
     is_food_related  BIT            NOT NULL CONSTRAINT DF_BusinessLineCatalog_Food DEFAULT 0,
+    -- Everyday words for the line ("trà đá, cà phê"), comma-separated: the picker searches them and
+    -- shows them as examples, because a vendor knows the dish, not the official VSIC name.
+    -- Search help only; the ward still checks the code. Added 2026-12-11 (migration BusinessLineKeywords).
+    keywords         NVARCHAR(400)  NULL,
     CONSTRAINT CK_BusinessLineCatalog_Code CHECK (code LIKE '[0-9][0-9][0-9][0-9]')
 );
 
@@ -3478,21 +3482,36 @@ GO
 -- TODO(HKD-07): confirm against Phụ lục IV whether any food line below should also be flagged
 -- (food-safety conditions; retail of alcohol under 4723/4711/4781); left 0 until confirmed.
 -- TODO: further codes (e.g. 1010, 1104, 4632) only once checked against the decision's text.
-INSERT INTO BusinessLineCatalog (code, name, is_conditional, is_food_related) VALUES
-    ('1071', N'Sản xuất các loại bánh từ bột', 0, 1),
-    ('1074', N'Sản xuất mì ống, mỳ sợi và sản phẩm tương tự', 0, 1),
-    ('1075', N'Sản xuất món ăn, thức ăn chế biến sẵn', 0, 1),
-    ('1079', N'Sản xuất thực phẩm khác chưa được phân vào đâu', 0, 1),
-    ('4711', N'Bán lẻ lương thực, thực phẩm, đồ uống, thuốc lá, thuốc lào chiếm tỷ trọng lớn trong các cửa hàng kinh doanh tổng hợp', 0, 1),
-    ('4721', N'Bán lẻ lương thực trong các cửa hàng chuyên doanh', 0, 1),
-    ('4722', N'Bán lẻ thực phẩm trong các cửa hàng chuyên doanh', 0, 1),
-    ('4723', N'Bán lẻ đồ uống trong các cửa hàng chuyên doanh', 0, 1),
-    ('4724', N'Bán lẻ sản phẩm thuốc lá, thuốc lào trong các cửa hàng chuyên doanh', 1, 0),
-    ('4781', N'Bán lẻ lương thực, thực phẩm, đồ uống, thuốc lá, thuốc lào lưu động hoặc tại chợ', 0, 1),
-    ('5610', N'Nhà hàng và các dịch vụ ăn uống phục vụ lưu động', 0, 1),
-    ('5621', N'Cung cấp dịch vụ ăn uống theo hợp đồng không thường xuyên với khách hàng', 0, 1),
-    ('5629', N'Dịch vụ ăn uống khác', 0, 1),
-    ('5630', N'Dịch vụ phục vụ đồ uống', 0, 1);
+-- keywords: everyday words vendors use for each line (search help and examples, not part of VSIC).
+INSERT INTO BusinessLineCatalog (code, name, is_conditional, is_food_related, keywords) VALUES
+    ('1071', N'Sản xuất các loại bánh từ bột', 0, 1,
+        N'làm bánh mì, bánh bao, bánh ngọt, bánh bông lan, bánh quy, lò bánh'),
+    ('1074', N'Sản xuất mì ống, mỳ sợi và sản phẩm tương tự', 0, 1,
+        N'làm bún, phở tươi, mì sợi, bánh canh sợi, hủ tiếu sợi, miến'),
+    ('1075', N'Sản xuất món ăn, thức ăn chế biến sẵn', 0, 1,
+        N'món ăn làm sẵn, cơm hộp làm sẵn bán sỉ, đồ ăn đóng hộp, thực phẩm chế biến sẵn'),
+    ('1079', N'Sản xuất thực phẩm khác chưa được phân vào đâu', 0, 1,
+        N'nước mắm, tương ớt, nước chấm, mứt, ruốc, đồ khô tự làm'),
+    ('4711', N'Bán lẻ lương thực, thực phẩm, đồ uống, thuốc lá, thuốc lào chiếm tỷ trọng lớn trong các cửa hàng kinh doanh tổng hợp', 0, 1,
+        N'tạp hóa, cửa hàng tiện lợi, minimart, cửa hàng bách hóa'),
+    ('4721', N'Bán lẻ lương thực trong các cửa hàng chuyên doanh', 0, 1,
+        N'bán gạo, ngũ cốc, bột mì, đậu đỗ'),
+    ('4722', N'Bán lẻ thực phẩm trong các cửa hàng chuyên doanh', 0, 1,
+        N'bán thịt, cá, hải sản, rau củ, trái cây, hoa quả, trứng, sữa'),
+    ('4723', N'Bán lẻ đồ uống trong các cửa hàng chuyên doanh', 0, 1,
+        N'bán bia, rượu, nước ngọt, nước suối, nước giải khát đóng chai'),
+    ('4724', N'Bán lẻ sản phẩm thuốc lá, thuốc lào trong các cửa hàng chuyên doanh', 1, 0,
+        N'bán thuốc lá, thuốc lào'),
+    ('4781', N'Bán lẻ lương thực, thực phẩm, đồ uống, thuốc lá, thuốc lào lưu động hoặc tại chợ', 0, 1,
+        N'bán hàng rong, gánh hàng, xe đẩy trái cây, bán rau ở chợ, sạp chợ, bán dạo'),
+    ('5610', N'Nhà hàng và các dịch vụ ăn uống phục vụ lưu động', 0, 1,
+        N'quán ăn, quán cơm, cơm gà, phở, bún, bún bò, mì quảng, bánh mì, bánh xèo, bánh căn, hủ tiếu, xe đẩy đồ ăn, ăn vặt, bánh tráng nướng, ốc'),
+    ('5621', N'Cung cấp dịch vụ ăn uống theo hợp đồng không thường xuyên với khách hàng', 0, 1,
+        N'nấu tiệc, nấu cỗ, đám cưới, tiệc lưu động, đãi tiệc'),
+    ('5629', N'Dịch vụ ăn uống khác', 0, 1,
+        N'suất ăn công nghiệp, cơm văn phòng theo hợp đồng, căng tin, bếp ăn tập thể'),
+    ('5630', N'Dịch vụ phục vụ đồ uống', 0, 1,
+        N'trà đá, cà phê, cafe, nước mía, sinh tố, trà sữa, nước ép, chè, quán nước, quán bia, giải khát');
 GO
 
 
@@ -3867,7 +3886,8 @@ INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES
     (N'20260919163132_AddOrderStorefrontAddressSnapshot', N'8.0.31'),
     (N'20261209090000_Form68HouseholdRegistrationData',   N'8.0.31'),
     (N'20261210090000_HouseholdEntryRoutesAndLocations',  N'8.0.31'),
-    (N'20261211090000_HouseholdProcedureSteps4To10',      N'8.0.31');
+    (N'20261211090000_HouseholdProcedureSteps4To10',      N'8.0.31'),
+    (N'20261211120000_BusinessLineKeywords',              N'8.0.31');
 GO
 
 

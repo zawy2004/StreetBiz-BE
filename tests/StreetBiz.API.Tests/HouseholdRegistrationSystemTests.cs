@@ -97,6 +97,23 @@ public sealed class HouseholdRegistrationSystemTests : IDisposable
             .Which.GetProperty("isConditional").GetBoolean().Should().BeTrue();
     }
 
+    [Fact]
+    public async Task The_business_line_picker_finds_a_line_by_an_everyday_word_and_returns_its_examples()
+    {
+        using var anonymous = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+
+        // "tra da" is nowhere in "Dịch vụ phục vụ đồ uống": only the keywords find it, accents ignored.
+        var byKeyword = await anonymous.GetFromJsonAsync<JsonElement>("/api/business-lines?query=tra da");
+        var all = await anonymous.GetFromJsonAsync<JsonElement>("/api/business-lines");
+
+        var line = byKeyword.EnumerateArray().Should().ContainSingle().Subject;
+        line.GetProperty("code").GetString().Should().Be("5630");
+        line.GetProperty("keywords").GetString().Should().Contain("cà phê");
+        // An empty query lists the whole catalogue, so the picker can open on a tap.
+        all.EnumerateArray().Select(l => l.GetProperty("code").GetString())
+            .Should().BeEquivalentTo(["4724", "5610", "5630"]);
+    }
+
     // ---------------------------------------------------------------- saving a draft
 
     [Fact]
@@ -334,7 +351,12 @@ public sealed class HouseholdRegistrationSystemTests : IDisposable
         });
         db.BusinessLineCatalog.AddRange(
             new BusinessLineCatalog { code = "5610", name = "Nhà hàng và các dịch vụ ăn uống phục vụ lưu động", is_food_related = true },
-            new BusinessLineCatalog { code = "4724", name = "Bán lẻ sản phẩm thuốc lá, thuốc lào trong các cửa hàng chuyên doanh", is_conditional = true });
+            new BusinessLineCatalog { code = "4724", name = "Bán lẻ sản phẩm thuốc lá, thuốc lào trong các cửa hàng chuyên doanh", is_conditional = true },
+            new BusinessLineCatalog
+            {
+                code = "5630", name = "Dịch vụ phục vụ đồ uống", is_food_related = true,
+                keywords = "trà đá, cà phê, nước mía, sinh tố",
+            });
         db.SaveChanges();
     }
 
