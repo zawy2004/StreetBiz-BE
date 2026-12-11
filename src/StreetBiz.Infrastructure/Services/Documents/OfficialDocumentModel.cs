@@ -2,7 +2,6 @@ using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
 using MigraDocCore.DocumentObjectModel;
-using PdfSharpCore.Utils;
 using SixLabors.ImageSharp.PixelFormats;
 using A = DocumentFormat.OpenXml.Drawing;
 using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
@@ -127,10 +126,10 @@ public sealed class OfficialDocumentModel
     #region PDF
     static OfficialDocumentModel()
     {
-        // PdfSharpCore reads pictures through ImageSharp.
-        if (MigraDocCore.DocumentObjectModel.MigraDoc.DocumentObjectModel.Shapes.ImageSource.ImageSourceImpl is null)
+        // PdfSharpCore reads pictures through ImageSharp; the stock loader targets ImageSharp 1 (see ImageSharp3ImageSource).
+        if (MigraDocCore.DocumentObjectModel.MigraDoc.DocumentObjectModel.Shapes.ImageSource.ImageSourceImpl is not ImageSharp3ImageSource)
         {
-            MigraDocCore.DocumentObjectModel.MigraDoc.DocumentObjectModel.Shapes.ImageSource.ImageSourceImpl = new ImageSharpImageSource<Rgba32>();
+            MigraDocCore.DocumentObjectModel.MigraDoc.DocumentObjectModel.Shapes.ImageSource.ImageSourceImpl = new ImageSharp3ImageSource();
         }
     }
 

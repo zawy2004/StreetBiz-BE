@@ -1030,7 +1030,8 @@ public sealed partial class WardComplianceServiceTests
         // Bước 5: reception names the items to add; only they are opened for editing.
         Assert.Contains("yêu cầu bổ sung", notice.body);
         Assert.Contains("Chỉ những nội dung này được mở để sửa", notice.body);
-        Assert.Single(verify.AuditLogs.Where(a => a.action == "ENROLLMENT_MORE_INFORMATION_REQUIRED" && a.entity_id == 2));
+        // Bước 5: from SUBMITTED the request for more papers is an incomplete reception.
+        Assert.Single(verify.AuditLogs.Where(a => a.action == "ENROLLMENT_RECEPTION_INCOMPLETE" && a.entity_id == 2));
     }
 
     [Fact]

@@ -73,17 +73,24 @@ internal static class IdentityClaims
                 db.Entry(claim).State = EntityState.Detached;
             }
 
-            var winners = await db.RegistrationIdentityClaims.AsNoTracking()
-                .Where(c => missing.Contains(c.id_number) && c.registration_id != registrationId)
-                .Select(c => c.registration_id)
-                .Distinct()
-                .ToListAsync(cancellationToken);
-            if (winners.Count == 0)
+            // The winner may still be committing when this request fails on the lock rather than the
+            // key (SQLite reports a busy file before the row is visible), so look again briefly.
+            for (var look = 0; look < 10; look++)
             {
-                throw;
+                var winners = await db.RegistrationIdentityClaims.AsNoTracking()
+                    .Where(c => missing.Contains(c.id_number) && c.registration_id != registrationId)
+                    .Select(c => c.registration_id)
+                    .Distinct()
+                    .ToListAsync(cancellationToken);
+                if (winners.Count > 0)
+                {
+                    return winners;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken);
             }
 
-            return winners;
+            throw;
         }
 
         return taken;

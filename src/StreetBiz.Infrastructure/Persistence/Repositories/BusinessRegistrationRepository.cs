@@ -82,9 +82,16 @@ public sealed class BusinessRegistrationRepository(
         {
             // UX_BusinessRegistrations_OneLivePerVendor: another request created the account's file first.
             dbContext.Entry(entity).State = EntityState.Detached;
-            if (await FindLiveRegistrationAsync(vendorId, cancellationToken) is { } liveId)
+            // The winner may still be committing (SQLite reports a busy file before its row is
+            // visible), so look for it a few times before giving up.
+            for (var look = 0; look < 10; look++)
             {
-                throw new ConflictException(string.Format(RegistrationMessages.VendorHasLiveRegistration, liveId));
+                if (await FindLiveRegistrationAsync(vendorId, cancellationToken) is { } liveId)
+                {
+                    throw new ConflictException(string.Format(RegistrationMessages.VendorHasLiveRegistration, liveId));
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken);
             }
 
             throw;

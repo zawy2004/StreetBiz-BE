@@ -226,7 +226,7 @@ public sealed class TaxRegistrationProcessor(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogWarning("Issuing {Kind} for registration {Id} failed ({ErrorType}).", kind, registrationId, ex.GetType().Name);
+                logger.LogWarning(ex, "Issuing {Kind} for registration {Id} failed ({ErrorType}).", kind, registrationId, ex.GetType().Name);
             }
         }
         if (vendorLevels is not null)

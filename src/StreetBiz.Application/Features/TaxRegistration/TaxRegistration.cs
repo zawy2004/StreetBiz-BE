@@ -132,7 +132,7 @@ public sealed class DownloadVendorRegistrationDocumentQueryHandler(IVendorContex
 #region Public: what the certificate's QR shows
 /// <summary>Only the code, the name, the business line, the ward and the status -- no personal data.</summary>
 public sealed record PublicHouseholdDto(
-    string HouseholdBusinessCode,
+    string Code,
     string Name,
     string? BusinessLine,
     string Ward,

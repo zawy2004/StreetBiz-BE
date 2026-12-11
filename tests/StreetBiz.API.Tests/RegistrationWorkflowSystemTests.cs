@@ -60,6 +60,13 @@ public sealed class RegistrationWorkflowSystemTests : IDisposable
         using (var db = NewContext())
         {
             db.Database.EnsureCreated();
+            // The two SQL Server views behind /api/community/vendors are not created by
+            // EnsureCreated; empty tables of the same shape stand in (as in CommunityVendorRepositoryTests).
+            db.Database.ExecuteSqlRaw("""
+                CREATE TABLE IF NOT EXISTS vw_PermitValidity (permit_id INTEGER, contract_id INTEGER, qr_payload TEXT, slot_id INTEGER,
+                  vendor_id INTEGER, start_date TEXT, end_date TEXT, permit_status TEXT, contract_status TEXT, effective_status TEXT);
+                CREATE TABLE IF NOT EXISTS vw_VendorRatings (vendor_id INTEGER, verified_count INTEGER, verified_rating TEXT, community_count INTEGER, community_rating TEXT);
+                """);
             Seed(db);
         }
 
@@ -158,8 +165,9 @@ public sealed class RegistrationWorkflowSystemTests : IDisposable
         download.Content.Headers.ContentType!.MediaType.Should().Be("application/pdf");
         var pdf = await download.Content.ReadAsByteArrayAsync();
         Encoding.ASCII.GetString(pdf, 0, 5).Should().Be("%PDF-");
-        // Vietnamese diacritics survive: the embedded font maps back to ộ, ư, ơ, đ, ấ.
-        PdfUnicode(pdf).Should().Contain(['ộ', 'ư', 'ơ', 'đ', 'ấ', 'Ộ']);
+        // Vietnamese diacritics survive: the embedded font maps back to ộ, ư, ơ, đ and the Ấ of "GIẤY"
+        // (the certificate's body has no lower-case ấ).
+        PdfUnicode(pdf).Should().Contain(['ộ', 'ư', 'ơ', 'đ', 'Ấ', 'Ộ']);
 
         // Another account never reads them.
         using var stranger = Client(11, "VENDOR");
@@ -663,6 +671,17 @@ public sealed class RegistrationWorkflowSystemTests : IDisposable
         using var leader = Client(Leader, "WARD_AUTHORITY");
         var id = await ActiveAsync(vendor, leader, "Cơm Cô Hoa");
         AddRentalContract(VendorUser, "ACTIVE");
+        using (var db = NewContext())
+        {
+            // An itinerant file gets no head office on approval; give it one place of business so
+            // the test sees termination close it (Bước 9 §3).
+            db.BusinessLocations.Add(new BusinessLocation
+            {
+                registration_id = id, address = OwnerAddress, ward_unit_id = Ward, location_status = "ACTIVE",
+                is_head_office = false, created_at = DateTime.UtcNow,
+            });
+            db.SaveChanges();
+        }
 
         using (var blocked = await vendor.PostAsJsonAsync($"/api/vendor/registrations/{id}/change-requests", new { kind = "TERMINATE", reason = "Nghỉ bán." }))
         {
@@ -682,7 +701,8 @@ public sealed class RegistrationWorkflowSystemTests : IDisposable
         var reg = check.BusinessRegistrations.AsNoTracking().Single(r => r.registration_id == id);
         reg.registration_status.Should().Be("TERMINATED");
         reg.terminated_at.Should().NotBeNull();
-        check.BusinessLocations.AsNoTracking().Where(l => l.registration_id == id).Should().OnlyContain(l => l.location_status == "CLOSED");
+        check.BusinessLocations.AsNoTracking().Where(l => l.registration_id == id).Should().NotBeEmpty()
+            .And.OnlyContain(l => l.location_status == "CLOSED");
         check.AuditLogs.AsNoTracking().Should().Contain(a => a.action == "REGISTRATION_TERMINATE" && a.entity_id == id);
     }
 

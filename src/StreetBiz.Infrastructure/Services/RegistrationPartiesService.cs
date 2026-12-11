@@ -143,13 +143,15 @@ public sealed class RegistrationPartiesService(
             await db.SaveChangesAsync(ct);
         }
 
-        return await ConsentsQuery(me).SingleAsync(c => c.RegistrationId == registrationId, ct);
+        return await ConsentsQuery(me, registrationId).SingleAsync(ct);
     }
 
-    private IQueryable<OwnerConsentRequestDto> ConsentsQuery(long owner) =>
+    // Filter before projecting: EF cannot translate a Where on a record built in the Select, and
+    // the nullable filer id must be compared as long? on both sides of the join.
+    private IQueryable<OwnerConsentRequestDto> ConsentsQuery(long owner, long? registrationId = null) =>
         from r in db.BusinessRegistrations.AsNoTracking()
-        where r.owner_account_id == owner
-        join u in db.UserAccounts.AsNoTracking() on r.filer_account_id equals u.user_id
+        where r.owner_account_id == owner && (registrationId == null || r.registration_id == registrationId)
+        join u in db.UserAccounts.AsNoTracking() on r.filer_account_id equals (long?)u.user_id
         orderby r.registration_id descending
         select new OwnerConsentRequestDto(
             r.registration_id, r.display_name, u.full_name ?? "Người nộp thay", r.filer_relationship, r.registration_status, r.owner_confirmed_at);

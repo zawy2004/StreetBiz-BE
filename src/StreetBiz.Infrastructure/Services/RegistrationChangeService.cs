@@ -198,9 +198,7 @@ public sealed class RegistrationChangeService(
         if (!request.Complete)
         {
             var reason = RequireReason(request.Reason);
-            await MoveAsync(row, ChangeStatuses.Submitted, ChangeStatuses.Rejected, set => set
-                .SetProperty(r => r.decided_at, now).SetProperty(r => r.decided_by, actor.UserId)
-                .SetProperty(r => r.decision_reason, reason), ct);
+            await MoveAsync(row, ChangeStatuses.Submitted, ChangeStatuses.Rejected, new ChangeDecisionStamp(now, actor.UserId, reason), ct);
             AddStep(row, ReviewSteps.Reception, actor.UserId, ReviewOutcomes.Incomplete, reason, now);
             await NotifyVendorAsync(row, $"{ChangeKinds.Label(row.kind)}: chưa được tiếp nhận", reason, ct);
             await db.SaveChangesAsync(ct);
@@ -264,7 +262,7 @@ public sealed class RegistrationChangeService(
         RequireRequestStatus(row, ChangeStatuses.Received);
         var opinion = Verdict(request.Opinion);
         var now = Now;
-        await MoveAsync(row, ChangeStatuses.Received, ChangeStatuses.PendingApproval, set => set, ct);
+        await MoveAsync(row, ChangeStatuses.Received, ChangeStatuses.PendingApproval, null, ct);
         AddStep(row, ReviewSteps.Review, actor.UserId, opinion, RequireReason(request.Reason), now);
         await db.SaveChangesAsync(ct);
         return await DtoAsync(row.id, actor, ct);
@@ -292,9 +290,7 @@ public sealed class RegistrationChangeService(
 
         var now = Now;
         var next = decision == ReviewOutcomes.Approve ? ChangeStatuses.Approved : ChangeStatuses.Rejected;
-        await MoveAsync(row, ChangeStatuses.PendingApproval, next, set => set
-            .SetProperty(r => r.decided_at, now).SetProperty(r => r.decided_by, actor.UserId)
-            .SetProperty(r => r.decision_reason, reason), ct);
+        await MoveAsync(row, ChangeStatuses.PendingApproval, next, new ChangeDecisionStamp(now, actor.UserId, reason), ct);
         AddStep(row, ReviewSteps.Decision, actor.UserId, decision, reason, now);
         await db.SaveChangesAsync(ct);
 
@@ -662,17 +658,33 @@ public sealed class RegistrationChangeService(
         RegistrationChangeRequest row,
         string from,
         string to,
-        Func<Microsoft.EntityFrameworkCore.Query.SetPropertyCalls<RegistrationChangeRequest>, Microsoft.EntityFrameworkCore.Query.SetPropertyCalls<RegistrationChangeRequest>> more,
+        ChangeDecisionStamp? decision,
         CancellationToken ct)
     {
-        var moved = await db.RegistrationChangeRequests.Where(r => r.id == row.id && r.status == from)
-            .ExecuteUpdateAsync(set => more(set.SetProperty(r => r.status, to)), ct);
+        // EF can only translate SetProperty chains written out in the expression itself, so the
+        // two shapes are spelled out rather than composed through a delegate.
+        var query = db.RegistrationChangeRequests.Where(r => r.id == row.id && r.status == from);
+        var moved = decision is { } d
+            ? await query.ExecuteUpdateAsync(set => set
+                .SetProperty(r => r.status, to)
+                .SetProperty(r => r.decided_at, d.At)
+                .SetProperty(r => r.decided_by, d.By)
+                .SetProperty(r => r.decision_reason, d.Reason), ct)
+            : await query.ExecuteUpdateAsync(set => set.SetProperty(r => r.status, to), ct);
         if (moved != 1)
         {
             throw new ConflictException(ChangeMessages.StatusChanged);
         }
         row.status = to;
+        if (decision is { } stamp)
+        {
+            row.decided_at = stamp.At;
+            row.decided_by = stamp.By;
+            row.decision_reason = stamp.Reason;
+        }
     }
+
+    private sealed record ChangeDecisionStamp(DateTime? At, long? By, string? Reason);
 
     private void AddStep(RegistrationChangeRequest row, string step, long officerId, string outcome, string? opinion, DateTime now) =>
         db.RegistrationReviews.Add(new RegistrationReview
