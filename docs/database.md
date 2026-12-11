@@ -86,7 +86,20 @@ BR-59). Stored as BCrypt work-factor-12 hashes.
 | 53 | `0905000105` | VENDOR | 10 | SUBMITTED with full evidence (registration 2): ready for the ward to decide |
 | 54 | `0905000106` | VENDOR | 11 | SUBMITTED with no evidence (registration 3): shows the approval blocker (BR-07) |
 | 55 | `0905000107` | VENDOR | 10 | MORE_INFORMATION_REQUIRED (registration 5) |
-| 56 | `0905000108` | VENDOR | 10 | DRAFT (registration 8) |
+| 56 | `0905000108` | VENDOR | 10 | DRAFT (registration 8). Vendor level 0 |
+| 26 | `0905100001` | VENDOR | 10 | Approved change of registration 21 (Bước 9). Vendor level 4 |
+| 27 | `0905100002` | VENDOR | 10 | Registration 22. Vendor level 5 |
+| 28 | `0905100003` | VENDOR | 10 | Change pending on registration 23 (Bước 9). Vendor level 3 |
+| 29 | `0905100004` | VENDOR | 10 | SUSPENDED registration 24 (Bước 9) |
+| 57 | `0983000004` | WARD_AUTHORITY | 10 | SPECIALIST function only (Bước 5) |
+| 58 | `0983000005` | WARD_AUTHORITY | 10 | RECEPTION function only (Bước 11) |
+| 59 | `0983000006` | WARD_AUTHORITY | 10 | APPROVER function only (Bước 11) |
+| 60–63 | `0905109001`..`0905109004` | VENDOR | 10 | No registration: one per end-to-end scenario 1–4 (Bước 11, [docs/testing/registration-e2e-scenarios.md](testing/registration-e2e-scenarios.md)) |
+
+Ward functions (`WardStaffFunctions`): `0983000001` holds RECEPTION, SPECIALIST and APPROVER;
+`0983000004`, `0983000005` and `0983000006` hold one each. Officers of the other wards have no row
+and hold all three. Vendor levels (`VendorLevels`): 0 `0905000108`, 1 `0905000104`, 2 `0905000101`,
+3 `0905000102` and `0905100003`, 4 `0905100001`, 5 `0905100002`.
 
 Registrations 1..8 and 10 cover every status in `CK_BusinessRegistrations_Status` except
 TERMINATED, so the ward queue, the vendor tracking list and every status chip have a live example

@@ -34,7 +34,7 @@ namespace StreetBiz.API.Tests;
 /// two officers, segregation of duties, the function guard (403) and the status guard (409), then
 /// the simulated tax gateway, the four official documents and the public QR lookup.
 /// </summary>
-public sealed class RegistrationWorkflowSystemTests : IDisposable
+public sealed partial class RegistrationWorkflowSystemTests : IDisposable
 {
     private const string Key = "test-only-signing-key-at-least-32-characters";
     private const int Ward = 1;
@@ -1032,7 +1032,8 @@ public sealed class RegistrationWorkflowSystemTests : IDisposable
         string? CurrentAddress = null, string? IdExpiryDate = null,
         bool? CommitDataSharing = null, bool? CommitEligibility = null, bool? CommitPremises = null,
         bool? CommitTruthful = null, bool? OcrConfirmed = null,
-        string? RegistrationForm = null, IReadOnlyList<MemberBody>? HouseholdMembers = null);
+        string? RegistrationForm = null, IReadOnlyList<MemberBody>? HouseholdMembers = null,
+        string? EntryRoute = null, bool? LowIncomeDeclared = null);
 
     private static RegistrationBody Complete(string name) => new(
         "ITINERANT", name, null, Ward, "1990-01-01", "FEMALE", "Việt Nam", "CCCD", OwnerAddress,

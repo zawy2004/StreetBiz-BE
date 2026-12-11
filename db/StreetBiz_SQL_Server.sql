@@ -18,7 +18,7 @@
    - Forward references (PaymentTransactions -> Orders) are added via
      ALTER TABLE at the end of the script to keep CREATE TABLE order
      dependency-clean top to bottom.
-   - This script creates structural/simple constraints only, plus six
+   - This script creates structural/simple constraints only, plus nine
      triggers and two views for rules that no CHECK constraint can express
      because they span rows, tables or time:
        TR_RentalContracts_NoOverlap          — one slot, one tenant at a time
@@ -28,6 +28,9 @@
        TR_RefundTransactions_NotMoreThanPaid — never refund more than came in
        TR_MenuItemPriceHistory_AppendOnly    — a posted price, once recorded, is
                                                never rewritten or removed
+       TR_RegistrationReviews_AppendOnly     — a recorded ward step is never rewritten
+       TR_RegistrationHistory_AppendOnly     — the certified versions stay as they were
+       TR_AuditLogs_AppendOnly               — audit rows are never changed (Bước 10)
        vw_PermitValidity                     — the only correct answer to
                                                "is this QR good right now",
                                                derived from permit AND contract
@@ -3863,7 +3866,8 @@ INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES
     (N'20260909122414_InitialBaseline',                   N'8.0.31'),
     (N'20260919163132_AddOrderStorefrontAddressSnapshot', N'8.0.31'),
     (N'20261209090000_Form68HouseholdRegistrationData',   N'8.0.31'),
-    (N'20261210090000_HouseholdEntryRoutesAndLocations',  N'8.0.31');
+    (N'20261210090000_HouseholdEntryRoutesAndLocations',  N'8.0.31'),
+    (N'20261211090000_HouseholdProcedureSteps4To10',      N'8.0.31');
 GO
 
 
@@ -3874,7 +3878,7 @@ GO
                                       UserAccounts, UserSessions,
                                       OtpChallenges, EmailVerifications,
                                       UserDevices)
-   2  Vendor Registration ........ 10 (Vendors, BusinessRegistrations,
+   2  Vendor Registration ........ 24 (Vendors, BusinessRegistrations,
                                       RegistrationEvidence,
                                       BusinessRegistrationHouseholdMembers,
                                       KycVerificationResults,
@@ -3882,7 +3886,17 @@ GO
                                       RegistrationBusinessLines,
                                       WardRegistrationPolicies,
                                       RegistrationIdentityClaims,
-                                      BusinessLocations)
+                                      BusinessLocations,
+                                      WorkingCalendarHolidays,
+                                      RegistrationReceiptCounters,
+                                      WardStaffFunctions, RegistrationReviews,
+                                      SupplementRequests, WardTaxOffices,
+                                      RegistrationDocuments,
+                                      RegistrationChangeRequests,
+                                      RegistrationHistory,
+                                      VendorLevelDefinitions, VendorLevels,
+                                      LevelEvents, SiteInspections,
+                                      PublicNotices)
    3  Sidewalk Slot & Rental ..... 14 (PricingZones, SidewalkSlots,
                                       SlotImages, ZoneFeeComponents, ZoneStreetSegments,
                                       StreetFeatures,
@@ -3891,17 +3905,21 @@ GO
                                       SlotTransferRequests, PermitScanLogs,
                                       RenewalRequests, AddressChangeRequests)
    4  Buyer Trust & Verification . 2  (VendorComments, VendorReports)
-   5  Fee, Penalty & Invoicing ... 14 (ViolationTypes, PenaltyFeeSchedules,
+   5  Fee, Penalty & Invoicing ... 17 (ViolationTypes, PenaltyFeeSchedules,
                                       WardCompliancePolicies, Violations,
                                       Penalties, ViolationExhibits, FeeSchedules,
                                       FeeScheduleItems, DepositRefunds,
                                       Invoices, PayeeAccounts,
                                       PaymentTransactions,
                                       PaymentCallbackEvents,
-                                      PenaltyPaymentReceipts)
-   6  Platform Admin & System .... 5  (FoodCategories, Notifications,
+                                      PenaltyPaymentReceipts,
+                                      PayeeAccountChangeRequests,
+                                      TreasuryStatementImports,
+                                      TreasuryStatementLines)
+   6  Platform Admin & System .... 7  (FoodCategories, Notifications,
                                       AuditLogs, AIAssistanceLogs,
-                                      ReportExports)
+                                      ReportExports, PersonalDataAccessLogs,
+                                      ConsentRecords)
                                       -- FoodCategories is shared with Phase 2 menus/search
    7  Phase 2 Marketplace ........ 18 (Storefronts, StorefrontBusinessHours,
                                       MenuItems, MenuItemPriceHistory,
@@ -3920,7 +3938,8 @@ GO
                                       TaxDeclarations, TaxReferrals,
                                       TaxAnnouncements)
    ------------------------------------------------------------
-   TOTAL: 81 tables (plus __EFMigrationsHistory), 6 triggers, 2 views
+   TOTAL: 101 tables (plus __EFMigrationsHistory), 9 triggers, 2 views
+   (counted on a database built from this file, 2026-12-11)
 
    Use-case coverage: the 70 Core and 31 Phase 2 use cases of the actor
    specification. AIAssistanceLogs backs AIC-01 (document check), AIC-02

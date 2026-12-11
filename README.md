@@ -148,6 +148,8 @@ The demo seed creates these accounts for a **local** database. Every password is
 > These passwords are public. A server built with the demo seed must change every one of them before
 > anyone else gets the link (see [docs/deploy-vps.md](docs/deploy-vps.md)); the production accounts do not use them.
 
+**By role**
+
 | Role | Phone |
 | --- | --- |
 | Platform administrator | `0900000001` |
@@ -156,6 +158,37 @@ The demo seed creates these accounts for a **local** database. Every password is
 | Vendor, registration awaiting review | `0905000105` |
 | Vendor with no registration yet (registration wizard) | `0905000103` |
 | Customer | `0905000201` |
+
+**By ward function** (registration procedure, Hải Châu, ward 10). A ward officer works the files
+through the functions held in `WardStaffFunctions`. An officer of another ward with no row holds
+all three.
+
+| Function | Phone | What it can do |
+| --- | --- | --- |
+| RECEPTION + SPECIALIST + APPROVER | `0983000001` | Every step |
+| RECEPTION only | `0983000005` | Receive or send back for supplements, assign a specialist, check a household authorisation |
+| SPECIALIST only | `0983000004` | Confirm identity against the original card, write the opinion, check authorisation, post-audit |
+| APPROVER only | `0983000006` | Assign, decide (approve / supplement / refuse), post-audit |
+
+**By vendor level** (vendor level ladder 0–5, `GET /api/vendor/level`)
+
+| Level | Name | Phone |
+| --- | --- | --- |
+| 0 | Tài khoản | `0905000108` |
+| 1 | Xác minh danh tính | `0905000104` |
+| 2 | Hồ sơ hộ kinh doanh đã duyệt | `0905000101` |
+| 3 | Đủ điều kiện thuê ô | `0905000102`, `0905100003` |
+| 4 | Đã kiểm tra thực địa | `0905100001` |
+| 5 | Uy tín | `0905100002` |
+
+**For the five end-to-end scenarios**: `0905109001` to `0905109004` are Hải Châu vendors with no
+registration, one per scenario 1–4. The steps are in
+[docs/testing/registration-e2e-scenarios.md](docs/testing/registration-e2e-scenarios.md).
+
+Every certificate, household code and sidewalk permit the demo issues is a simulation and prints
+"Bản mô phỏng phục vụ đồ án – không có giá trị pháp lý". Nothing connects to VNeID, the national
+population database, the business registration system or the tax system. payOS runs in its test
+environment only.
 
 The full list and the scenario behind it are in [docs/database.md](docs/database.md#demo-data).
 

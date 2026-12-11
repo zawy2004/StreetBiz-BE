@@ -3864,10 +3864,11 @@ BEGIN
         food_safety_commitment_at = COALESCE(food_safety_commitment_at, DATEADD(DAY, -30, SYSUTCDATETIME()))
     WHERE registration_id IN (10, 21, 22, 23);
 
-    -- Level 5: trading since 120 days ago.
+    -- Level 5: trading since 120 days ago (approved then; the level reads reviewed_at when no
+    -- certificate was issued in the system -- certificate_issued_at needs a certificate_number,
+    -- CK_BusinessRegistrations_Certificate).
     UPDATE BusinessRegistrations
-    SET reviewed_at = DATEADD(DAY, -120, SYSUTCDATETIME()),
-        certificate_issued_at = DATEADD(DAY, -120, SYSUTCDATETIME())
+    SET reviewed_at = DATEADD(DAY, -120, SYSUTCDATETIME())
     WHERE registration_id = 22;
 
     DECLARE @checklist NVARCHAR(200) = N'{"correctLocation":true,"correctBusinessLine":true,"hygiene":true,"walkwayClear":true}';
@@ -4015,6 +4016,46 @@ SET post_audit_status = N'PASSED', post_audit_selected_at = DATEADD(DAY, -8, SYS
     post_audit_by = 2, post_audit_at = DATEADD(DAY, -6, SYSUTCDATETIME()),
     post_audit_note = N'Đối chiếu thực tế khớp hồ sơ.'
 WHERE registration_id = 21 AND registration_status = 'APPROVED' AND post_audit_status IS NULL;
+GO
+
+
+/* ============================================================
+   Bước 11: accounts for demonstrating the five end-to-end scenarios
+   (docs/testing/registration-e2e-scenarios.md).
+   - 0983000005 holds RECEPTION only and 0983000006 holds APPROVER only (Hải Châu, ward 10), so
+     each function can be shown on its own. 0983000004 (SPECIALIST only) is seeded in Bước 5.
+   - 0905109001..0905109004 are vendors in Hải Châu with no registration yet: one per scenario
+     1-4 (one live file per account, HKD-03). Scenario 5 uses 0905000103 or any of them.
+   Same demo password as the other seeded accounts. Data only, no schema change.
+   ============================================================ */
+IF NOT EXISTS (SELECT 1 FROM UserAccounts WHERE phone_number IN (N'0983000005', N'0983000006', N'0905109001'))
+   AND NOT EXISTS (SELECT 1 FROM UserAccounts WHERE user_id BETWEEN 58 AND 63)
+   AND NOT EXISTS (SELECT 1 FROM Vendors WHERE vendor_id BETWEEN 45 AND 48)
+   AND EXISTS (SELECT 1 FROM UserAccounts WHERE user_id = 57 AND phone_number = N'0983000004')
+BEGIN
+    BEGIN TRAN;
+
+    SET IDENTITY_INSERT UserAccounts ON;
+    INSERT INTO UserAccounts
+        (user_id, phone_number, password_hash, full_name, role_code, ward_unit_id, account_status, phone_verified_at)
+    VALUES
+        (58, N'0983000005', N'$2a$12$JKEHknbT9p45.1ftBRU.tu8AydaqFuuPI4NTNUPRdnBbOlfviRTx2', N'Lê Thị Thu Hà',   N'WARD_AUTHORITY', 10, N'ACTIVE', SYSUTCDATETIME()),
+        (59, N'0983000006', N'$2a$12$JKEHknbT9p45.1ftBRU.tu8AydaqFuuPI4NTNUPRdnBbOlfviRTx2', N'Trần Văn Minh',   N'WARD_AUTHORITY', 10, N'ACTIVE', SYSUTCDATETIME()),
+        (60, N'0905109001', N'$2a$12$JKEHknbT9p45.1ftBRU.tu8AydaqFuuPI4NTNUPRdnBbOlfviRTx2', N'Nguyễn Văn An',   N'VENDOR',         10, N'ACTIVE', SYSUTCDATETIME()),
+        (61, N'0905109002', N'$2a$12$JKEHknbT9p45.1ftBRU.tu8AydaqFuuPI4NTNUPRdnBbOlfviRTx2', N'Trần Thị Bình',   N'VENDOR',         10, N'ACTIVE', SYSUTCDATETIME()),
+        (62, N'0905109003', N'$2a$12$JKEHknbT9p45.1ftBRU.tu8AydaqFuuPI4NTNUPRdnBbOlfviRTx2', N'Lê Văn Cường',    N'VENDOR',         10, N'ACTIVE', SYSUTCDATETIME()),
+        (63, N'0905109004', N'$2a$12$JKEHknbT9p45.1ftBRU.tu8AydaqFuuPI4NTNUPRdnBbOlfviRTx2', N'Phạm Thị Dung',   N'VENDOR',         10, N'ACTIVE', SYSUTCDATETIME());
+    SET IDENTITY_INSERT UserAccounts OFF;
+
+    SET IDENTITY_INSERT Vendors ON;
+    INSERT INTO Vendors (vendor_id, user_id) VALUES (45, 60), (46, 61), (47, 62), (48, 63);
+    SET IDENTITY_INSERT Vendors OFF;
+
+    INSERT INTO WardStaffFunctions (account_id, function_code, assigned_by)
+    VALUES (58, N'RECEPTION', 1), (59, N'APPROVER', 1);
+
+    COMMIT;
+END;
 GO
 
 
