@@ -31,6 +31,11 @@ public partial class AddressChangeRequest
 
     public DateTime created_at { get; set; }
 
+    /// <summary>The business location that moves; NULL on requests filed before locations existed.</summary>
+    public long? location_id { get; set; }
+
+    public virtual BusinessLocation? location { get; set; }
+
     public virtual UserAccount? UserAccount { get; set; }
 
     public virtual BusinessRegistration registration { get; set; } = null!;

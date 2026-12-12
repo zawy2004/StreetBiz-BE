@@ -19,7 +19,7 @@ namespace StreetBiz.Infrastructure.Tests;
 /// four instalments: paid, past due, due within the reminder window, and due later. Contract 2
 /// has no schedule yet. "Now" is 10:00 on 26/09/2026 in Đà Nẵng.
 /// </summary>
-public sealed class FinanceRepositoryTests
+public sealed partial class FinanceRepositoryTests
 {
     private const long Vendor = 10;
     private const long SupersededItem = 1;

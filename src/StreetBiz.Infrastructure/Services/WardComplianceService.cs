@@ -18,6 +18,7 @@ using StreetBiz.Application.Features.Finance;
 using StreetBiz.Application.Features.PenaltyReceipts;
 using StreetBiz.Application.Features.SidewalkSlots.GetSlotQuote;
 using StreetBiz.Application.Features.VendorKyc;
+using StreetBiz.Application.Features.DataProtection;
 using StreetBiz.Application.Features.WardCompliance;
 using StreetBiz.Application.Features.WardConfiguration;
 using StreetBiz.Application.Features.WardSlots;
@@ -27,7 +28,7 @@ using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
 
 namespace StreetBiz.Infrastructure.Services;
 
-public sealed class WardComplianceService(
+public sealed partial class WardComplianceService(
     StreetBizDbContext db,
     IPermitTokenService permitTokens,
     IAiComplianceService aiService,
@@ -35,7 +36,9 @@ public sealed class WardComplianceService(
     IAiAssistanceLogs aiLogs,
     TimeProvider clock,
     IRegistrationDocumentGenerator registrationDocuments,
-    DocumentCheckFailures documentCheckFailures)
+    DocumentCheckFailures documentCheckFailures,
+    Application.Features.TaxRegistration.IRegistrationOfficialDocuments? officialDocuments = null,
+    Application.Features.VendorLevels.IVendorLevelService? vendorLevels = null)
     : IWardComplianceService
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
@@ -150,7 +153,8 @@ public sealed class WardComplianceService(
         string? status,
         int page,
         CancellationToken ct,
-        string? vendorType = null)
+        string? vendorType = null,
+        bool assignedToMe = false)
     {
         var query = db.BusinessRegistrations.AsNoTracking()
             .Include(x => x.vendor).ThenInclude(v => v.user)
@@ -167,12 +171,22 @@ public sealed class WardComplianceService(
             query = query.Where(x => x.vendor_type == vendorType);
         }
 
+        if (assignedToMe)
+        {
+            // Bước 5: the specialist's tab -- files assigned to them (and old ones assigned to no one).
+            query = query.Where(x => x.assigned_to == actor.UserId || x.assigned_to == null);
+        }
+
+        var withWard = RegistrationStatuses.ActivePending;
         var offset = (page - 1) * 20;
         var today = TodayVn;
         var items = await query
             // The pending queue is worked oldest-first with fast-track files ahead (REG-06); history stays newest-first.
-            .OrderByDescending(x => x.fast_track_flag && (x.registration_status == RegistrationStatuses.Submitted || x.registration_status == RegistrationStatuses.UnderReview))
-            .ThenBy(x => (x.registration_status == RegistrationStatuses.Submitted || x.registration_status == RegistrationStatuses.UnderReview) ? x.created_at : DateTime.MaxValue)
+            // Bước 4: files with the ward first, the nearest "Hạn xử lý" first (received ones carry due_date).
+            .OrderByDescending(x => withWard.Contains(x.registration_status))
+            .ThenByDescending(x => x.fast_track_flag && withWard.Contains(x.registration_status))
+            .ThenBy(x => withWard.Contains(x.registration_status) ? (x.due_date ?? x.result_due_on ?? DateOnly.MaxValue) : DateOnly.MaxValue)
+            .ThenBy(x => withWard.Contains(x.registration_status) ? x.created_at : DateTime.MaxValue)
             .ThenByDescending(x => x.created_at)
             .Skip(offset)
             .Take(20)
@@ -180,7 +194,7 @@ public sealed class WardComplianceService(
                 Id(x.registration_id),
                 x.display_name,
                 x.vendor.user.full_name ?? x.display_name,
-                x.id_number,
+                PersonalData.MaskId(x.id_number),
                 x.vendor_type,
                 x.registration_status,
                 x.declared_address ?? "Chưa có địa chỉ",
@@ -188,13 +202,22 @@ public sealed class WardComplianceService(
                 x.fast_track_flag,
                 x.vendor_id,
                 x.submitted_at,
-                x.result_due_on,
-                x.result_due_on != null && x.result_due_on < today
-                    && (x.registration_status == RegistrationStatuses.Submitted
-                        || x.registration_status == RegistrationStatuses.UnderReview)))
+                x.due_date ?? x.result_due_on,
+                (x.due_date ?? x.result_due_on) != null && (x.due_date ?? x.result_due_on) < today
+                    && withWard.Contains(x.registration_status))
+            {
+                ReceiptNumber = x.receipt_number,
+                ReceivedAt = x.received_at,
+                AssignedTo = x.assigned_to,
+            })
             .ToListAsync(ct);
 
-        return items;
+        // The working days left are counted on the calendar (holidays included), not in SQL.
+        return items
+            .Select(i => i.ResultDueOn is { } due && RegistrationStatuses.IsWithWard(i.Status)
+                ? i with { WorkingDaysLeft = HkdProcedure.WorkingDaysLeft(today, due) }
+                : i)
+            .ToList();
     }
 
     public async Task<WardEnrollmentDetailDto> GetEnrollmentDetailAsync(
@@ -233,7 +256,7 @@ public sealed class WardComplianceService(
             Id(reg.registration_id),
             reg.display_name,
             ownerName,
-            reg.id_number,
+            PersonalData.MaskId(reg.id_number),
             reg.vendor_type,
             reg.registration_status,
             reg.declared_address ?? "",
@@ -252,7 +275,7 @@ public sealed class WardComplianceService(
                 reg.business_line, reg.business_line_code, reg.capital_amount, reg.labor_count, reg.planned_start_date),
             reg.food_safety_commitment_at,
             reg.HouseholdMembers.Select(m => new WardHouseholdMemberDto(
-                m.full_name, m.date_of_birth, m.id_number, m.relationship_to_owner, m.capital_contribution)).ToList(),
+                m.full_name, m.date_of_birth, PersonalData.MaskId(m.id_number), m.relationship_to_owner, m.capital_contribution)).ToList(),
             reg.identity_verified_at.HasValue,
             reg.identity_verified_at,
             reg.identity_verified_by?.ToString(CultureInfo.InvariantCulture),
@@ -263,7 +286,13 @@ public sealed class WardComplianceService(
                 && x.entity_type == StreetBiz.Application.Features.AiAssistance.AiLogEntities.Registration
                 && x.entity_id == reg.registration_id
                 && x.accepted == true, ct),
-            await ProcedureAsync(reg, ct));
+            await ProcedureAsync(reg, ct))
+        {
+            EntryRoute = reg.entry_route,
+            HouseholdBusinessCode = reg.household_business_code,
+            CertificateSource = reg.certificate_source,
+            ManagingTaxOffice = reg.managing_tax_office,
+        };
     }
 
     /// <summary>Where the file stands in the registration procedure (HkdProcedure), with every condition checked.</summary>
@@ -272,17 +301,25 @@ public sealed class WardComplianceService(
         var feeRecordedBy = reg.fee_recorded_by is { } recorderId
             ? await db.UserAccounts.AsNoTracking().Where(u => u.user_id == recorderId).Select(u => u.full_name).SingleOrDefaultAsync(ct)
             : null;
+        var due = reg.due_date ?? reg.result_due_on;
         return new WardEnrollmentProcedureDto(
-            reg.submitted_at is null ? null : HkdProcedure.ReceiptNumber(reg.registration_id, Math.Max(reg.filing_count, 1)),
+            reg.receipt_number
+                ?? (reg.submitted_at is null ? null : HkdProcedure.ReceiptNumber(reg.registration_id, Math.Max(reg.filing_count, 1))),
             reg.submitted_at,
-            reg.result_due_on,
-            HkdProcedure.IsOverdue(reg.registration_status, reg.result_due_on, TodayVn),
+            due,
+            HkdProcedure.IsOverdue(reg.registration_status, due, TodayVn),
             reg.fee_status is null || reg.fee_recorded_at is null
                 ? null
                 : new WardEnrollmentFeeDto(reg.fee_status, reg.fee_amount, reg.fee_receipt_number, reg.fee_recorded_at.Value, feeRecordedBy),
             reg.certificate_number,
             reg.certificate_issued_at,
-            await ProcedureChecksAsync(reg, ct));
+            await ProcedureChecksAsync(reg, ct))
+        {
+            ReceivedAt = reg.received_at,
+            WorkingDaysLeft = due is { } d && RegistrationStatuses.IsWithWard(reg.registration_status)
+                ? HkdProcedure.WorkingDaysLeft(TodayVn, d)
+                : null,
+        };
     }
 
     /// <summary>
@@ -295,8 +332,29 @@ public sealed class WardComplianceService(
         var present = await db.RegistrationEvidences.AsNoTracking()
             .Where(e => e.registration_id == reg.registration_id).Select(e => e.evidence_type).ToListAsync(ct);
         var members = await db.BusinessRegistrationHouseholdMembers.AsNoTracking()
-            .CountAsync(m => m.registration_id == reg.registration_id, ct);
-        var missing = EvidenceTypes.Missing(members, present);
+            .CountAsync(m => m.registration_id == reg.registration_id && !m.is_owner, ct);
+        var missing = EvidenceTypes.Missing(members, present, reg.entry_route).ToList();
+        if (EvidenceTypes.LacksHouseholdAuthorization(members, present, reg.entry_route))
+        {
+            missing.Add("văn bản ủy quyền hoặc biên bản họp thành viên hộ gia đình (HKD-10)");
+        }
+
+        // A household that already holds its certificate, or an exempt street vendor, goes through no
+        // issuing procedure: the name, line and fee checks do not apply to them (Bước 2).
+        if (!EntryRoutes.IssuesCertificate(reg.entry_route))
+        {
+            const string NotApplicable = "Không áp dụng: hồ sơ không đề nghị cấp Giấy chứng nhận đăng ký hộ kinh doanh.";
+            return
+            [
+                new("DOCUMENTS", "Thành phần hồ sơ đầy đủ", missing.Count == 0,
+                    missing.Count == 0 ? "Đủ giấy tờ theo lối vào đã chọn." : $"Còn thiếu: {string.Join(", ", missing)}."),
+                new("IDENTITY", "Đã đối chiếu giấy tờ tùy thân", reg.identity_verified_at is not null,
+                    reg.identity_verified_at is not null ? "Cán bộ đã xác nhận đối chiếu CCCD." : "Cán bộ chưa xác nhận đối chiếu CCCD."),
+                new("NAME", "Tên hộ kinh doanh không trùng trong phường", true, NotApplicable),
+                new("BUSINESS_LINE", "Ngành, nghề không thuộc danh mục cấm", true, NotApplicable),
+                new("FEE", "Đã nộp lệ phí đăng ký", true, NotApplicable),
+            ];
+        }
 
         var key = HkdProcedure.NameKey(reg.display_name);
         var namesInWard = await db.BusinessRegistrations.AsNoTracking()
@@ -341,9 +399,14 @@ public sealed class WardComplianceService(
         {
             throw new NotFoundException("Không tìm thấy hồ sơ đăng ký điểm bán tại địa bàn phường của bạn.");
         }
-        if (reg.registration_status is not (RegistrationStatuses.Submitted or RegistrationStatuses.UnderReview))
+        if (!RegistrationStatuses.IsWithWard(reg.registration_status))
         {
             throw new DomainRuleException("Chỉ ghi nhận lệ phí cho hồ sơ đang chờ xử lý.");
+        }
+        if (!EntryRoutes.IssuesCertificate(reg.entry_route))
+        {
+            throw new DomainRuleException(
+                "Hồ sơ này không thu lệ phí: hộ đã có Giấy chứng nhận, hoặc là người bán hàng rong không phải đăng ký.");
         }
 
         var now = Now;
@@ -379,6 +442,7 @@ public sealed class WardComplianceService(
         var reg = await db.BusinessRegistrations.AsNoTracking()
             .Include(x => x.vendor).ThenInclude(v => v.user)
             .Include(x => x.HouseholdMembers)
+            .Include(x => x.BusinessLines)
             .AsSplitQuery()
             .SingleOrDefaultAsync(x => x.registration_id == registrationId, ct);
 
@@ -399,7 +463,8 @@ public sealed class WardComplianceService(
             reg.registration_id,
             wardName,
             reg.vendor?.user?.full_name ?? reg.display_name,
-            reg.display_name,
+            // Mẫu số 1 prints the official "HỘ KINH DOANH …" name; a seller's file has only its own name.
+            reg.household_business_name ?? reg.display_name,
             reg.vendor_type,
             reg.declared_address,
             reg.registration_status,
@@ -420,9 +485,18 @@ public sealed class WardComplianceService(
             reg.planned_start_date,
             reg.food_safety_commitment_at,
             reg.HouseholdMembers.Select(m => new RegistrationDocumentHouseholdMember(
-                m.full_name, m.date_of_birth, m.id_number, m.relationship_to_owner, m.capital_contribution)).ToList(),
+                m.full_name, m.date_of_birth, m.id_number, m.relationship_to_owner, m.capital_contribution,
+                m.gender, m.nationality, m.ethnicity, m.permanent_address, m.current_address, m.is_owner)).ToList(),
             reg.reviewed_at,
-            reviewedByName);
+            reviewedByName,
+            new RegistrationDocumentForm68(
+                reg.registration_form, reg.vendor?.user?.phone_number, reg.vendor?.user?.email,
+                reg.business_name_foreign, reg.business_name_short, reg.hq_phone, reg.no_fixed_location,
+                reg.tax_notice_address, reg.vat_method,
+                reg.BusinessLines.OrderByDescending(l => l.is_main).ThenBy(l => l.line_id)
+                    .Select(l => new Application.Common.Models.RegistrationBusinessLine(l.line_code?.Trim(), l.line_name, l.is_main)).ToList(),
+                reg.capital_amount is { } capital and >= 0 ? VietnameseMoneyWords.Of(capital) : null,
+                reg.current_address));
 
         return await registrationDocuments.GenerateAsync(data, format, ct);
     }
@@ -442,15 +516,31 @@ public sealed class WardComplianceService(
         }
 
         // Confirming identity only makes sense for a file still open for review.
-        if (reg.registration_status is not (RegistrationStatuses.Submitted or RegistrationStatuses.UnderReview))
+        if (!RegistrationStatuses.IsWithWard(reg.registration_status))
         {
             throw new DomainRuleException(string.Format(
                 RegMessages.IllegalTransition, reg.registration_status, RegistrationStatuses.UnderReview));
         }
 
+        // Bước 5: a reception or specialist task; the approver relies on it, never does it.
+        var functions = await FunctionsOfAsync(db, actor.UserId, ct);
+        if (!functions.Contains(WardFunctions.Reception) && !functions.Contains(WardFunctions.Specialist))
+        {
+            throw new ForbiddenException(RegistrationWorkflowMessages.NeedsIdentityFunction);
+        }
+
         reg.identity_verified_by = actor.UserId;
         reg.identity_verified_at = Now;
         reg.identity_verification_note = request.Note.Trim();
+        db.RegistrationReviews.Add(new RegistrationReview
+        {
+            registration_id = reg.registration_id,
+            step = ReviewSteps.Identity,
+            officer_id = actor.UserId,
+            outcome = ReviewOutcomes.IdentityConfirmed,
+            opinion = reg.identity_verification_note,
+            created_at = reg.identity_verified_at.Value,
+        });
 
         // Audit Log [BR-46]: this confirmation is what actually satisfies BR-41's human-in-
         // the-loop requirement for the APPROVE decision, so it must be independently auditable.
@@ -465,6 +555,10 @@ public sealed class WardComplianceService(
         });
 
         await db.SaveChangesAsync(ct);
+        if (vendorLevels is not null)
+        {
+            await vendorLevels.RecalculateAsync(reg.vendor_id, "IDENTITY_VERIFIED", actor.UserId, ct);
+        }
         return await GetEnrollmentDetailAsync(actor, registrationId, ct);
     }
 
@@ -494,6 +588,11 @@ public sealed class WardComplianceService(
         return new FastTrackCheckDto(criteria.All(c => c.Passed), criteria);
     }
 
+    /// <summary>
+    /// "Nhận xử lý": a SUBMITTED file is received first (reception), then the officer takes it for
+    /// review themselves (RECEIVED -> UNDER_REVIEW, assigned to them). Taking a file already under
+    /// review is not an error.
+    /// </summary>
     public async Task<WardEnrollmentDetailDto> ClaimEnrollmentAsync(
         WardActor actor,
         long registrationId,
@@ -507,42 +606,67 @@ public sealed class WardComplianceService(
             throw new NotFoundException("Không tìm thấy hồ sơ đăng ký điểm bán tại địa bàn phường của bạn.");
         }
 
-        if (reg.registration_status == RegistrationStatuses.UnderReview)
+        if (reg.registration_status is RegistrationStatuses.UnderReview or RegistrationStatuses.PendingApproval)
         {
-            // Idempotent: re-opening a file this ward already claimed is not an error.
             return await GetEnrollmentDetailAsync(actor, registrationId, ct);
         }
 
-        if (!RegistrationStatuses.CanTransition(reg.registration_status, RegistrationStatuses.UnderReview))
+        if (reg.registration_status is not (RegistrationStatuses.Submitted or RegistrationStatuses.Received))
         {
             throw new DomainRuleException(string.Format(
                 RegMessages.IllegalTransition, reg.registration_status, RegistrationStatuses.UnderReview));
         }
 
-        var now = Now;
-        var claimed = await db.BusinessRegistrations
-            .Where(x => x.registration_id == registrationId && x.registration_status == RegistrationStatuses.Submitted)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.registration_status, RegistrationStatuses.UnderReview)
-                .SetProperty(x => x.updated_at, now), ct);
-        if (claimed != 1)
+        var functions = await FunctionsOfAsync(db, actor.UserId, ct);
+        if (reg.registration_status == RegistrationStatuses.Submitted)
         {
-            throw new ConflictException(RegMessages.ConcurrentChange);
+            await ReceiveCoreAsync(actor, registrationId,
+                new ReceiveRegistrationRequest(true, null, null, RegistrationStatuses.Submitted), ct);
+            if (!functions.Contains(WardFunctions.Specialist))
+            {
+                return await GetEnrollmentDetailAsync(actor, registrationId, ct);
+            }
         }
 
-        // The row changed behind the change tracker's back; drop stale copies so the detail re-read is fresh.
-        db.ChangeTracker.Clear();
+        await AssignCoreAsync(actor, registrationId,
+            new AssignRegistrationRequest(actor.UserId, RegistrationStatuses.Received), ct);
+        return await GetEnrollmentDetailAsync(actor, registrationId, ct);
+    }
 
-        db.AuditLogs.Add(new AuditLog
+    /// <summary>
+    /// Bước 4: the ward receives a filed registration (SUBMITTED → RECEIVED): it gets its receipt
+    /// number and due day, and the household is told. Receiving it again is not an error.
+    /// </summary>
+    public async Task<WardEnrollmentDetailDto> ReceiveEnrollmentAsync(
+        WardActor actor, long registrationId, CancellationToken ct)
+    {
+        var reg = await db.BusinessRegistrations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.registration_id == registrationId, ct);
+        if (reg is null || reg.ward_unit_id != actor.WardId || reg.registration_status == RegistrationStatuses.Draft)
         {
-            actor_user_id = actor.UserId,
-            action = "ENROLLMENT_UNDER_REVIEW",
-            entity_type = "BusinessRegistration",
-            entity_id = registrationId,
-            details = $"Cán bộ {actor.Name} nhận xử lý hồ sơ.",
-            created_at = now
-        });
-        await db.SaveChangesAsync(ct);
+            throw new NotFoundException("Không tìm thấy hồ sơ đăng ký điểm bán tại địa bàn phường của bạn.");
+        }
+        if (reg.receipt_number is null)
+        {
+            try
+            {
+                await ReceiveCoreAsync(actor, registrationId,
+                    new ReceiveRegistrationRequest(true, null, null, reg.registration_status), ct);
+            }
+            catch (ConflictException)
+            {
+                // Another desk received it at the same moment: that receipt stands.
+                var now = await db.BusinessRegistrations.AsNoTracking()
+                    .Where(x => x.registration_id == registrationId)
+                    .Select(x => x.receipt_number)
+                    .SingleAsync(ct);
+                if (now is null)
+                {
+                    throw;
+                }
+            }
+        }
+        db.ChangeTracker.Clear();
         return await GetEnrollmentDetailAsync(actor, registrationId, ct);
     }
 
@@ -702,6 +826,9 @@ public sealed class WardComplianceService(
         if (changed)
         {
             await db.SaveChangesAsync(ct);
+            // A number read off the card now holds the person's place (BR-06). Best effort: if another
+            // live file holds it, the officer sees HKD-03 when approving instead of a failed check here.
+            await Persistence.Repositories.IdentityClaims.SyncAsync(db, reg.registration_id, ct);
         }
 
         return result;
@@ -758,173 +885,51 @@ public sealed class WardComplianceService(
         }
     }
 
+    /// <summary>
+    /// The one-officer decision from before Bước 5, mapped onto reception -> assignment -> review ->
+    /// decision (WardComplianceService.Workflow): the officer takes every step their functions allow.
+    /// </summary>
     public async Task<WardEnrollmentDetailDto> DecideEnrollmentAsync(
         WardActor actor,
         long registrationId,
         WardEnrollmentDecision decision,
         CancellationToken ct)
     {
-        // AsNoTracking: the status is written with a conditional UPDATE below, and the detail re-read
-        // at the end must see that write rather than a stale tracked copy.
-        var reg = await db.BusinessRegistrations.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.registration_id == registrationId, ct);
-
-        if (reg is null || reg.ward_unit_id != actor.WardId || reg.registration_status == RegistrationStatuses.Draft)
-        {
-            throw new NotFoundException("Không tìm thấy hồ sơ đăng ký điểm bán tại địa bàn phường của bạn.");
-        }
-
-        if (!string.Equals(reg.registration_status, decision.ExpectedStatus, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ConflictException("Hồ sơ đã được xử lý hoặc thay đổi trạng thái trước đó. Vui lòng tải lại.");
-        }
-
-        var newStatus = decision.Decision.ToUpperInvariant() switch
-        {
-            "APPROVE" => RegistrationStatuses.Approved,
-            "REJECT" => RegistrationStatuses.Rejected,
-            "MORE_INFO" => RegistrationStatuses.MoreInformationRequired,
-            _ => throw new DomainRuleException("Quyết định không hợp lệ.")
-        };
-
-        // One legal-moves table for vendor and ward alike: a withdrawn, rejected or draft file
-        // cannot be approved, and a verdict cannot be flipped after the fact.
-        if (!RegistrationStatuses.CanTransition(reg.registration_status, newStatus))
-        {
-            throw new DomainRuleException(
-                string.Format(RegMessages.IllegalTransition, reg.registration_status, newStatus));
-        }
-
-        if (newStatus == RegistrationStatuses.Approved)
-        {
-            // BR-41 KYC gate: AI-OCR (id_number/AiComplianceService) only reads and self-compares
-            // an uploaded photo -- it never queries the Bo Cong an/CSDL quoc gia ve dan cu -- so it
-            // cannot by itself prove the applicant is who they claim. An officer must have called
-            // ConfirmIdentityAsync first; only then may APPROVE proceed.
-            if (reg.identity_verified_at is null)
-            {
-                throw new DomainRuleException(RegMessages.IdentityVerificationRequiredForApproval);
-            }
-
-            // BR-07: the server, not the browser, decides that the required documents are on file.
-            var present = await db.RegistrationEvidences.AsNoTracking()
-                .Where(e => e.registration_id == registrationId)
-                .Select(e => e.evidence_type)
-                .ToListAsync(ct);
-            var memberCount = await db.BusinessRegistrationHouseholdMembers.AsNoTracking()
-                .CountAsync(m => m.registration_id == registrationId, ct);
-            var missing = EvidenceTypes.Missing(memberCount, present);
-            if (missing.Count > 0)
-            {
-                throw new DomainRuleException(
-                    string.Format(RegMessages.MissingRequiredEvidence, string.Join(", ", missing)));
-            }
-
-            // Step 2 of the procedure: the name, the business line and the fee.
-            var failed = (await ProcedureChecksAsync(reg, ct))
-                .Where(c => !c.Passed && c.Key is "NAME" or "BUSINESS_LINE" or "FEE")
-                .ToList();
-            if (failed.Count > 0)
-            {
-                throw new DomainRuleException(
-                    "Chưa đủ điều kiện cấp Giấy chứng nhận đăng ký hộ kinh doanh: "
-                    + string.Join(" ", failed.Select(c => c.Detail)));
-            }
-
-            // One household business per person: the owner and every member must not already stand
-            // in another account's approved household business. The officer may see which file.
-            var identities = await HouseholdIdentityConflicts.IdentitiesOfAsync(db, registrationId, ct);
-            if (identities is not null)
-            {
-                var taken = await HouseholdIdentityConflicts.FindAsync(
-                    db, identities.VendorId, identities.All, HouseholdIdentityConflicts.ApprovedOnly, ct);
-                if (taken.Count > 0)
-                {
-                    throw new DomainRuleException(string.Format(
-                        RegMessages.OneHouseholdPerPersonApprovalBlocked,
-                        string.Join(", ", taken.Select(id => $"#{id}"))));
-                }
-            }
-        }
-
-        var now = Now;
-        var reason = decision.Reason.Trim();
-        var expected = reg.registration_status;
-        // Step 3: approval issues the household business registration certificate.
-        var approved = newStatus == RegistrationStatuses.Approved;
-        var certificate = approved ? HkdProcedure.CertificateNumber(reg.ward_unit_id, reg.registration_id) : null;
-        DateTime? certificateIssuedAt = approved ? now : null;
-
-        // Conditional write: if the vendor withdrew or edited the file after this officer opened
-        // it, the status no longer matches and the decision is refused instead of overwriting.
-        var updated = await db.BusinessRegistrations
-            .Where(x => x.registration_id == registrationId && x.registration_status == expected)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.registration_status, newStatus)
-                .SetProperty(x => x.reviewed_by, actor.UserId)
-                .SetProperty(x => x.reviewed_at, now)
-                .SetProperty(x => x.review_decision_reason, reason)
-                .SetProperty(x => x.certificate_number, certificate)
-                .SetProperty(x => x.certificate_issued_at, certificateIssuedAt)
-                .SetProperty(x => x.updated_at, now), ct);
-        if (updated != 1)
-        {
-            throw new ConflictException(RegMessages.ConcurrentChange);
-        }
-
-        // The row changed behind the change tracker's back; drop stale copies so the detail re-read is fresh.
+        await DecideThroughStepsAsync(actor, registrationId, decision, ct);
         db.ChangeTracker.Clear();
-
-        // Audit Log [BR-46]
-        db.AuditLogs.Add(new AuditLog
-        {
-            actor_user_id = actor.UserId,
-            action = $"ENROLLMENT_{newStatus}",
-            entity_type = "BusinessRegistration",
-            entity_id = reg.registration_id,
-            details = $"Cán bộ {actor.Name} quyết định: {newStatus}. Lý do: {reason}",
-            created_at = now
-        });
-
-        var vendorUser = await db.Vendors.AsNoTracking()
-            .Where(v => v.vendor_id == reg.vendor_id)
-            .Select(v => v.user_id)
-            .FirstOrDefaultAsync(ct);
-
-        if (vendorUser > 0)
-        {
-            db.Notifications.Add(new Notification
-            {
-                user_id = vendorUser,
-                notification_type = "ENROLLMENT_STATUS_UPDATE",
-                title = newStatus switch
-                {
-                    RegistrationStatuses.Approved => "Đã cấp Giấy chứng nhận đăng ký hộ kinh doanh",
-                    // WARD-06: say plainly that the file is waiting on the vendor, not just "updated".
-                    RegistrationStatuses.MoreInformationRequired => "Hồ sơ điểm bán cần bổ sung",
-                    _ => "Hồ sơ đăng ký hộ kinh doanh bị từ chối",
-                },
-                body = newStatus switch
-                {
-                    RegistrationStatuses.Approved =>
-                        $"Hộ kinh doanh '{reg.display_name}' đã được cấp Giấy chứng nhận đăng ký hộ kinh doanh số {certificate}. " +
-                        "Tải giấy chứng nhận trong chi tiết hồ sơ; liên hệ cơ quan thuế để kê khai, nộp thuế và treo biển hiệu tại địa điểm kinh doanh.",
-                    RegistrationStatuses.MoreInformationRequired =>
-                        $"UBND Phường yêu cầu bổ sung hồ sơ '{reg.display_name}': {decision.Reason.Trim()}. " +
-                        "Hãy cập nhật và nộp lại hồ sơ để Phường xét tiếp. Thông báo bằng văn bản có trong chi tiết hồ sơ.",
-                    _ => $"UBND Phường từ chối hồ sơ '{reg.display_name}': {decision.Reason.Trim()}. Thông báo bằng văn bản có trong chi tiết hồ sơ.",
-                },
-                related_entity_type = "BusinessRegistration",
-                related_entity_id = reg.registration_id,
-                is_read = false,
-                sent_at = Now
-            });
-        }
-
-        await db.SaveChangesAsync(ct);
         return await GetEnrollmentDetailAsync(actor, registrationId, ct);
     }
     #endregion
+
+    /// <summary>
+    /// A confirmed household that trades at its registered address gets that address as its first
+    /// business location, ACTIVE (Bước 2): adjacent slots and address changes then refer to it.
+    /// </summary>
+    internal static async Task AddHeadOfficeAsync(StreetBizDbContext db, BusinessRegistration reg, long officerUserId, DateTime now, CancellationToken ct)
+    {
+        if (reg.vendor_type != VendorTypes.FixedStorefront || string.IsNullOrWhiteSpace(reg.declared_address)
+            || !EntryRoutes.IsHousehold(reg.entry_route)
+            || await db.BusinessLocations.AnyAsync(l => l.registration_id == reg.registration_id && l.is_head_office, ct))
+        {
+            return;
+        }
+
+        db.BusinessLocations.Add(new BusinessLocation
+        {
+            registration_id = reg.registration_id,
+            address = reg.declared_address,
+            ward_unit_id = reg.ward_unit_id,
+            latitude = reg.address_latitude,
+            longitude = reg.address_longitude,
+            location_status = LocationStatuses.Active,
+            is_head_office = true,
+            reviewed_by = officerUserId,
+            reviewed_at = now,
+            review_decision_reason = "Trụ sở hộ kinh doanh, xác nhận cùng hồ sơ.",
+            created_at = now,
+        });
+        await db.SaveChangesAsync(ct);
+    }
 
     #region Rental Applications & Temporary Usage Permits
     public async Task<IReadOnlyList<WardRentalApplicationListItemDto>> ListRentalApplicationsAsync(
@@ -3661,7 +3666,7 @@ public sealed class WardComplianceService(
         var pending = await db.BusinessRegistrations.AsNoTracking()
             .Include(x => x.RegistrationEvidences)
             .Where(x => x.ward_unit_id == actor.WardId
-                && (x.registration_status == "SUBMITTED" || x.registration_status == "UNDER_REVIEW"))
+                && RegistrationStatuses.ActivePending.Contains(x.registration_status))
             .Select(x => new
             {
                 x.registration_id,

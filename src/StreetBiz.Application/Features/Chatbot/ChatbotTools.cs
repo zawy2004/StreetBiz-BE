@@ -1457,7 +1457,8 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
 
     private static string StatusLabel(string value) => value switch
     {
-        "PENDING" => "Chờ xử lý", "SUBMITTED" => "Đã gửi", "UNDER_REVIEW" => "Đang xem xét",
+        "PENDING" => "Chờ xử lý", "SUBMITTED" => "Đã gửi", "RECEIVED" => "Đã tiếp nhận", "UNDER_REVIEW" => "Đang xem xét",
+        "AWAITING_TAX_CODE" => "Đang cấp mã số",
         "MORE_INFORMATION_REQUIRED" => "Cần bổ sung", "WITHDRAWN" => "Đã rút", "WAIVED" => "Được miễn",
         "APPROVED" => "Đã duyệt", "REJECTED" => "Đã từ chối", "NEEDS_REVISION" => "Cần bổ sung",
         "DRAFT" => "Bản nháp", "ACTIVE" => "Đang hiệu lực", "EXPIRED" => "Đã hết hạn",
@@ -1472,7 +1473,7 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
         "IN_REVIEW" => "Đang xem xét", "HIDDEN" => "Đã ẩn", "REMOVED" => "Đã gỡ",
         "PENDING_PAYMENT" => "Chờ thanh toán", "PLACED" => "Mới đặt", "ACCEPTED" => "Quầy đã nhận",
         "PREPARING" => "Đang chuẩn bị", "READY_FOR_PICKUP" => "Sẵn sàng để lấy", "COMPLETED" => "Hoàn tất",
-        "PENDING_APPROVAL" => "Chờ duyệt", "APPEALED" => "Đã giải trình", "CLOSED" => "Đã đóng",
+        "PENDING_APPROVAL" => "Chờ phê duyệt", "APPEALED" => "Đã giải trình", "CLOSED" => "Đã đóng",
         "PENDING_SANCTION" => "Chờ quyết định xử phạt",
         _ => value,
     };
@@ -1496,5 +1497,5 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
         return new[] { " cho xu ly ", " dang cho ", " chua xu ly ", " cho duyet ", " ton dong ", " can xu ly ", " duyet giup ", " hay duyet ", " tu choi giup ", " duyet ho " }.Any(q.Contains);
     }
 
-    public static bool IsPending(string? status) => status is "PENDING" or "SUBMITTED" or "UNDER_REVIEW" or "PENDING_APPROVAL" or "IN_REVIEW";
+    public static bool IsPending(string? status) => status is "PENDING" or "SUBMITTED" or "RECEIVED" or "UNDER_REVIEW" or "PENDING_APPROVAL" or "AWAITING_TAX_CODE" or "IN_REVIEW";
 }

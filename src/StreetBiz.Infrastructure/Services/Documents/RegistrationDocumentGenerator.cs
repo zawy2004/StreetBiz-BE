@@ -1,53 +1,150 @@
+using System.Globalization;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
 using StreetBiz.Application.Common.Models;
+using StreetBiz.Application.Common.Security;
 using static StreetBiz.Infrastructure.Services.Documents.OfficialDocumentBuilder;
 
 namespace StreetBiz.Infrastructure.Services.Documents;
 
 /// <summary>
-/// Builds Mẫu số 01 (Phụ lục II, Thông tư 68/2025/TT-BTC -- "GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH
-/// DOANH") as either .docx or .pdf, composed from scratch (not by editing the government-supplied
-/// binary -- see the note on WardComplianceService.BuildBienBanDocx for why) so the section order
-/// and field labels below mirror that template's numbered items 1-7 verbatim, minus its numbered
-/// footnotes (usage instructions for someone filling the paper form by hand, not relevant to an
-/// already-filled record) and minus items this project doesn't collect (registration-tax address,
-/// VAT method, website/fax) since REG only tracks what Mẫu số 01 needs for a sidewalk vendor.
+/// Builds Mẫu số 1 (Phụ lục II, Thông tư 68/2025/TT-BTC -- "GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH DOANH")
+/// as .docx or .pdf, composed from scratch in the form's layout: quốc hiệu, kính gửi, the owner,
+/// the seven numbered sections (name, premises, the business-lines table, capital in figures and
+/// words, tax registration 5.1–5.4, who registers, the 10-column members table), the four
+/// commitments and the owner's signature. The content is laid out once (<see cref="Lines"/>) and
+/// rendered twice, so the .docx and the .pdf never disagree. Wording: <see cref="Form68Text"/>.
+/// Every copy carries <see cref="Form68Text.SimulationNotice"/>.
 /// </summary>
 public sealed class RegistrationDocumentGenerator : IRegistrationDocumentGenerator
 {
+    private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
+    private const string Blank = "……………………………………";
+
     public Task<(byte[] Content, string FileName)> GenerateAsync(
         RegistrationDocumentData data, string format, CancellationToken ct)
     {
         var fileBase = $"DangKyHKD_{data.RegistrationId}";
+        var blocks = Lines(data, DateTime.UtcNow);
         return format == "pdf"
-            ? Task.FromResult<(byte[], string)>((BuildPdf(data), $"{fileBase}.pdf"))
-            : Task.FromResult<(byte[], string)>((BuildDocx(data), $"{fileBase}.docx"));
+            ? Task.FromResult<(byte[], string)>((BuildPdf(blocks, data), $"{fileBase}.pdf"))
+            : Task.FromResult<(byte[], string)>((BuildDocx(blocks, data), $"{fileBase}.docx"));
     }
 
     private static bool IsApproved(RegistrationDocumentData d) => d.RegistrationStatus == "APPROVED";
 
-    /// <summary>The template's "……, ngày … tháng … năm ……" line -- the date this printed copy
-    /// was produced, in Vietnam local time. The place is the pilot city (AGENTS.md: Da Nang
-    /// pilot); the template's own place field is the province/city, not the ward, which is
-    /// already named separately in "Kính gửi:".</summary>
-    private static string PlaceAndDateLine()
+    // ---- The form's content, once ----
+
+    /// <summary>A paragraph, or a ruled table with a header row.</summary>
+    internal abstract record Block;
+    internal sealed record Para(string Text, bool Bold = false, bool Italic = false, bool Center = false, bool Right = false) : Block;
+    internal sealed record Grid(string[] Headers, IReadOnlyList<string[]> Rows, double[] WidthsCm) : Block;
+    internal sealed record Gap : Block;
+
+    /// <summary>Mẫu số 1 from top to bottom, below the petition header and above the signature.</summary>
+    internal static IReadOnlyList<Block> Lines(RegistrationDocumentData d, DateTime nowUtc)
     {
-        var nowVn = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
-            TimeZoneInfo.CreateCustomTimeZone("Asia/Ho_Chi_Minh", TimeSpan.FromHours(7), "Asia/Ho_Chi_Minh", "Asia/Ho_Chi_Minh"));
-        return $"Đà Nẵng, ngày {nowVn.Day} tháng {nowVn.Month} năm {nowVn.Year}";
+        var f = d.Form68;
+        var household = f?.RegistrationForm == RegistrationForms.Household;
+        var noFixedLocation = f?.NoFixedLocation ?? d.VendorType == VendorTypes.Itinerant;
+        var nowVn = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc), BusinessCalendar.TimeZone);
+        var b = new List<Block>
+        {
+            new Para($"Đà Nẵng, ngày {nowVn.Day} tháng {nowVn.Month} năm {nowVn.Year}", Italic: true, Right: true),
+            new Gap(),
+            new Para(Form68Text.Title, Bold: true, Center: true),
+            new Para($"Kính gửi: {Authority(d.WardName)}", Center: true),
+            new Gap(),
+            new Para($"Tôi là (ghi họ tên bằng chữ in hoa): {d.OwnerFullName.ToUpper(Vi)}"),
+            new Para($"Sinh ngày: {Date(d.OwnerDateOfBirth)}    Giới tính: {Gender(d.OwnerGender)}"),
+            // Mẫu số 1 asks for the personal identification number; a file filed before it with a
+            // passport keeps what was declared.
+            new Para(d.IdType == "PASSPORT" ? $"Số hộ chiếu: {Or(d.IdNumber)}" : $"Số định danh cá nhân: {Or(d.IdNumber)}"),
+            new Para($"Điện thoại: {Or(f?.OwnerPhone)}    Thư điện tử: {Or(f?.OwnerEmail)}"),
+            new Para($"Dân tộc: {Or(d.OwnerEthnicity)}    Quốc tịch: {Or(d.OwnerNationality)}"),
+            new Para($"Nơi thường trú: {Or(d.PermanentAddress)}"),
+            new Para($"Nơi ở hiện tại: {Or(f?.CurrentAddress ?? d.ContactAddress ?? d.PermanentAddress)}"),
+            new Gap(),
+            new Para(Form68Text.Intro, Bold: true),
+
+            new Para($"{Form68Text.Section1}:", Bold: true),
+            new Para($"Tên hộ kinh doanh viết bằng tiếng Việt (ghi bằng chữ in hoa): {d.DisplayName.ToUpper(Vi)}"),
+            new Para($"Tên hộ kinh doanh viết bằng tiếng nước ngoài (nếu có): {Or(f?.BusinessNameForeign, "")}"),
+            new Para($"Tên hộ kinh doanh viết tắt (nếu có): {Or(f?.BusinessNameShort, "")}"),
+
+            new Para($"{Form68Text.Section2}:", Bold: true),
+            new Para($"Địa chỉ: {Or(d.DeclaredAddress)}"),
+            new Para($"Điện thoại: {Or(f?.HqPhone ?? f?.OwnerPhone)}"),
+            new Para($"{(noFixedLocation ? "[X]" : "[ ]")} Không kinh doanh tại trụ sở"),
+
+            new Para($"{Form68Text.Section3}:", Bold: true),
+        };
+
+        var lines = f?.BusinessLines is { Count: > 0 } declared
+            ? declared
+            : string.IsNullOrWhiteSpace(d.BusinessLine)
+                ? []
+                : new[] { new RegistrationBusinessLine(d.BusinessLineCode, d.BusinessLine!, true) };
+        b.Add(new Grid(
+            Form68Text.BusinessLineColumns,
+            lines.Count == 0
+                ? [["1", "", "", ""]]
+                : lines.Select((l, i) => new[] { (i + 1).ToString(Vi), l.LineName, l.LineCode ?? "", l.IsMain ? "X" : "" }).ToList(),
+            [1.2, 8.6, 2.2, 3.4]));
+
+        b.Add(new Para($"{Form68Text.Section4}:", Bold: true));
+        b.Add(new Para(d.CapitalAmount is { } capital
+            ? $"Tổng số (bằng số, bằng chữ, VNĐ): {capital.ToString("N0", Vi)} đồng ({Or(f?.CapitalAmountInWords, "")})"
+            : $"Tổng số (bằng số, bằng chữ, VNĐ): {Blank}"));
+
+        b.Add(new Para($"{Form68Text.Section5}:", Bold: true));
+        b.Add(new Para($"5.1. Địa chỉ nhận thông báo thuế (chỉ kê khai nếu khác địa chỉ trụ sở): {Or(f?.TaxNoticeAddress, "")}"));
+        b.Add(new Para($"5.2. Ngày bắt đầu hoạt động: {Date(d.PlannedStartDate)}"));
+        b.Add(new Para($"5.3. Tổng số lao động (dự kiến): {(d.LaborCount is { } labor ? labor.ToString(Vi) : Blank)}"));
+        var presumptive = f?.VatMethod == VatMethods.Presumptive;
+        b.Add(new Para($"5.4. Phương pháp tính thuế GTGT: {(presumptive ? "[ ]" : "[X]")} Phương pháp kê khai    {(presumptive ? "[X]" : "[ ]")} Phương pháp khoán"));
+
+        b.Add(new Para($"{Form68Text.Section6}:", Bold: true));
+        b.Add(new Para($"{(household ? "[ ]" : "[X]")} Cá nhân    {(household ? "[X]" : "[ ]")} Các thành viên hộ gia đình"));
+
+        b.Add(new Para($"{Form68Text.Section7}:", Bold: true));
+        if (household && d.HouseholdMembers.Count > 0)
+        {
+            var members = d.HouseholdMembers.OrderByDescending(m => m.IsOwner).ToList();
+            b.Add(new Grid(
+                Form68Text.MemberColumns,
+                members.Select((m, i) => new[]
+                {
+                    (i + 1).ToString(Vi), m.FullName, Date(m.DateOfBirth), m.IdNumber ?? "", Gender(m.Gender, ""),
+                    m.Nationality ?? "", m.Ethnicity ?? "", m.PermanentAddress ?? "", m.CurrentAddress ?? "", "",
+                }).ToList(),
+                [0.8, 2.4, 1.7, 2.1, 1.1, 1.3, 1.1, 2.3, 2.3, 1.3]));
+        }
+        else
+        {
+            b.Add(new Para("(Không kê khai: hộ kinh doanh do cá nhân thành lập.)", Italic: true));
+        }
+
+        b.Add(new Gap());
+        b.Add(new Para(Form68Text.CommitmentsIntro, Bold: true));
+        b.Add(new Para($"- {Form68Text.CommitDataSharing(household)}"));
+        b.Add(new Para($"- {Form68Text.CommitEligibility(household)}"));
+        if (!noFixedLocation) b.Add(new Para($"- {Form68Text.CommitPremises}"));
+        b.Add(new Para($"- {Form68Text.CommitTruthful}"));
+
+        if (IsApproved(d) && d.ReviewedAt is { } reviewedAt)
+        {
+            var byWhom = string.IsNullOrWhiteSpace(d.ReviewedByName) ? "" : $", cán bộ duyệt: {d.ReviewedByName}";
+            b.Add(new Gap());
+            b.Add(new Para($"Đã được {Authority(d.WardName)} phê duyệt ngày {reviewedAt:dd/MM/yyyy HH:mm}{byWhom}.", Bold: true));
+        }
+        return b;
     }
 
-    private static string GenderLabel(string? gender) => gender switch
-    {
-        "MALE" => "Nam",
-        "FEMALE" => "Nữ",
-        "OTHER" => "Khác",
-        _ => "……",
-    };
+    // ---- .docx ----
 
-    private static byte[] BuildDocx(RegistrationDocumentData d)
+    private static byte[] BuildDocx(IReadOnlyList<Block> blocks, RegistrationDocumentData d)
     {
         using var stream = new MemoryStream();
         using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
@@ -57,231 +154,107 @@ public sealed class RegistrationDocumentGenerator : IRegistrationDocumentGenerat
             var body = mainPart.Document.AppendChild(new Body());
 
             body.AppendChild(PetitionHeaderTable("Mẫu số 1"));
-            body.AppendChild(P(PlaceAndDateLine(), align: JustificationValues.Right));
-
             if (!IsApproved(d))
             {
                 body.AppendChild(P("BẢN NHÁP — CHƯA ĐƯỢC PHÊ DUYỆT", bold: true, align: JustificationValues.Center, colorHex: "C00000"));
             }
-
-            body.AppendChild(P("GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH DOANH", bold: true, align: JustificationValues.Center, size: 28));
-            body.AppendChild(P($"Kính gửi: {d.WardName}"));
+            foreach (var block in blocks)
+            {
+                switch (block)
+                {
+                    case Para p:
+                        body.AppendChild(P(p.Text, bold: p.Bold, italic: p.Italic,
+                            align: p.Center ? JustificationValues.Center : p.Right ? JustificationValues.Right : null,
+                            size: p.Text == Form68Text.Title ? 28 : null));
+                        break;
+                    case Grid g:
+                        body.AppendChild(GridTable(g.Headers, g.Rows));
+                        break;
+                    case Gap:
+                        body.AppendChild(P(""));
+                        break;
+                }
+            }
             body.AppendChild(P(""));
-
-            body.AppendChild(P($"Tôi là: {d.OwnerFullName.ToUpperInvariant()}"));
-            var dobLine = d.OwnerDateOfBirth is { } dob ? $"Sinh ngày: {dob:dd/MM/yyyy}" : "Sinh ngày: ……………";
-            body.AppendChild(P($"{dobLine}    Giới tính: {GenderLabel(d.OwnerGender)}"));
-            if (!string.IsNullOrWhiteSpace(d.IdNumber))
-            {
-                var idTypeLabel = d.IdType == "PASSPORT" ? "Số hộ chiếu" : "Số định danh cá nhân";
-                var issued = d.IdIssuedDate is { } iid ? $"; ngày cấp: {iid:dd/MM/yyyy}" : "";
-                var place = !string.IsNullOrWhiteSpace(d.IdIssuedPlace) ? $"; nơi cấp: {d.IdIssuedPlace}" : "";
-                body.AppendChild(P($"{idTypeLabel}: {d.IdNumber}{issued}{place}"));
-            }
-            if (!string.IsNullOrWhiteSpace(d.OwnerEthnicity) || !string.IsNullOrWhiteSpace(d.OwnerNationality))
-            {
-                body.AppendChild(P($"Dân tộc: {d.OwnerEthnicity ?? "……"}    Quốc tịch: {d.OwnerNationality ?? "……"}"));
-            }
-            if (!string.IsNullOrWhiteSpace(d.PermanentAddress))
-            {
-                body.AppendChild(P($"Nơi thường trú: {d.PermanentAddress}"));
-            }
-            if (!string.IsNullOrWhiteSpace(d.ContactAddress))
-            {
-                body.AppendChild(P($"Nơi ở hiện tại: {d.ContactAddress}"));
-            }
-
-            body.AppendChild(P(""));
-            body.AppendChild(P("Đăng ký hộ kinh doanh do tôi là chủ hộ với các nội dung sau:", bold: true));
-
-            body.AppendChild(P("1. Tên hộ kinh doanh:", bold: true));
-            body.AppendChild(P(d.DisplayName));
-
-            body.AppendChild(P("2. Trụ sở của hộ kinh doanh:", bold: true));
-            body.AppendChild(P(d.DeclaredAddress ?? "……………………………………………"));
-
-            body.AppendChild(P("3. Ngành, nghề kinh doanh:", bold: true));
-            body.AppendChild(P(!string.IsNullOrWhiteSpace(d.BusinessLine)
-                ? $"{d.BusinessLine}{(string.IsNullOrWhiteSpace(d.BusinessLineCode) ? "" : $" (Mã ngành: {d.BusinessLineCode})")}"
-                : "……………………………………………"));
-
-            body.AppendChild(P("4. Vốn kinh doanh:", bold: true));
-            body.AppendChild(P(d.CapitalAmount is { } cap ? $"{cap:N0} VNĐ" : "……………………………………………"));
-
-            body.AppendChild(P("5. Ngày bắt đầu hoạt động:", bold: true));
-            body.AppendChild(P(d.PlannedStartDate is { } start ? $"{start:dd/MM/yyyy}" : "……………………………………………"));
-            body.AppendChild(P($"Tổng số lao động (dự kiến): {(d.LaborCount is { } lc ? lc.ToString() : "……")}"));
-
-            if (d.HouseholdMembers.Count > 0)
-            {
-                body.AppendChild(P("6. Thành viên hộ gia đình cùng góp vốn:", bold: true));
-                body.AppendChild(HouseholdMembersTable(d.HouseholdMembers));
-            }
-
-            if (d.FoodSafetyCommitmentAt is { } commitAt)
-            {
-                body.AppendChild(P(""));
-                body.AppendChild(P($"Đã cam kết bảo đảm điều kiện an toàn thực phẩm lúc {commitAt:dd/MM/yyyy HH:mm}."));
-            }
-
-            body.AppendChild(P(""));
-            body.AppendChild(P(
-                "Tôi xin cam kết: bản thân không thuộc diện pháp luật cấm kinh doanh; trụ sở thuộc quyền sử dụng " +
-                "hợp pháp của hộ kinh doanh; hoàn toàn chịu trách nhiệm trước pháp luật về tính hợp pháp, chính xác " +
-                "và trung thực của nội dung đăng ký trên."));
-
-            if (IsApproved(d) && d.ReviewedAt is { } reviewedAt)
-            {
-                body.AppendChild(P(""));
-                var byWhom = string.IsNullOrWhiteSpace(d.ReviewedByName) ? "" : $", cán bộ duyệt: {d.ReviewedByName}";
-                body.AppendChild(P($"Đã được {d.WardName} phê duyệt ngày {reviewedAt:dd/MM/yyyy HH:mm}{byWhom}.", bold: true));
-            }
-
-            body.AppendChild(P(""));
-            body.AppendChild(SignatureTable(
-                ("CHỦ HỘ KINH DOANH", "(Ký và ghi rõ họ tên)"),
-                ("", "")));
-
+            body.AppendChild(SignatureGrid((null,
+                new Signer(Form68Text.SignatureTitle, Form68Text.SignatureInstruction, d.OwnerFullName))));
+            body.AppendChild(P(Form68Text.SimulationNotice, italic: true, align: JustificationValues.Center, size: 20));
+            ApplyOfficialFormat(mainPart, body);
             mainPart.Document.Save();
         }
         return stream.ToArray();
     }
 
-    private static Table HouseholdMembersTable(IReadOnlyList<RegistrationDocumentHouseholdMember> members)
-    {
-        var table = new Table(new TableProperties(new TableBorders(
-            new TopBorder { Val = BorderValues.Single, Size = 4 }, new BottomBorder { Val = BorderValues.Single, Size = 4 },
-            new LeftBorder { Val = BorderValues.Single, Size = 4 }, new RightBorder { Val = BorderValues.Single, Size = 4 },
-            new InsideHorizontalBorder { Val = BorderValues.Single, Size = 4 }, new InsideVerticalBorder { Val = BorderValues.Single, Size = 4 })));
+    // ---- .pdf ----
 
-        var header = new TableRow();
-        header.Append(
-            new TableCell(P("Họ tên", bold: true)),
-            new TableCell(P("Ngày sinh", bold: true)),
-            new TableCell(P("Số định danh", bold: true)),
-            new TableCell(P("Quan hệ với chủ hộ", bold: true)),
-            new TableCell(P("Vốn góp (VNĐ)", bold: true)));
-        table.Append(header);
-
-        foreach (var m in members)
-        {
-            var row = new TableRow();
-            row.Append(
-                new TableCell(P(m.FullName)),
-                new TableCell(P(m.DateOfBirth is { } d ? $"{d:dd/MM/yyyy}" : "")),
-                new TableCell(P(m.IdNumber ?? "")),
-                new TableCell(P(m.RelationshipToOwner ?? "")),
-                new TableCell(P(m.CapitalContribution is { } c ? $"{c:N0}" : "")));
-            table.Append(row);
-        }
-        return table;
-    }
-
-    private static byte[] BuildPdf(RegistrationDocumentData d)
+    private static byte[] BuildPdf(IReadOnlyList<Block> blocks, RegistrationDocumentData d)
     {
         var document = OfficialPdfBuilder.NewDocument();
         var section = OfficialPdfBuilder.Section(document);
-
         OfficialPdfBuilder.AddPetitionHeader(section, "Mẫu số 1");
-        OfficialPdfBuilder.AddRightAligned(section, PlaceAndDateLine());
         if (!IsApproved(d))
         {
             OfficialPdfBuilder.AddDraftWatermark(section);
         }
-        OfficialPdfBuilder.AddTitle(section, "GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH DOANH");
-        OfficialPdfBuilder.AddBody(section, $"Kính gửi: {d.WardName}");
-        OfficialPdfBuilder.AddSpacer(section);
-
-        OfficialPdfBuilder.AddBody(section, $"Tôi là: {d.OwnerFullName.ToUpperInvariant()}");
-        var dobLine = d.OwnerDateOfBirth is { } dob ? $"Sinh ngày: {dob:dd/MM/yyyy}" : "Sinh ngày: ……………";
-        OfficialPdfBuilder.AddBody(section, $"{dobLine}    Giới tính: {GenderLabel(d.OwnerGender)}");
-        if (!string.IsNullOrWhiteSpace(d.IdNumber))
+        foreach (var block in blocks)
         {
-            var idTypeLabel = d.IdType == "PASSPORT" ? "Số hộ chiếu" : "Số định danh cá nhân";
-            var issued = d.IdIssuedDate is { } iid ? $"; ngày cấp: {iid:dd/MM/yyyy}" : "";
-            var place = !string.IsNullOrWhiteSpace(d.IdIssuedPlace) ? $"; nơi cấp: {d.IdIssuedPlace}" : "";
-            OfficialPdfBuilder.AddBody(section, $"{idTypeLabel}: {d.IdNumber}{issued}{place}");
-        }
-        if (!string.IsNullOrWhiteSpace(d.OwnerEthnicity) || !string.IsNullOrWhiteSpace(d.OwnerNationality))
-        {
-            OfficialPdfBuilder.AddBody(section, $"Dân tộc: {d.OwnerEthnicity ?? "……"}    Quốc tịch: {d.OwnerNationality ?? "……"}");
-        }
-        if (!string.IsNullOrWhiteSpace(d.PermanentAddress))
-        {
-            OfficialPdfBuilder.AddBody(section, $"Nơi thường trú: {d.PermanentAddress}");
-        }
-        if (!string.IsNullOrWhiteSpace(d.ContactAddress))
-        {
-            OfficialPdfBuilder.AddBody(section, $"Nơi ở hiện tại: {d.ContactAddress}");
-        }
-
-        OfficialPdfBuilder.AddSpacer(section);
-        OfficialPdfBuilder.AddBody(section, "Đăng ký hộ kinh doanh do tôi là chủ hộ với các nội dung sau:", bold: true);
-
-        OfficialPdfBuilder.AddBody(section, "1. Tên hộ kinh doanh:", bold: true);
-        OfficialPdfBuilder.AddBody(section, d.DisplayName);
-
-        OfficialPdfBuilder.AddBody(section, "2. Trụ sở của hộ kinh doanh:", bold: true);
-        OfficialPdfBuilder.AddBody(section, d.DeclaredAddress ?? "……………………………………………");
-
-        OfficialPdfBuilder.AddBody(section, "3. Ngành, nghề kinh doanh:", bold: true);
-        OfficialPdfBuilder.AddBody(section, !string.IsNullOrWhiteSpace(d.BusinessLine)
-            ? $"{d.BusinessLine}{(string.IsNullOrWhiteSpace(d.BusinessLineCode) ? "" : $" (Mã ngành: {d.BusinessLineCode})")}"
-            : "……………………………………………");
-
-        OfficialPdfBuilder.AddBody(section, "4. Vốn kinh doanh:", bold: true);
-        OfficialPdfBuilder.AddBody(section, d.CapitalAmount is { } cap ? $"{cap:N0} VNĐ" : "……………………………………………");
-
-        OfficialPdfBuilder.AddBody(section, "5. Ngày bắt đầu hoạt động:", bold: true);
-        OfficialPdfBuilder.AddBody(section, d.PlannedStartDate is { } start ? $"{start:dd/MM/yyyy}" : "……………………………………………");
-        OfficialPdfBuilder.AddBody(section, $"Tổng số lao động (dự kiến): {(d.LaborCount is { } lc ? lc.ToString() : "……")}");
-
-        if (d.HouseholdMembers.Count > 0)
-        {
-            OfficialPdfBuilder.AddBody(section, "6. Thành viên hộ gia đình cùng góp vốn:", bold: true);
-            var table = section.AddTable();
-            table.Borders.Width = 0.5;
-            foreach (var w in new[] { "3.2cm", "2.2cm", "2.8cm", "2.8cm", "2.8cm" }) table.AddColumn(w);
-            var header = table.AddRow();
-            header.Format.Font.Bold = true;
-            header.Cells[0].AddParagraph("Họ tên");
-            header.Cells[1].AddParagraph("Ngày sinh");
-            header.Cells[2].AddParagraph("Số định danh");
-            header.Cells[3].AddParagraph("Quan hệ với chủ hộ");
-            header.Cells[4].AddParagraph("Vốn góp (VNĐ)");
-            foreach (var m in d.HouseholdMembers)
+            switch (block)
             {
-                var row = table.AddRow();
-                row.Cells[0].AddParagraph(m.FullName);
-                row.Cells[1].AddParagraph(m.DateOfBirth is { } dm ? $"{dm:dd/MM/yyyy}" : "");
-                row.Cells[2].AddParagraph(m.IdNumber ?? "");
-                row.Cells[3].AddParagraph(m.RelationshipToOwner ?? "");
-                row.Cells[4].AddParagraph(m.CapitalContribution is { } c ? $"{c:N0}" : "");
+                case Para p when p.Text == Form68Text.Title:
+                    OfficialPdfBuilder.AddTitle(section, p.Text);
+                    break;
+                case Para p when p.Right:
+                    OfficialPdfBuilder.AddRightAligned(section, p.Text);
+                    break;
+                case Para p:
+                    var paragraph = OfficialPdfBuilder.AddBody(section, p.Text, p.Bold);
+                    paragraph.Format.Font.Italic = p.Italic;
+                    if (p.Center) paragraph.Format.Alignment = MigraDocCore.DocumentObjectModel.ParagraphAlignment.Center;
+                    break;
+                case Grid g:
+                    var table = section.AddTable();
+                    table.Borders.Width = 0.5;
+                    table.Format.Font.Size = g.Headers.Length > 5 ? 8 : 11;
+                    foreach (var w in g.WidthsCm) table.AddColumn(MigraDocCore.DocumentObjectModel.Unit.FromCentimeter(w));
+                    var header = table.AddRow();
+                    header.Format.Font.Bold = true;
+                    for (var i = 0; i < g.Headers.Length; i++) header.Cells[i].AddParagraph(g.Headers[i]);
+                    foreach (var r in g.Rows)
+                    {
+                        var row = table.AddRow();
+                        for (var i = 0; i < r.Length; i++) row.Cells[i].AddParagraph(r[i]);
+                    }
+                    break;
+                case Gap:
+                    OfficialPdfBuilder.AddSpacer(section);
+                    break;
             }
         }
-
-        if (d.FoodSafetyCommitmentAt is { } commitAt)
-        {
-            OfficialPdfBuilder.AddSpacer(section);
-            OfficialPdfBuilder.AddBody(section, $"Đã cam kết bảo đảm điều kiện an toàn thực phẩm lúc {commitAt:dd/MM/yyyy HH:mm}.");
-        }
-
         OfficialPdfBuilder.AddSpacer(section);
-        OfficialPdfBuilder.AddBody(section,
-            "Tôi xin cam kết: bản thân không thuộc diện pháp luật cấm kinh doanh; trụ sở thuộc quyền sử dụng " +
-            "hợp pháp của hộ kinh doanh; hoàn toàn chịu trách nhiệm trước pháp luật về tính hợp pháp, chính xác " +
-            "và trung thực của nội dung đăng ký trên.");
-
-        if (IsApproved(d) && d.ReviewedAt is { } reviewedAt)
-        {
-            OfficialPdfBuilder.AddSpacer(section);
-            var byWhom = string.IsNullOrWhiteSpace(d.ReviewedByName) ? "" : $", cán bộ duyệt: {d.ReviewedByName}";
-            OfficialPdfBuilder.AddBody(section, $"Đã được {d.WardName} phê duyệt ngày {reviewedAt:dd/MM/yyyy HH:mm}{byWhom}.", bold: true);
-        }
-
-        OfficialPdfBuilder.AddSpacer(section);
-        OfficialPdfBuilder.AddSignatureBlock(section, ("CHỦ HỘ KINH DOANH", "(Ký và ghi rõ họ tên)"), ("", ""));
-
+        OfficialPdfBuilder.AddSignatureBlock(section, ("", ""), (Form68Text.SignatureTitle, Form68Text.SignatureInstruction));
+        var owner = section.AddParagraph(d.OwnerFullName);
+        owner.Format.Alignment = MigraDocCore.DocumentObjectModel.ParagraphAlignment.Right;
+        owner.Format.Font.Bold = true;
+        var notice = OfficialPdfBuilder.AddBody(section, Form68Text.SimulationNotice);
+        notice.Format.Font.Italic = true;
+        notice.Format.Alignment = MigraDocCore.DocumentObjectModel.ParagraphAlignment.Center;
         return OfficialPdfBuilder.Render(document);
     }
+
+    // ---- Helpers ----
+
+    /// <summary>"Phường Hải Châu" → "Ủy ban nhân dân phường Hải Châu" (the commune-level registration office).</summary>
+    private static string Authority(string wardName) => RentalContractDocumentGenerator.WardAuthority(wardName);
+
+    private static string Or(string? value, string blank = Blank) => string.IsNullOrWhiteSpace(value) ? blank : value.Trim();
+
+    private static string Date(DateOnly? date) => date?.ToString("dd/MM/yyyy", Vi) ?? "…/…/……";
+
+    private static string Gender(string? gender, string blank = "……") => gender switch
+    {
+        "MALE" => "Nam",
+        "FEMALE" => "Nữ",
+        "OTHER" => "Khác", // older files only: Mẫu số 1 offers Nam/Nữ
+        _ => blank,
+    };
 }

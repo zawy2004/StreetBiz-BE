@@ -6,4 +6,6 @@ public sealed record RequestAddressChangeRequest(
     decimal? NewLatitude,
     decimal? NewLongitude,
     long? ReleasedContractId,
-    long? RequestedNewSlotId);
+    long? RequestedNewSlotId,
+    // The business location that moves; null = the head office (Bước 2).
+    long? LocationId = null);

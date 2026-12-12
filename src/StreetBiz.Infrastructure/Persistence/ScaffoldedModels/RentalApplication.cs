@@ -29,6 +29,11 @@ public partial class RentalApplication
 
     public DateTime? commitments_accepted_at { get; set; }
 
+    /// <summary>AUTO_ADJACENT: the business location the slot is next to (BR-11/BR-12 per location).</summary>
+    public long? location_id { get; set; }
+
+    public virtual BusinessLocation? location { get; set; }
+
     public virtual RentalContract? RentalContract { get; set; }
 
     public virtual UserAccount? UserAccount { get; set; }

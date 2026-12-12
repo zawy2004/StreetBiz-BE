@@ -59,7 +59,11 @@ public sealed class VendorContext(
 /// <summary>Maps domain records to DTOs for the Vendor Registration API.</summary>
 public static class RegistrationMapper
 {
-    public static BusinessRegistrationDto ToDto(this BizRegistration r) => new(
+    public static BusinessRegistrationDto ToDto(
+        this BizRegistration r, IReadOnlyList<Features.VendorRegistration.RegistrationIssue>? notices = null)
+    {
+        var form = r.FormOrDefault;
+        return new(
         r.RegistrationId, r.VendorType, r.DisplayName, r.DeclaredAddress,
         r.AddressLatitude, r.AddressLongitude, r.WardUnitId,
         r.RegistrationStatus, r.FastTrackFlag, r.ReviewDecisionReason, r.ReviewedAt,
@@ -69,20 +73,49 @@ public static class RegistrationMapper
         r.BusinessLine, r.BusinessLineCode, r.CapitalAmount, r.LaborCount, r.PlannedStartDate,
         r.FoodSafetyCommitmentAt, r.IdentityVerifiedAt, r.IdentityVerificationNote,
         r.HouseholdMembersOrEmpty.Select(m => new HouseholdMemberDto(
-            m.MemberId, m.FullName, m.DateOfBirth, m.IdNumber, m.RelationshipToOwner, m.CapitalContribution))
+            m.MemberId, m.FullName, m.DateOfBirth, m.IdNumber, m.RelationshipToOwner, m.CapitalContribution,
+            m.Gender, m.Nationality, m.Ethnicity, m.PermanentAddress, m.CurrentAddress, m.IsOwner))
             .ToList(),
         r.Procedure is { SubmittedAt: { } submittedAt } p
-            ? new RegistrationProcedureDto(
-                HkdProcedure.ReceiptNumber(r.RegistrationId, Math.Max(p.FilingCount, 1)),
-                submittedAt,
-                p.ResultDueOn,
-                HkdProcedure.IsOverdue(r.RegistrationStatus, p.ResultDueOn, BusinessCalendar.Today(DateTime.UtcNow)),
-                p.FeeStatus,
-                p.FeeAmount,
-                p.FeeReceiptNumber,
-                p.CertificateNumber,
-                p.CertificateIssuedAt)
-            : null);
+            ? ProcedureDto(r, p, submittedAt)
+            : null,
+        form.RegistrationForm, form.BusinessNameForeign, form.BusinessNameShort, form.HqPhone,
+        form.NoFixedLocation, form.CurrentAddress, form.IdExpiryDate, form.TaxNoticeAddress, form.VatMethod,
+        form.CommitDataSharingAt, form.CommitEligibilityAt, form.CommitPremisesAt, form.CommitTruthfulAt,
+        form.EthnicityConsentAt, form.IdImageConsentAt, form.OcrConfirmedAt,
+        r.CapitalAmount is { } capital and >= 0 ? VietnameseMoneyWords.Of(capital) : null,
+        form.BusinessLines.Select(l => new RegistrationBusinessLineDto(l.LineCode, l.LineName, l.IsMain)).ToList(),
+        notices?.Where(n => !n.Blocking).Select(n => new RegistrationNoticeDto(n.Code, n.Field, n.Message)).ToList(),
+        form.EntryRoute, form.HouseholdBusinessCode, form.ExistingCertificateIssuedOn, form.ExistingCertificateIssuer,
+        form.LowIncomeDeclaredAt,
+        EntryRoutes.IsHousehold(form.EntryRoute) ? "Hộ kinh doanh" : "Hồ sơ người bán",
+        form.HouseholdBusinessName);
+    }
+
+    private static RegistrationProcedureDto ProcedureDto(BizRegistration r, RegistrationProcedure p, DateTime submittedAt)
+    {
+        // Bước 4: a received file carries its reception receipt and due date; an older one the
+        // filing receipt ("12.2/TNHS") and the due day set when it was filed.
+        var today = BusinessCalendar.Today(DateTime.UtcNow);
+        var due = p.DueDate ?? p.ResultDueOn;
+        return new RegistrationProcedureDto(
+            p.ReceiptNumber ?? HkdProcedure.ReceiptNumber(r.RegistrationId, Math.Max(p.FilingCount, 1)),
+            submittedAt,
+            due,
+            HkdProcedure.IsOverdue(r.RegistrationStatus, due, today),
+            p.FeeStatus,
+            p.FeeAmount,
+            p.FeeReceiptNumber,
+            p.CertificateNumber,
+            p.CertificateIssuedAt)
+        {
+            ReceivedAt = p.ReceivedAt,
+            WorkingDaysLeft = due is { } d && RegistrationStatuses.IsWithWard(r.RegistrationStatus)
+                ? HkdProcedure.WorkingDaysLeft(today, d)
+                : null,
+            FeePaidAt = p.FeePaidAt,
+        };
+    }
 
     public static RegistrationEvidenceDto ToDto(this BizRegistrationEvidence e) => new(
         e.EvidenceId, e.RegistrationId, e.EvidenceType, e.FileUrl, e.UploadedAt);

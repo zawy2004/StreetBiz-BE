@@ -17,6 +17,13 @@ public sealed class RentalContractRepository(StreetBizDbContext dbContext) : IRe
                         && c.application.application_method == ApplicationMethods.AutoAdjacent,
                 cancellationToken);
 
+    public Task<bool> HasActiveAdjacentContractAtLocationAsync(long locationId, CancellationToken cancellationToken) =>
+        dbContext.RentalContracts.AsNoTracking()
+            .AnyAsync(c => c.contract_status == ContractStatuses.Active
+                        && c.application.location_id == locationId
+                        && c.application.application_method == ApplicationMethods.AutoAdjacent,
+                cancellationToken);
+
     public async Task<IReadOnlyList<RentalContractRow>> ListByVendorAsync(
         long vendorId, string? status, CancellationToken cancellationToken)
     {

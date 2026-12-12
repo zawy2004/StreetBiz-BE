@@ -20,7 +20,7 @@ public sealed class AddressChangesController(ISender sender) : ControllerBase
     {
         var result = await sender.Send(new RequestAddressChangeCommand(
             request.RegistrationId, request.NewAddress, request.NewLatitude, request.NewLongitude,
-            request.ReleasedContractId, request.RequestedNewSlotId), cancellationToken);
+            request.ReleasedContractId, request.RequestedNewSlotId, request.LocationId), cancellationToken);
         return Ok(new { message = SideMessages.AddressChangeRequested, data = result });
     }
 

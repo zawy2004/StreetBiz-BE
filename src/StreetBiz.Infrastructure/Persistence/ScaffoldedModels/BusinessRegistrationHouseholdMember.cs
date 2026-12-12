@@ -26,5 +26,18 @@ public partial class BusinessRegistrationHouseholdMember
 
     public DateTime created_at { get; set; }
 
+    public string? gender { get; set; }
+
+    public string? nationality { get; set; }
+
+    public string? ethnicity { get; set; }
+
+    public string? permanent_address { get; set; }
+
+    public string? current_address { get; set; }
+
+    /// <summary>Mẫu số 1, ghi chú 5: the household head is listed among the members.</summary>
+    public bool is_owner { get; set; }
+
     public virtual BusinessRegistration registration { get; set; } = null!;
 }

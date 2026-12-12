@@ -11,7 +11,11 @@ public sealed record PlatformOfficerDto(
     string? SanctionAuthorityTitle,
     DateTime CreatedAt,
     DateTime? LastLoginAt,
-    int ActiveSessions);
+    int ActiveSessions)
+{
+    /// <summary>Bước 5: the officer's functions in the registration procedure (RECEPTION, SPECIALIST, APPROVER).</summary>
+    public IReadOnlyList<string> Functions { get; init; } = [];
+}
 
 /// <summary>Returned once, when an officer account is created or its password reset; the temporary password is never stored in clear.</summary>
 public sealed record PlatformOfficerCredentialDto(PlatformOfficerDto Officer, string TemporaryPassword);

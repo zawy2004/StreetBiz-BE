@@ -37,7 +37,9 @@ public static class DependencyInjection
         services.AddSingleton<IGeolocation, WardGeolocation>();
         services.AddScoped<WardSlots>();
         services.AddScoped<IWardSlots>(provider => provider.GetRequiredService<WardSlots>());
-        services.AddScoped<IWardComplianceService, WardComplianceService>();
+        services.AddScoped<WardComplianceService>();
+        services.AddScoped<IWardComplianceService>(sp => sp.GetRequiredService<WardComplianceService>());
+        services.AddScoped<IRegistrationWorkflowService>(sp => sp.GetRequiredService<WardComplianceService>());
         // Failed AI document checks are remembered across requests (see DocumentCheckFailures).
         services.AddSingleton<DocumentCheckFailures>();
         services.AddScoped<StreetBiz.Application.Features.WardConfiguration.IWardConfigurationService, WardConfigurationService>();
@@ -68,6 +70,51 @@ public static class DependencyInjection
         services.Configure<Services.PermitSuspensionExpiryOptions>(configuration.GetSection(Services.PermitSuspensionExpiryOptions.SectionName));
         services.AddScoped<Services.PermitSuspensionExpirySweeper>();
         services.AddHostedService<Services.PermitSuspensionExpiryService>();
+        // Bước 4: the working calendar from WorkingCalendarHolidays and the daily "Hạn xử lý" reminders.
+        services.Configure<Services.RegistrationDueReminderOptions>(configuration.GetSection(Services.RegistrationDueReminderOptions.SectionName));
+        services.AddScoped<Services.WorkingCalendarLoader>();
+        services.AddScoped<Services.RegistrationDueSweeper>();
+        services.AddScoped<Services.FoodSafetyCertificateReminder>();
+        services.AddHostedService<Services.RegistrationProcedureService>();
+        // Bước 6: the simulated tax registration, the procedure's documents and the public QR lookup.
+        services.Configure<Application.Features.TaxRegistration.TaxRegistrationOptions>(
+            configuration.GetSection(Application.Features.TaxRegistration.TaxRegistrationOptions.SectionName));
+        services.AddScoped<Application.Features.TaxRegistration.ITaxRegistrationGateway, Services.SimulatedTaxRegistrationGateway>();
+        services.AddScoped<Application.Features.TaxRegistration.ITaxRegistrationProcessor, Services.TaxRegistrationProcessor>();
+        services.AddScoped<Services.Documents.RegistrationOfficialDocuments>();
+        services.AddScoped<Application.Features.TaxRegistration.IRegistrationOfficialDocuments>(
+            sp => sp.GetRequiredService<Services.Documents.RegistrationOfficialDocuments>());
+        services.AddScoped<Application.Features.TaxRegistration.IRegistrationDocumentStore>(
+            sp => sp.GetRequiredService<Services.Documents.RegistrationOfficialDocuments>());
+        services.AddScoped<Application.Features.TaxRegistration.IPublicHouseholdLookup, Services.PublicHouseholdLookup>();
+        // Bước 7: filing for the household head, the authorisation template, food safety.
+        services.AddScoped<Application.Features.VendorRegistration.IRegistrationPartiesService, Services.RegistrationPartiesService>();
+        // Bước 8: vendor levels 0-5, the feature gates, site inspections, public notices, the daily sweep.
+        services.Configure<Application.Features.VendorLevels.VendorLevelOptions>(
+            configuration.GetSection(Application.Features.VendorLevels.VendorLevelOptions.SectionName));
+        services.AddScoped<Services.VendorLevelFactsReader>();
+        services.AddScoped<Application.Features.VendorLevels.IVendorLevelService, Services.VendorLevelService>();
+        services.AddScoped<Application.Features.VendorLevels.IWardVendorLevelService, Services.WardVendorLevelService>();
+        services.AddScoped<Services.VendorLevelSweeper>();
+        services.AddHostedService<Services.VendorLevelJob>();
+        // Bước 9: changes, suspension, termination, re-issue and stopping a procedure (Mẫu số 2-6).
+        services.AddScoped<Application.Features.RegistrationChanges.IRegistrationChangeService, Services.RegistrationChangeService>();
+        services.AddScoped<Services.RegistrationSuspensionSweeper>();
+        // Bước 10: audit before/after, personal-data access, signed ID-photo links, consent, retention,
+        // the weekly post-audit sample and the ward KPIs.
+        services.Configure<Application.Features.DataProtection.PostAuditOptions>(
+            configuration.GetSection(Application.Features.DataProtection.PostAuditOptions.SectionName));
+        services.Configure<Application.Features.DataProtection.DataRetentionOptions>(
+            configuration.GetSection(Application.Features.DataProtection.DataRetentionOptions.SectionName));
+        services.AddScoped<Services.AuditTrailInterceptor>();
+        services.AddSingleton<Application.Features.DataProtection.IFileLinkSigner, Services.FileLinkSigner>();
+        services.AddScoped<Application.Features.DataProtection.IPersonalDataService, Services.PersonalDataService>();
+        services.AddScoped<Application.Features.DataProtection.IPostAuditService, Services.PostAuditService>();
+        services.AddScoped<Application.Features.DataProtection.IWardKpiService, Services.WardKpiService>();
+        services.AddScoped<Services.DataRetention>();
+        services.AddScoped<Services.PostAuditSampler>();
+        services.AddHostedService<Services.PostAuditJob>();
+        services.AddHostedService<Services.TaxRegistrationWorker>();
         services.AddSingleton<Notifications.Push.NotificationPushInterceptor>();
         services.AddHttpClient<Notifications.Push.ExpoPushSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
         services.AddHostedService<Notifications.Push.PushDispatcherService>();
@@ -75,7 +122,9 @@ public static class DependencyInjection
 
         services.AddDbContext<StreetBizDbContext>((serviceProvider, options) =>
         {
-            options.AddInterceptors(serviceProvider.GetRequiredService<Notifications.Push.NotificationPushInterceptor>());
+            options.AddInterceptors(
+                serviceProvider.GetRequiredService<Notifications.Push.NotificationPushInterceptor>(),
+                serviceProvider.GetRequiredService<Services.AuditTrailInterceptor>());
             options.UseSqlServer(
                 connectionString,
                 sqlOptions =>
@@ -162,6 +211,7 @@ public static class DependencyInjection
         services.AddSingleton<ICredentialProtector, AesGcmCredentialProtector>();
         services.AddSingleton<IPayeeChannelGateway, PayOsChannelGateway>();
         services.AddScoped<IPayeeAccountRepository, PayeeAccountRepository>();
+        services.AddScoped<IRegistrationFeeRepository, RegistrationFeeRepository>();
         services.AddScoped<IPaymentTransactionRepository, PaymentTransactionRepository>();
         // Fines are paid to the State Treasury: the household's receipt and the ward's check of it.
         services.AddScoped<StreetBiz.Application.Features.PenaltyReceipts.IPenaltyReceiptRepository, PenaltyReceiptRepository>();
@@ -182,6 +232,8 @@ public static class DependencyInjection
         services.AddScoped<ISessionRepository, SessionRepository>();
         services.AddScoped<IVendorRepository, VendorRepository>();
         services.AddScoped<IBusinessRegistrationRepository, BusinessRegistrationRepository>();
+        services.AddScoped<IRegistrationRulesData, RegistrationRulesData>();
+        services.AddScoped<IBusinessLocationRepository, BusinessLocationRepository>();
         services.AddScoped<IKycResultRepository, KycResultRepository>();
         services.AddScoped<IAdministrativeUnitRepository, AdministrativeUnitRepository>();
         services.AddScoped<ISidewalkSlotRepository, SidewalkSlotRepository>();

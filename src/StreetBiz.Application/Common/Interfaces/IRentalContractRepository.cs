@@ -8,6 +8,9 @@ public interface IRentalContractRepository
     /// <summary>BR-12: true when the registration already holds an ACTIVE storefront-adjacent contract.</summary>
     Task<bool> HasActiveAdjacentContractAsync(long registrationId, CancellationToken cancellationToken);
 
+    /// <summary>BR-12 per business location (Bước 2): true when the location already holds an ACTIVE adjacent contract.</summary>
+    Task<bool> HasActiveAdjacentContractAtLocationAsync(long locationId, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<RentalContractRow>> ListByVendorAsync(long vendorId, string? status, CancellationToken cancellationToken);
 
     Task<RentalContractRow?> GetByIdAsync(long contractId, CancellationToken cancellationToken);

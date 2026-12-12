@@ -17,7 +17,8 @@ public sealed record AddressChangeRequestDto(
     string? ReleasedSlotCode = null,
     string? ReleaseState = null,
     DateOnly? ReleaseGraceEndsOn = null,
-    bool ReleaseBlockedByDebt = false);
+    bool ReleaseBlockedByDebt = false,
+    long? LocationId = null);
 
 /// <summary>Maps domain records to DTOs for the Address Change API.</summary>
 public static class AddressChangeRequestMapper
@@ -26,5 +27,5 @@ public static class AddressChangeRequestMapper
         r.AddressChangeId, r.RegistrationId, r.NewAddress, r.NewLatitude, r.NewLongitude,
         r.ReleasedContractId, r.RequestedNewSlotId, r.ChangeStatus,
         r.ConflictResolutionNote, r.ReviewedAt, r.CreatedAt,
-        r.ReleasedSlotCode, r.ReleaseState, r.ReleaseGraceEndsOn, r.ReleaseBlockedByDebt);
+        r.ReleasedSlotCode, r.ReleaseState, r.ReleaseGraceEndsOn, r.ReleaseBlockedByDebt, r.LocationId);
 }

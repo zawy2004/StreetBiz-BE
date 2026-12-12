@@ -1,3 +1,4 @@
+using StreetBiz.Application.Common.Models;
 using FluentAssertions;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.WardCompliance;
@@ -31,6 +32,59 @@ public sealed class HkdProcedureTests
         HkdProcedure.ReceiptNumber(12, 2).Should().Be("12.2/TNHS");
         HkdProcedure.CertificateNumber(10, 42).Should().Be("HKD-10-000042");
     }
+
+    [Fact]
+    public void Reception_numbers_carry_the_ward_code_the_day_and_a_four_digit_sequence()
+    {
+        HkdProcedure.ReceiptNumber(1, new DateOnly(2026, 12, 11), 1).Should().Be("00001-261211-0001");
+        HkdProcedure.ReceiptNumber(20194, new DateOnly(2027, 1, 4), 37).Should().Be("20194-270104-0037");
+    }
+
+    [Theory]
+    // Friday: Monday, Tuesday, Wednesday.
+    [InlineData("2026-12-11", 3, "2026-12-16")]
+    // Saturday counts from Monday.
+    [InlineData("2026-12-12", 3, "2026-12-16")]
+    // Over New Year's Day (Friday 01/01/2027).
+    [InlineData("2026-12-30", 3, "2027-01-05")]
+    [InlineData("2026-12-11", 1, "2026-12-14")]
+    public void The_due_day_skips_weekends_and_public_holidays(string received, int days, string due) =>
+        HkdProcedure.DueDate(DateOnly.Parse(received), days).Should().Be(DateOnly.Parse(due));
+
+    [Fact]
+    public void Days_off_stored_by_the_admin_move_the_due_day_and_the_days_left()
+    {
+        // A far-off week no other test uses: the calendar is process-wide.
+        var monday = new DateOnly(2031, 3, 3);
+        try
+        {
+            HkdProcedure.DueDate(monday.AddDays(-3), 3).Should().Be(new DateOnly(2031, 3, 5));
+            BusinessCalendar.UseStoredDays([monday], [monday.AddDays(5)]);
+            // Friday 28/02 + 3: Tuesday, Wednesday, Thursday (Monday is off).
+            HkdProcedure.DueDate(monday.AddDays(-3), 3).Should().Be(new DateOnly(2031, 3, 6));
+            // Saturday 08/03 is worked in exchange.
+            HkdProcedure.DueDate(new DateOnly(2031, 3, 7), 1).Should().Be(new DateOnly(2031, 3, 8));
+        }
+        finally
+        {
+            BusinessCalendar.UseStoredDays([], []);
+        }
+    }
+
+    [Theory]
+    [InlineData("2026-12-11", "2026-12-16", 3)]
+    [InlineData("2026-12-16", "2026-12-16", 0)]
+    [InlineData("2026-12-15", "2026-12-16", 1)]
+    // Overdue since Wednesday; Thursday and Friday passed, then the weekend.
+    [InlineData("2026-12-19", "2026-12-16", -2)]
+    public void Working_days_left_count_down_to_the_due_day_and_below_zero_once_overdue(string today, string due, int left) =>
+        HkdProcedure.WorkingDaysLeft(DateOnly.Parse(today), DateOnly.Parse(due)).Should().Be(left);
+
+    [Theory]
+    [InlineData("RECEIVED", "2026-12-09", "2026-12-10", true)]
+    [InlineData("RECEIVED", "2026-12-10", "2026-12-10", false)]
+    public void A_received_file_is_overdue_like_one_under_review(string status, string due, string today, bool overdue) =>
+        HkdProcedure.IsOverdue(status, DateOnly.Parse(due), DateOnly.Parse(today)).Should().Be(overdue);
 
     [Theory]
     [InlineData("Bánh mì Cô Ba", "bánh mì cô ba")]

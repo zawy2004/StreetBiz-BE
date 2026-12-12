@@ -17,7 +17,8 @@ public sealed record AddressChangeRequestRow(
     string? ReleasedSlotCode = null,
     string? ReleaseState = null,
     DateOnly? ReleaseGraceEndsOn = null,
-    bool ReleaseBlockedByDebt = false);
+    bool ReleaseBlockedByDebt = false,
+    long? LocationId = null);
 
 /// <summary>Fields supplied by a vendor requesting an address change (SIDE-09/10).</summary>
 public sealed record NewAddressChangeRequest(
@@ -25,7 +26,9 @@ public sealed record NewAddressChangeRequest(
     decimal? NewLatitude,
     decimal? NewLongitude,
     long? ReleasedContractId,
-    long? RequestedNewSlotId);
+    long? RequestedNewSlotId,
+    /// <summary>The business location that moves (Bước 2).</summary>
+    long? LocationId = null);
 
 /// <summary>An open address change whose previous slot is still the vendor's and waiting to be released (SIDE-10).</summary>
 public sealed record PendingReleaseRow(

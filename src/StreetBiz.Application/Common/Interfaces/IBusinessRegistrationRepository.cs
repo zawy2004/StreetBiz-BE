@@ -6,6 +6,10 @@ public interface IBusinessRegistrationRepository
 {
     /// <summary>True when the vendor has a SUBMITTED/UNDER_REVIEW registration other than <paramref name="excludeRegistrationId"/>.</summary>
     Task<bool> HasActivePendingAsync(long vendorId, CancellationToken cancellationToken, long? excludeRegistrationId = null);
+
+    /// <summary>Bước 7: who files (and whether the household head confirmed) and the food safety facts.</summary>
+    Task<RegistrationFilingParty?> GetFilingPartyAsync(long registrationId, CancellationToken cancellationToken) =>
+        Task.FromResult<RegistrationFilingParty?>(null);
     Task<long> CreateAsync(long vendorId, NewBizRegistration data, CancellationToken cancellationToken);
 
     Task<BizRegistration?> GetByIdAsync(long registrationId, CancellationToken cancellationToken);
@@ -41,10 +45,23 @@ public interface IBusinessRegistrationRepository
     Task<bool> HasApprovedRegistrationAsync(long vendorId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// BR-06: the vendor's live registration (any status but REJECTED, WITHDRAWN or TERMINATED,
+    /// drafts included) other than <paramref name="excludeRegistrationId"/>, or null.
+    /// </summary>
+    Task<long?> FindLiveRegistrationAsync(long vendorId, CancellationToken cancellationToken, long? excludeRegistrationId = null);
+
+    /// <summary>
+    /// BR-06 lock (RegistrationIdentityClaims): while the registration is live it holds the
+    /// identification numbers of its owner and members; once it ends it lets them go. The numbers
+    /// are the table's primary key, so of two requests racing for one person only one commits.
+    /// Throws a conflict (HKD-03) when another live registration holds one of the numbers.
+    /// </summary>
+    Task ClaimIdentitiesAsync(long registrationId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// One household business per person: true when the owner's CCCD on this registration, or the
-    /// CCCD of one of its household members, already stands on a live (filed, in review, awaiting
-    /// information or approved) registration of ANOTHER vendor account. The same account's other
-    /// registrations never count (BR-06). <paramref name="memberIdNumbers"/> replaces the stored
+    /// CCCD of one of its household members, already stands on another live registration (drafts
+    /// included, any account; BR-06, Bước 2). <paramref name="memberIdNumbers"/> replaces the stored
     /// members' numbers when the caller is about to save new ones.
     /// </summary>
     Task<bool> HasHouseholdIdentityConflictAsync(

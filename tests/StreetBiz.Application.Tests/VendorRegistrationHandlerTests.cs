@@ -25,6 +25,7 @@ public sealed class VendorRegistrationHandlerTests
     private readonly Mock<IBusinessRegistrationRepository> registrations = new();
     private readonly Mock<IKycResultRepository> kycResults = new();
     private readonly Mock<IAdministrativeUnitRepository> units = new();
+    private readonly Mock<IRegistrationRulesData> rulesData = RulesDataFakes.Lenient();
 
     public VendorRegistrationHandlerTests()
     {
@@ -44,7 +45,7 @@ public sealed class VendorRegistrationHandlerTests
     public async Task Submitting_with_an_unknown_ward_is_a_400_not_a_foreign_key_500()
     {
         var handler = new SubmitRegistrationCommandHandler(
-            vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object);
+            vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object, rulesData.Object, new FakeUnitOfWork());
         var command = new SubmitRegistrationCommand(VendorTypes.Itinerant, "Banh mi", null, null, null, WardUnitId: 999);
 
         var error = await FluentActions.Awaiting(() => handler.Handle(command, CancellationToken.None))
@@ -60,7 +61,7 @@ public sealed class VendorRegistrationHandlerTests
         Owns(RegistrationStatuses.MoreInformationRequired);
         registrations.Setup(r => r.HasActivePendingAsync(VendorId, It.IsAny<CancellationToken>(), RegistrationId))
             .ReturnsAsync(true);
-        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object);
+        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object, rulesData.Object, new FakeUnitOfWork());
         var command = new UpdateRegistrationCommand(RegistrationId, VendorTypes.Itinerant, "Banh mi", null, null, null, WardId);
 
         await FluentActions.Awaiting(() => handler.Handle(command, CancellationToken.None))
@@ -75,7 +76,7 @@ public sealed class VendorRegistrationHandlerTests
         Owns(RegistrationStatuses.Submitted);
         registrations.Setup(r => r.GetByIdAsync(RegistrationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Registration(RegistrationStatuses.Submitted));
-        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object);
+        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object, rulesData.Object, new FakeUnitOfWork());
         var command = new UpdateRegistrationCommand(RegistrationId, VendorTypes.Itinerant, "Banh mi 2", null, null, null, WardId);
 
         await handler.Handle(command, CancellationToken.None);
@@ -93,7 +94,7 @@ public sealed class VendorRegistrationHandlerTests
                 It.Is<IReadOnlyCollection<string?>>(ids => ids.SequenceEqual(new[] { "048090001234" })),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object);
+        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object, rulesData.Object, new FakeUnitOfWork());
         var command = new UpdateRegistrationCommand(RegistrationId, VendorTypes.Itinerant, "Banh mi", null, null, null, WardId,
             HouseholdMembers: [new NewHouseholdMember("Nguyen Van B", null, "048090001234", "Chong", null)]);
 
@@ -104,19 +105,21 @@ public sealed class VendorRegistrationHandlerTests
     }
 
     [Fact]
-    public async Task Editing_a_draft_leaves_the_household_check_to_filing()
+    public async Task Editing_a_draft_already_checks_the_one_household_per_person_rule()
     {
+        // BR-06 (Bước 2): a draft is live, so it is checked when created and when edited, not only at filing.
         Owns(RegistrationStatuses.Draft);
         registrations.Setup(r => r.GetByIdAsync(RegistrationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Registration(RegistrationStatuses.Draft));
         registrations.Setup(r => r.HasHouseholdIdentityConflictAsync(It.IsAny<long>(), It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object);
+        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object, rulesData.Object, new FakeUnitOfWork());
         var command = new UpdateRegistrationCommand(RegistrationId, VendorTypes.Itinerant, "Banh mi", null, null, null, WardId);
 
-        await handler.Handle(command, CancellationToken.None);
+        await FluentActions.Awaiting(() => handler.Handle(command, CancellationToken.None))
+            .Should().ThrowAsync<ConflictException>().WithMessage(RegistrationMessages.IdentityTaken);
 
-        registrations.Verify(r => r.UpdateAndResubmitAsync(RegistrationId, It.IsAny<NewBizRegistration>(), It.IsAny<CancellationToken>()), Times.Once);
+        registrations.Verify(r => r.UpdateAndResubmitAsync(It.IsAny<long>(), It.IsAny<NewBizRegistration>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -126,7 +129,7 @@ public sealed class VendorRegistrationHandlerTests
         registrations.Setup(r => r.GetByIdAsync(RegistrationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Registration(RegistrationStatuses.Submitted));
         submitCurrentUser.SetupGet(c => c.UserId).Returns(55L);
-        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object);
+        var handler = new UpdateRegistrationCommandHandler(vendorContext.Object, submitCurrentUser.Object, registrations.Object, kycResults.Object, units.Object, rulesData.Object, new FakeUnitOfWork());
         var command = new UpdateRegistrationCommand(RegistrationId, VendorTypes.Itinerant, "Banh mi", null, null, null, WardId);
 
         await handler.Handle(command, CancellationToken.None);

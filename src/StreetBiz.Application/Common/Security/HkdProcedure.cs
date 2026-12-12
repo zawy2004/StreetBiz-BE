@@ -33,7 +33,36 @@ public static class HkdProcedure
     /// information waits on the household, so its clock is stopped until it is filed again.</summary>
     public static bool IsOverdue(string status, DateOnly? resultDueOn, DateOnly today) =>
         resultDueOn is { } due && due < today
-        && status is RegistrationStatuses.Submitted or RegistrationStatuses.UnderReview;
+        && RegistrationStatuses.IsWithWard(status);
+
+    /// <summary>
+    /// Bước 4: the receipt number given when the reception desk accepts a filing,
+    /// "{ward code}-{yyMMdd}-{0001}". The sequence restarts each day for each ward, so the number
+    /// is unique within the ward (a unique index backs it).
+    /// </summary>
+    public static string ReceiptNumber(int wardUnitId, DateOnly receivedOn, int sequence) =>
+        string.Create(CultureInfo.InvariantCulture, $"{WardCode(wardUnitId)}-{receivedOn:yyMMdd}-{sequence:0000}");
+
+    /// <summary>The ward's code as printed on its receipts (the unit id, five digits like a commune code).</summary>
+    public static string WardCode(int wardUnitId) => wardUnitId.ToString("00000", CultureInfo.InvariantCulture);
+
+    /// <summary>The day the result is due: <paramref name="processingDays"/> working days after the day of receipt.</summary>
+    public static DateOnly DueDate(DateOnly receivedOn, int processingDays) =>
+        BusinessCalendar.AddWorkingDays(receivedOn, processingDays);
+
+    /// <summary>Working days left until <paramref name="due"/> (0 on the day itself, negative once overdue).</summary>
+    public static int WorkingDaysLeft(DateOnly today, DateOnly due)
+    {
+        if (due == today) return 0;
+        var sign = due > today ? 1 : -1;
+        var (from, to) = due > today ? (today, due) : (due, today);
+        var count = 0;
+        for (var day = from.AddDays(1); day <= to; day = day.AddDays(1))
+        {
+            if (BusinessCalendar.IsWorkingDay(day)) count++;
+        }
+        return sign * count;
+    }
 
     /// <summary>"12.2/TNHS": the registration and which filing of it this receipt acknowledges.</summary>
     public static string ReceiptNumber(long registrationId, int filingCount) =>

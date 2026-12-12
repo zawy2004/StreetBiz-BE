@@ -17,6 +17,12 @@ public partial class AuditLog
 
     public string? details { get; set; }
 
+    public string? before_json { get; set; }
+
+    public string? after_json { get; set; }
+
+    public string? ip_address { get; set; }
+
     public DateTime created_at { get; set; }
 
     public virtual UserAccount actor_user { get; set; } = null!;

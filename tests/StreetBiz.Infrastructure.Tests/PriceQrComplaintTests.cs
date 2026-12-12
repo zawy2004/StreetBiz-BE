@@ -501,8 +501,9 @@ public sealed class PriceQrComplaintTests
     {
         using var f = await Fixture.Create();
         var dish = await f.AddDish("Bún chả", 45_000, "suất");
-        // The same vendor later registered a second business, which is now its newest registration.
-        f.Db.BusinessRegistrations.Add(new BusinessRegistration { registration_id = 3, vendor_id = 10, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = "Xôi Cô A", registration_status = "APPROVED" });
+        // The same vendor later filed a second business, now its newest registration. BR-06 keeps one
+        // live file per account, so that one was refused -- it must still not name the complaint.
+        f.Db.BusinessRegistrations.Add(new BusinessRegistration { registration_id = 3, vendor_id = 10, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = "Xôi Cô A", registration_status = "REJECTED" });
         await f.Db.SaveChangesAsync();
         f.Db.ChangeTracker.Clear();
         f.Clock.Advance(TimeSpan.FromHours(1));

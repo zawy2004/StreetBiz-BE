@@ -7,10 +7,13 @@ public static class PaymentPurposes
     public const string Penalty = "PENALTY";
     public const string Order = "ORDER";
 
-    public static bool IsValid(string value) => value is RentalFee or Penalty or Order;
+    /// <summary>Bước 4: the household-business registration fee, paid into the ward's payOS account before filing.</summary>
+    public const string RegistrationFee = "REGISTRATION_FEE";
 
-    /// <summary>True for the two purposes owned by the finance module (fee and penalty).</summary>
-    public static bool IsFinance(string? value) => value is RentalFee or Penalty;
+    public static bool IsValid(string value) => value is RentalFee or Penalty or Order or RegistrationFee;
+
+    /// <summary>True for the purposes owned by the finance module (fee, penalty, registration fee).</summary>
+    public static bool IsFinance(string? value) => value is RentalFee or Penalty or RegistrationFee;
 }
 
 /// <summary>
@@ -265,6 +268,7 @@ public static class FinanceMessages
 
     /// <summary>FEE-04: same race, for a penalty.</summary>
     public const string PenaltyNoLongerPayable = "Biên bản phạt này vừa thay đổi trạng thái. Vui lòng tải lại.";
+    public const string RegistrationFeeNoLongerPayable = "Lệ phí của hồ sơ này đã được ghi nhận hoặc hồ sơ đã thay đổi. Vui lòng tải lại.";
 
     /// <summary>
     /// FEE-01: instalments are paid in order, so an overdue one can never be skipped while a later

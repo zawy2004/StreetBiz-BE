@@ -43,7 +43,8 @@ public sealed class GenerateRegistrationDocumentQueryHandler(
             registration.RegistrationId,
             wardName,
             ownerUser?.FullName ?? registration.DisplayName,
-            registration.DisplayName,
+            // Mẫu số 1 prints the official "HỘ KINH DOANH …" name; a seller's file has only its own name.
+            registration.FormOrDefault.HouseholdBusinessName ?? registration.DisplayName,
             registration.VendorType,
             registration.DeclaredAddress,
             registration.RegistrationStatus,
@@ -65,11 +66,23 @@ public sealed class GenerateRegistrationDocumentQueryHandler(
             registration.FoodSafetyCommitmentAt,
             registration.HouseholdMembersOrEmpty
                 .Select(m => new RegistrationDocumentHouseholdMember(
-                    m.FullName, m.DateOfBirth, m.IdNumber, m.RelationshipToOwner, m.CapitalContribution))
+                    m.FullName, m.DateOfBirth, m.IdNumber, m.RelationshipToOwner, m.CapitalContribution,
+                    m.Gender, m.Nationality, m.Ethnicity, m.PermanentAddress, m.CurrentAddress, m.IsOwner))
                 .ToList(),
             registration.ReviewedAt,
-            ReviewedByName: null);
+            ReviewedByName: null,
+            Form68: Form68Of(registration, ownerUser?.PhoneNumber));
 
         return await generator.GenerateAsync(data, request.Format, cancellationToken);
+    }
+
+    private static RegistrationDocumentForm68 Form68Of(BizRegistration r, string? phone)
+    {
+        var f = r.FormOrDefault;
+        return new RegistrationDocumentForm68(
+            f.RegistrationForm, phone, null, f.BusinessNameForeign, f.BusinessNameShort, f.HqPhone,
+            f.NoFixedLocation, f.TaxNoticeAddress, f.VatMethod, f.BusinessLines,
+            r.CapitalAmount is { } capital and >= 0 ? VietnameseMoneyWords.Of(capital) : null,
+            f.CurrentAddress);
     }
 }

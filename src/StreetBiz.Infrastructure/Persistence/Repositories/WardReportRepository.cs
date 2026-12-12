@@ -86,8 +86,7 @@ public sealed class WardReportRepository(StreetBizDbContext db, TimeProvider? cl
 
         var pendingRegistrations = await db.BusinessRegistrations.AsNoTracking()
             .CountAsync(registration => registration.ward_unit_id == wardUnitId
-                && (registration.registration_status == RegistrationStatuses.Submitted
-                    || registration.registration_status == RegistrationStatuses.UnderReview
+                && (RegistrationStatuses.ActivePending.Contains(registration.registration_status)
                     || registration.registration_status == RegistrationStatuses.MoreInformationRequired),
                 cancellationToken);
 

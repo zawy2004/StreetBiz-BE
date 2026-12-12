@@ -22,7 +22,19 @@ public sealed record WardEnrollmentListItemDto(
     /// <summary>When the current filing was received, and the day its result is due (HkdProcedure).</summary>
     DateTime? SubmittedAt = null,
     DateOnly? ResultDueOn = null,
-    bool IsOverdue = false);
+    bool IsOverdue = false)
+{
+    /// <summary>Bước 4: the receipt given at reception ({ward}-{yyMMdd}-{0001}), once received.</summary>
+    public string? ReceiptNumber { get; init; }
+
+    public DateTime? ReceivedAt { get; init; }
+
+    /// <summary>Working days left until <see cref="ResultDueOn"/> while the file is with the ward (negative once overdue).</summary>
+    public int? WorkingDaysLeft { get; init; }
+
+    /// <summary>Bước 5: the specialist reviewing the file.</summary>
+    public long? AssignedTo { get; init; }
+}
 
 /// <summary>WARD-12 step 1: a household the officer can write a violation record against.</summary>
 public sealed record WardViolationTargetDto(
@@ -84,7 +96,19 @@ public sealed record WardEnrollmentDetailDto(
     bool AssistedByAi = false,
     /// <summary>The registration procedure: receipt and due day, the conditions checked before a
     /// certificate is issued, the fee, and the certificate itself (HkdProcedure).</summary>
-    WardEnrollmentProcedureDto? Procedure = null);
+    WardEnrollmentProcedureDto? Procedure = null)
+{
+    /// <summary>Bước 2/6: NEW_REGISTRATION, EXISTING_CERTIFICATE (route A) or EXEMPT_ITINERANT.</summary>
+    public string? EntryRoute { get; init; }
+
+    /// <summary>Bước 6: the household business code (declared on route A, issued on approval otherwise).</summary>
+    public string? HouseholdBusinessCode { get; init; }
+
+    /// <summary>Bước 6: SIMULATED or EXTERNAL once a code is on file.</summary>
+    public string? CertificateSource { get; init; }
+
+    public string? ManagingTaxOffice { get; init; }
+}
 
 /// <summary>
 /// Where a filed registration stands in the procedure at the registration office. Checks lists
@@ -99,7 +123,14 @@ public sealed record WardEnrollmentProcedureDto(
     WardEnrollmentFeeDto? Fee,
     string? CertificateNumber,
     DateTime? CertificateIssuedAt,
-    IReadOnlyList<WardProcedureCheckDto> Checks);
+    IReadOnlyList<WardProcedureCheckDto> Checks)
+{
+    /// <summary>Bước 4: when the ward received the file (its receipt number is given then).</summary>
+    public DateTime? ReceivedAt { get; init; }
+
+    /// <summary>Bước 4: working days until ResultDueOn while the file is with the ward; negative once overdue.</summary>
+    public int? WorkingDaysLeft { get; init; }
+}
 
 public sealed record WardEnrollmentFeeDto(
     string Status,
@@ -667,7 +698,7 @@ public interface IWardComplianceService
 {
     // Enrollment / Registration
     Task<IReadOnlyList<WardEnrollmentListItemDto>> ListEnrollmentsAsync(
-        WardActor actor, string? status, int page, CancellationToken ct, string? vendorType = null);
+        WardActor actor, string? status, int page, CancellationToken ct, string? vendorType = null, bool assignedToMe = false);
 
     /// <summary>REG-06: which fast-track conditions a filed registration meets (advisory; the officer still decides).</summary>
     Task<FastTrackCheckDto> CheckFastTrackAsync(WardActor actor, long registrationId, CancellationToken ct);
@@ -684,6 +715,9 @@ public interface IWardComplianceService
     /// </summary>
     Task<WardEnrollmentDetailDto> ConfirmIdentityAsync(WardActor actor, long registrationId, ConfirmEnrollmentIdentity request, CancellationToken ct);
     Task<WardEnrollmentDetailDto> ClaimEnrollmentAsync(WardActor actor, long registrationId, CancellationToken ct);
+
+    /// <summary>Bước 4: receives a filed registration (SUBMITTED → RECEIVED) with its receipt number and due day.</summary>
+    Task<WardEnrollmentDetailDto> ReceiveEnrollmentAsync(WardActor actor, long registrationId, CancellationToken ct);
 
     /// <summary>Records the registration fee (paid with its receipt, or exempt) on a file under review.</summary>
     Task<WardEnrollmentDetailDto> RecordEnrollmentFeeAsync(WardActor actor, long registrationId, RecordEnrollmentFee request, CancellationToken ct);

@@ -26,9 +26,13 @@ public sealed class RegistrationIntegrityReader(StreetBizDbContext db) : IRegist
     private static readonly string[] LiveRegistration =
     [
         RegistrationStatuses.Submitted,
+        RegistrationStatuses.Received,
         RegistrationStatuses.UnderReview,
+        RegistrationStatuses.PendingApproval,
+        RegistrationStatuses.AwaitingTaxCode,
         RegistrationStatuses.MoreInformationRequired,
         RegistrationStatuses.Approved,
+        RegistrationStatuses.Suspended,
     ];
 
     public async Task<RegistrationIntegrityFacts?> GetFactsAsync(
@@ -36,7 +40,7 @@ public sealed class RegistrationIntegrityReader(StreetBizDbContext db) : IRegist
     {
         var registration = await db.BusinessRegistrations.AsNoTracking()
             .Where(r => r.registration_id == registrationId && r.ward_unit_id == wardId)
-            .Select(r => new { r.registration_id, r.vendor_id, r.id_number, r.declared_address, r.created_at })
+            .Select(r => new { r.registration_id, r.vendor_id, r.id_number, r.declared_address, r.created_at, r.registration_form })
             .SingleOrDefaultAsync(cancellationToken);
         if (registration is null)
         {
@@ -119,6 +123,28 @@ public sealed class RegistrationIntegrityReader(StreetBizDbContext db) : IRegist
             wardNames.TryGetValue(c.WardId, out var name) ? name : "Phường khác",
             c.Status, c.Note);
 
+        // Bước 7: the member table against the member IDs and the authorisation on file.
+        HouseholdIntegrityFacts? household = null;
+        if (registration.registration_form == RegistrationForms.Household)
+        {
+            var members = await db.BusinessRegistrationHouseholdMembers.AsNoTracking()
+                .Where(m => m.registration_id == registration.registration_id)
+                .Select(m => new { m.id_number, m.is_owner })
+                .ToListAsync(cancellationToken);
+            var files = await db.RegistrationEvidences.AsNoTracking()
+                .Where(e => e.registration_id == registration.registration_id)
+                .Select(e => e.evidence_type)
+                .ToListAsync(cancellationToken);
+            var numbers = members.Select(m => m.id_number).Append(registration.id_number)
+                .Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!.Trim()).ToList();
+            household = new HouseholdIntegrityFacts(
+                members.Count(m => !m.is_owner),
+                files.Count(t => t == EvidenceTypes.HouseholdMemberId),
+                members.Count(m => !m.is_owner && string.IsNullOrWhiteSpace(m.id_number)),
+                numbers.Count - numbers.Distinct().Count(),
+                files.Any(t => t is EvidenceTypes.HouseholdAuthorization or EvidenceTypes.HouseholdMeetingMinutes));
+        }
+
         return new RegistrationIntegrityFacts(
             registration.registration_id,
             registration.id_number,
@@ -127,7 +153,8 @@ public sealed class RegistrationIntegrityReader(StreetBizDbContext db) : IRegist
             sameAddress.Select(ToFact).ToList(),
             aroundThisOne,
             openSlotIds.Count,
-            contested.Select(ToFact).ToList());
+            contested.Select(ToFact).ToList(),
+            household);
     }
 
     private sealed record Candidate(long RegistrationId, string BusinessName, int WardId, string Status, string? Note);

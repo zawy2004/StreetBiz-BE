@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using StreetBiz.Application.Features.Commerce;
 using StreetBiz.API.Extensions;
+using StreetBiz.API.Filters;
+using StreetBiz.Application.Features.VendorLevels;
 
 namespace StreetBiz.API.Controllers;
 
@@ -14,7 +16,9 @@ public sealed class SellerStorefrontsController(ICommerceManagement service) : C
 {
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct) => Ok(await service.Stores(ct));
+    /// <summary>Opening a storefront to sell needs vendor level 2 (Bước 8).</summary>
     [HttpPost]
+    [RequireVendorLevel(VendorFeatures.OpenSales)]
     public async Task<IActionResult> Create(StorefrontInput input, CancellationToken ct) => Ok(await service.SaveStore(null, input, ct));
     [HttpPut("{storefrontId:long}")]
     public async Task<IActionResult> Update(long storefrontId, StorefrontInput input, CancellationToken ct) => Ok(await service.SaveStore(storefrontId, input, ct));
@@ -28,7 +32,9 @@ public sealed class SellerStorefrontsController(ICommerceManagement service) : C
     public async Task<IActionResult> Categories(CancellationToken ct) => Ok(await service.Categories(ct));
     [HttpGet("{storefrontId:long}/menu-items")]
     public async Task<IActionResult> Menu(long storefrontId, CancellationToken ct) => Ok(await service.Menu(storefrontId, ct));
+    /// <summary>Publishing a dish needs vendor level 2 (Bước 8).</summary>
     [HttpPost("{storefrontId:long}/menu-items")]
+    [RequireVendorLevel(VendorFeatures.MenuPublish)]
     public async Task<IActionResult> AddItem(long storefrontId, SellerMenuInput input, CancellationToken ct) => Ok(await service.SaveMenu(storefrontId, null, input, ct));
     [HttpPut("{storefrontId:long}/menu-items/{itemId:long}")]
     public async Task<IActionResult> UpdateItem(long storefrontId, long itemId, SellerMenuInput input, CancellationToken ct) => Ok(await service.SaveMenu(storefrontId, itemId, input, ct));

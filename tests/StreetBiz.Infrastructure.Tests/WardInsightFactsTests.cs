@@ -213,12 +213,13 @@ public sealed class WardInsightFactsTests
                 Registration(1, 10, Ward, "Hộ 1", "APPROVED", idNumber, "12 Lê Duẩn, Hải Châu", new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc)),
                 Registration(2, 11, Ward, "Hộ 2", "UNDER_REVIEW", idNumber, "12 le duan - HAI CHAU", new DateTime(2026, 9, 3, 0, 0, 0, DateTimeKind.Utc)),
                 Registration(3, 12, OtherWard, "Hộ 3", "SUBMITTED", idNumber, "7 Điện Biên Phủ", new DateTime(2026, 9, 4, 0, 0, 0, DateTimeKind.Utc)),
-                // Same vendor and same CCCD as R1: a second storefront of one household.
-                Registration(4, 10, Ward, "Hộ 4", "APPROVED", idNumber, "99 Trần Phú", new DateTime(2026, 9, 10, 0, 0, 0, DateTimeKind.Utc)),
-                Registration(5, 10, Ward, "Hộ 5", "SUBMITTED", null, "5 Nguyễn Văn Linh", new DateTime(2026, 9, 15, 0, 0, 0, DateTimeKind.Utc)),
-                Registration(6, 11, Ward, "Hộ 6", "DRAFT", null, null, new DateTime(2026, 9, 2, 0, 0, 0, DateTimeKind.Utc)),
+                // Same vendor and same CCCD as R1: a second file of one household, since withdrawn
+                // (BR-06: an account has at most one live file).
+                Registration(4, 10, Ward, "Hộ 4", "WITHDRAWN", idNumber, "99 Trần Phú", new DateTime(2026, 9, 10, 0, 0, 0, DateTimeKind.Utc)),
+                Registration(5, 10, Ward, "Hộ 5", "REJECTED", null, "5 Nguyễn Văn Linh", new DateTime(2026, 9, 15, 0, 0, 0, DateTimeKind.Utc)),
+                Registration(6, 11, Ward, "Hộ 6", "WITHDRAWN", null, null, new DateTime(2026, 9, 2, 0, 0, 0, DateTimeKind.Utc)),
                 // Five months away from the others: outside the burst window.
-                Registration(7, 10, Ward, "Hộ 7", "APPROVED", "999", "1 Hoàng Diệu", new DateTime(2027, 2, 1, 0, 0, 0, DateTimeKind.Utc)));
+                Registration(7, 10, Ward, "Hộ 7", "TERMINATED", "999", "1 Hoàng Diệu", new DateTime(2027, 2, 1, 0, 0, 0, DateTimeKind.Utc)));
 
             f.Db.PricingZones.AddRange(
                 new PricingZone { zone_id = 1, ward_unit_id = Ward, ward_unit_type = "WARD", zone_name = "Zone 1", price_per_day = 30_000, created_by = 1 },

@@ -27,7 +27,7 @@ public sealed class SearchWardViolationTargetsQueryHandler(
             await actorContext.RequireAsync(cancellationToken), request.Query, cancellationToken);
 }
 
-public sealed record ListWardEnrollmentsQuery(string? Status, int Page = 1, string? VendorType = null)
+public sealed record ListWardEnrollmentsQuery(string? Status, int Page = 1, string? VendorType = null, bool AssignedToMe = false)
     : IRequest<IReadOnlyList<WardEnrollmentListItemDto>>;
 
 public sealed class ListWardEnrollmentsQueryValidator : AbstractValidator<ListWardEnrollmentsQuery>
@@ -49,7 +49,7 @@ public sealed class ListWardEnrollmentsQueryHandler(
     {
         var actor = await actorContext.RequireAsync(cancellationToken);
         return await complianceService.ListEnrollmentsAsync(
-            actor, request.Status, request.Page, cancellationToken, request.VendorType);
+            actor, request.Status, request.Page, cancellationToken, request.VendorType, request.AssignedToMe);
     }
 }
 
@@ -164,6 +164,26 @@ public sealed class ConfirmEnrollmentIdentityCommandHandler(
     }
 }
 #endregion
+
+/// <summary>Bước 4: the ward receives a filed registration and gives it a receipt number and due day.</summary>
+public sealed record ReceiveWardEnrollmentCommand(long Id) : IRequest<WardEnrollmentDetailDto>;
+
+public sealed class ReceiveWardEnrollmentCommandValidator : AbstractValidator<ReceiveWardEnrollmentCommand>
+{
+    public ReceiveWardEnrollmentCommandValidator() => RuleFor(x => x.Id).GreaterThan(0);
+}
+
+public sealed class ReceiveWardEnrollmentCommandHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<ReceiveWardEnrollmentCommand, WardEnrollmentDetailDto>
+{
+    public async Task<WardEnrollmentDetailDto> Handle(ReceiveWardEnrollmentCommand request, CancellationToken cancellationToken)
+    {
+        var actor = await actorContext.RequireAsync(cancellationToken);
+        return await complianceService.ReceiveEnrollmentAsync(actor, request.Id, cancellationToken);
+    }
+}
 
 /// <summary>Step 2 of the procedure: the officer records the registration fee before approving.</summary>
 public sealed record RecordEnrollmentFeeCommand(long Id, RecordEnrollmentFee Request) : IRequest<WardEnrollmentDetailDto>;

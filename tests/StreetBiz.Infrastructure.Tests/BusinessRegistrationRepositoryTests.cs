@@ -28,6 +28,30 @@ public sealed class BusinessRegistrationRepositoryTests
     }
 
     [Fact]
+    public async Task The_shop_keeps_its_name_and_the_official_household_name_follows_it_except_for_a_sellers_file()
+    {
+        var (db, repo, id) = await Draft();
+        using var _ = db;
+
+        var row = await db.NewContext().BusinessRegistrations.SingleAsync(r => r.registration_id == id);
+        Assert.Equal("Quán C", row.display_name);
+        Assert.Equal("HỘ KINH DOANH QUÁN C", row.household_business_name);
+        Assert.Equal("HỘ KINH DOANH QUÁN C", (await repo.GetByIdAsync(id, default))!.FormOrDefault.HouseholdBusinessName);
+
+        // Renamed: the official name follows. Turned into a seller's file: it has none.
+        await repo.UpdateAndResubmitAsync(id, Data(name: "Bánh mì  Cô Ba"), default);
+        Assert.Equal("HỘ KINH DOANH BÁNH MÌ CÔ BA",
+            (await db.NewContext().BusinessRegistrations.SingleAsync(r => r.registration_id == id)).household_business_name);
+        await repo.UpdateAndResubmitAsync(id, Data(type: VendorTypes.Itinerant, name: "Xe chè") with
+        {
+            Form = new NewRegistrationFormData(EntryRoute: EntryRoutes.ExemptItinerant),
+        }, default);
+        var seller = await db.NewContext().BusinessRegistrations.SingleAsync(r => r.registration_id == id);
+        Assert.Equal("Xe chè", seller.display_name);
+        Assert.Null(seller.household_business_name);
+    }
+
+    [Fact]
     public async Task A_new_registration_is_a_draft_with_its_owner_business_and_household_data()
     {
         var (db, repo, id) = await Draft(new NewHouseholdMember("Nguyễn Văn B", null, "048090000999", "Chồng", 5_000_000m));
@@ -159,7 +183,7 @@ public sealed class BusinessRegistrationRepositoryTests
     }
 
     [Fact]
-    public async Task Filing_is_received_with_a_numbered_receipt_and_a_due_day_three_working_days_on()
+    public async Task Filing_is_sent_to_the_ward_with_a_provisional_due_day_three_working_days_on()
     {
         var (db, repo, id) = await Draft();
         using var _ = db;
@@ -172,10 +196,10 @@ public sealed class BusinessRegistrationRepositoryTests
         Assert.Equal(1, row.filing_count);
         // Received Sunday 01/11/2026 (Vietnam time): Monday, Tuesday, Wednesday.
         Assert.Equal(new DateOnly(2026, 11, 4), row.result_due_on);
-        var receipt = await read.Notifications.SingleAsync(n => n.user_id != Officer);
-        Assert.Equal("Phường đã tiếp nhận hồ sơ", receipt.title);
-        Assert.Contains($"{id}.1/TNHS", receipt.body);
-        Assert.Contains("04/11/2026", receipt.body);
+        Assert.Null(row.receipt_number);
+        var sent = await read.Notifications.SingleAsync(n => n.user_id != Officer);
+        Assert.Equal("Đã gửi hồ sơ tới phường", sent.title);
+        Assert.Contains("số biên nhận", sent.body);
     }
 
     [Fact]
@@ -315,6 +339,7 @@ public sealed class BusinessRegistrationRepositoryTests
     }
 
     [Theory]
+    [InlineData(RegistrationStatuses.Draft)]
     [InlineData(RegistrationStatuses.Submitted)]
     [InlineData(RegistrationStatuses.UnderReview)]
     [InlineData(RegistrationStatuses.MoreInformationRequired)]
@@ -330,10 +355,10 @@ public sealed class BusinessRegistrationRepositoryTests
     }
 
     [Theory]
-    [InlineData(RegistrationStatuses.Draft)]
     [InlineData(RegistrationStatuses.Rejected)]
     [InlineData(RegistrationStatuses.Withdrawn)]
-    public async Task A_draft_rejected_or_withdrawn_household_elsewhere_holds_no_one(string status)
+    [InlineData(RegistrationStatuses.Terminated)]
+    public async Task A_rejected_withdrawn_or_terminated_household_elsewhere_holds_no_one(string status)
     {
         var (db, repo, id) = await Draft();
         using var _ = db;
@@ -360,17 +385,128 @@ public sealed class BusinessRegistrationRepositoryTests
         Assert.True(await repo2.HasHouseholdIdentityConflictAsync(id2, null, default));
     }
 
+    // ---- BR-06 (Bước 2): one live file per account, one live file per identification number ----
+
     [Fact]
-    public async Task The_same_accounts_other_storefronts_are_not_a_conflict()
+    public async Task An_account_with_a_live_file_cannot_open_a_second_one_until_the_first_ends()
     {
         var (db, repo, id) = await Draft();
         using var _ = db;
-        var second = await repo.CreateAsync(VendorC, Data(name: "Quán C 2"), default);
-        await SetOwnerId(db, id, TakenId);
-        await SetOwnerId(db, second, TakenId);
-        await repo.SetStatusAsync(second, RegistrationStatuses.Approved, default);
 
-        Assert.False(await repo.HasHouseholdIdentityConflictAsync(id, null, default));
+        var error = await Assert.ThrowsAsync<ConflictException>(() => repo.CreateAsync(VendorC, Data(name: "Quán C 2"), default));
+        Assert.StartsWith("HKD-03", error.Message);
+        Assert.Equal(id, (await repo.FindLiveRegistrationAsync(VendorC, default))!.Value);
+        Assert.Null(await repo.FindLiveRegistrationAsync(VendorC, default, excludeRegistrationId: id));
+
+        await repo.SetStatusAsync(id, RegistrationStatuses.Withdrawn, default);
+        var second = await repo.CreateAsync(VendorC, Data(name: "Quán C 2"), default);
+
+        Assert.Equal(second, (await repo.FindLiveRegistrationAsync(VendorC, default))!.Value);
+    }
+
+    [Fact]
+    public async Task A_claimed_number_is_released_when_its_file_ends()
+    {
+        var (db, repo, id) = await Draft(new NewHouseholdMember("Nguyễn Văn B", null, " 048090000777 ", "Chồng", null));
+        using var _ = db;
+        await SetOwnerId(db, id, TakenId);
+
+        await repo.ClaimIdentitiesAsync(id, default);
+        Assert.Equal(new[] { "048090000777", TakenId },
+            await db.NewContext().RegistrationIdentityClaims.Where(c => c.registration_id == id)
+                .OrderBy(c => c.id_number).Select(c => c.id_number).ToListAsync());
+
+        await repo.SetStatusAsync(id, RegistrationStatuses.Rejected, default);
+
+        Assert.Empty(await db.NewContext().RegistrationIdentityClaims.ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_number_claimed_by_another_live_file_is_refused_with_HKD_03()
+    {
+        var (db, repo, id) = await Draft();
+        using var _ = db;
+        await GiveRegistrationA(db, RegistrationStatuses.Approved, memberId: TakenId);
+        await new BusinessRegistrationRepository(db.NewContext(), Clock).ClaimIdentitiesAsync(RegistrationA, default);
+        await SetOwnerId(db, id, TakenId);
+
+        var error = await Assert.ThrowsAsync<ConflictException>(() => repo.ClaimIdentitiesAsync(id, default));
+
+        Assert.Equal(RegistrationMessages.IdentityTaken, error.Message);
+        Assert.Equal(RegistrationA, (await db.NewContext().RegistrationIdentityClaims.SingleAsync()).registration_id);
+    }
+
+    [Fact]
+    public async Task Two_requests_at_once_cannot_put_one_number_into_two_live_files()
+    {
+        using var db = await SqliteTestDatabase.CreateFileAsync();
+        long first, second;
+        using (var ctx = db.NewIsolatedContext())
+        {
+            var repo = new BusinessRegistrationRepository(ctx, Clock);
+            first = await repo.CreateAsync(VendorC, Data(name: "Quán C"), default);
+        }
+
+        using (var ctx = db.NewIsolatedContext())
+        {
+            // Vendor A's approved file is withdrawn so that account may open a new one.
+            (await ctx.BusinessRegistrations.SingleAsync(r => r.registration_id == RegistrationA)).registration_status = RegistrationStatuses.Withdrawn;
+            await ctx.SaveChangesAsync();
+            second = await new BusinessRegistrationRepository(ctx, Clock).CreateAsync(VendorA, Data(name: "Quán A mới"), default);
+        }
+
+        using (var ctx = db.NewIsolatedContext())
+        {
+            foreach (var registration in await ctx.BusinessRegistrations.Where(r => r.registration_id == first || r.registration_id == second).ToListAsync())
+            {
+                registration.id_number = TakenId;
+            }
+
+            await ctx.SaveChangesAsync();
+        }
+
+        // Two vendors file at the same moment, each in its own request (context and connection).
+        using var left = db.NewIsolatedContext();
+        using var right = db.NewIsolatedContext();
+        var outcomes = await Task.WhenAll(
+            Attempt(() => new BusinessRegistrationRepository(left, Clock).ClaimIdentitiesAsync(first, default)),
+            Attempt(() => new BusinessRegistrationRepository(right, Clock).ClaimIdentitiesAsync(second, default)));
+
+        Assert.Single(outcomes, o => o is null);
+        Assert.Equal(RegistrationMessages.IdentityTaken, Assert.IsType<ConflictException>(Assert.Single(outcomes, o => o is not null)).Message);
+        using var check = db.NewIsolatedContext();
+        Assert.Single(await check.RegistrationIdentityClaims.Where(c => c.id_number == TakenId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Two_drafts_at_once_for_one_account_leave_exactly_one_live_file()
+    {
+        using var db = await SqliteTestDatabase.CreateFileAsync();
+        using var left = db.NewIsolatedContext();
+        using var right = db.NewIsolatedContext();
+
+        var outcomes = await Task.WhenAll(
+            Attempt(() => new BusinessRegistrationRepository(left, Clock).CreateAsync(VendorC, Data(name: "Quán C"), default)),
+            Attempt(() => new BusinessRegistrationRepository(right, Clock).CreateAsync(VendorC, Data(name: "Quán C bis"), default)));
+
+        Assert.Single(outcomes, o => o is null);
+        Assert.StartsWith("HKD-03", Assert.IsType<ConflictException>(Assert.Single(outcomes, o => o is not null)).Message);
+        using var check = db.NewIsolatedContext();
+        Assert.Equal(1, await check.BusinessRegistrations.CountAsync(r => r.vendor_id == VendorC));
+    }
+
+    private static async Task<Exception?> Attempt(Func<Task> work)
+    {
+        await Task.Yield();
+        try
+        {
+            await work();
+            return null;
+        }
+        catch (Exception error)
+        {
+            return error;
+        }
     }
 
     [Fact]

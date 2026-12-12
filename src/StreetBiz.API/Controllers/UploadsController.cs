@@ -27,7 +27,8 @@ public sealed class UploadsController(
     IFoodSafetyService foodSafety,
     IAiMarketplaceRepository vendorReports,
     IPenaltyReceiptRepository penaltyReceipts,
-    IOrderRefundRepository orderRefunds) : ControllerBase
+    IOrderRefundRepository orderRefunds,
+    StreetBiz.Application.Features.DataProtection.IPersonalDataService? personalData = null) : ControllerBase
 {
     /// <summary>
     /// Longest edge a stored evidence photo keeps. Larger than a public photo's because an officer
@@ -136,6 +137,12 @@ public sealed class UploadsController(
         if (stream is null)
         {
             return NotFound();
+        }
+
+        if (currentUser.UserId != ownerUserId && personalData is not null)
+        {
+            // Bước 10: an officer opening a CCCD photo or portrait is logged (PersonalDataAccessLogs).
+            await personalData.LogFileOpenedAsync(ownerUserId, fileName, cancellationToken);
         }
 
         Response.Headers.CacheControl = "private, no-store";

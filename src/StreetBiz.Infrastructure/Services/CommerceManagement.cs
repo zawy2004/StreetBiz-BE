@@ -66,8 +66,10 @@ public sealed class CommerceManagement(StreetBizDbContext db, IVendorContext ven
             if (!eligible) throw new DomainRuleException("Cần hồ sơ đã duyệt và hợp đồng đang hiệu lực của chính bạn.");
             if (!id.HasValue)
             {
-                if (await db.Storefronts.AnyAsync(x => x.contract_id == input.ContractId || x.registration_id == input.RegistrationId, ct))
-                    throw new ConflictException("Hồ sơ hoặc hợp đồng này đã có gian hàng.");
+                // One storefront per contract. A household may hold several (one per business location,
+                // BR-06), so the registration itself no longer limits it.
+                if (await db.Storefronts.AnyAsync(x => x.contract_id == input.ContractId, ct))
+                    throw new ConflictException("Hợp đồng này đã có gian hàng.");
                 store.registration_id = input.RegistrationId;
                 store.contract_id = input.ContractId;
                 store.created_at = Now;

@@ -17,6 +17,13 @@ public interface IRentalApplicationRepository
         long registrationId, long slotId, string applicationMethod, int requestedTermDays,
         DateTime? commitmentsAcceptedAt, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// SIDE-03A: an AUTO_ADJACENT application, tied to the business location it sits next to
+    /// (null only for a registration that has no location yet). Same race guarantee as <see cref="CreateAsync"/>.
+    /// </summary>
+    Task<long?> CreateAdjacentAsync(
+        long registrationId, long? locationId, long slotId, int requestedTermDays, CancellationToken cancellationToken);
+
     Task<RentalApplicationRow?> GetByIdAsync(long applicationId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<RentalApplicationRow>> ListByVendorAsync(long vendorId, CancellationToken cancellationToken);

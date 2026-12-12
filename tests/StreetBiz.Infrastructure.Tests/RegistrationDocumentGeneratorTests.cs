@@ -1,5 +1,6 @@
 using DocumentFormat.OpenXml.Packaging;
 using StreetBiz.Application.Common.Models;
+using StreetBiz.Application.Common.Security;
 using StreetBiz.Infrastructure.Services.Documents;
 
 namespace StreetBiz.Infrastructure.Tests;
@@ -16,7 +17,8 @@ public sealed class RegistrationDocumentGeneratorTests
         string? gender = "FEMALE",
         string? idType = "CCCD",
         IReadOnlyList<RegistrationDocumentHouseholdMember>? members = null,
-        string? reviewer = "Võ Thị Kim Chi") =>
+        string? reviewer = "Võ Thị Kim Chi",
+        RegistrationDocumentForm68? form68 = null) =>
         new(
             RegistrationId: 42,
             WardName: "Phường Ngũ Hành Sơn",
@@ -47,7 +49,22 @@ public sealed class RegistrationDocumentGeneratorTests
                 new RegistrationDocumentHouseholdMember("Trần Thị Mai", null, null, null, null),
             },
             ReviewedAt: status == "APPROVED" ? new DateTime(2026, 11, 10, 3, 0, 0, DateTimeKind.Utc) : null,
-            ReviewedByName: reviewer);
+            ReviewedByName: reviewer,
+            Form68: form68);
+
+    private static RegistrationDocumentForm68 Household(bool noFixedLocation = false) => new(
+        RegistrationForm: "HOUSEHOLD",
+        OwnerPhone: "0905123456",
+        OwnerEmail: null,
+        BusinessNameForeign: null,
+        BusinessNameShort: null,
+        HqPhone: null,
+        NoFixedLocation: noFixedLocation,
+        TaxNoticeAddress: null,
+        VatMethod: "DECLARATION",
+        BusinessLines: new[] { new RegistrationBusinessLine("5610", "Nhà hàng và các dịch vụ ăn uống phục vụ lưu động", true) },
+        CapitalAmountInWords: "Ba mươi triệu đồng",
+        CurrentAddress: null);
 
     private static async Task<string> DocxText(RegistrationDocumentData data)
     {
@@ -61,19 +78,21 @@ public sealed class RegistrationDocumentGeneratorTests
     [Fact]
     public async Task A_complete_approved_filing_prints_every_declared_item_and_its_review()
     {
-        var text = await DocxText(Filed());
+        var text = await DocxText(Filed(form68: Household()));
 
         Assert.Contains("GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH DOANH", text);
-        Assert.Contains("Tôi là: NGUYỄN THỊ HẠNH", text);
+        Assert.Contains("Tôi là (ghi họ tên bằng chữ in hoa): NGUYỄN THỊ HẠNH", text);
         Assert.Contains("Nữ", text);
         Assert.Contains("15/03/1980", text);
-        Assert.Contains("Số định danh cá nhân", text);
-        Assert.Contains("048180000123", text);
-        Assert.Contains("ngày cấp: 01/06/2021", text);
-        Assert.Contains("Cục Cảnh sát QLHC về TTXH", text);
-        Assert.Contains("6. Thành viên hộ gia đình cùng góp vốn:", text);
+        Assert.Contains("Số định danh cá nhân: 048180000123", text);
+        Assert.Contains("MÌ QUẢNG CÔ HẠNH", text);
+        Assert.Contains("5610", text);
+        Assert.Contains("Ba mươi triệu đồng", text);
+        // Mẫu số 1 has no issue date or place of the card.
+        Assert.DoesNotContain("Cục Cảnh sát QLHC về TTXH", text);
+        Assert.Contains(Form68Text.Section7, text);
         Assert.Contains("Trần Văn Bình", text);
-        Assert.Contains("Chồng", text);
+        Assert.Contains("048078000999", text); // mục 7 has no relationship column
         Assert.Contains("Trần Thị Mai", text);
         Assert.Contains("cán bộ duyệt: Võ Thị Kim Chi", text);
         Assert.DoesNotContain("BẢN NHÁP", text);
@@ -98,7 +117,8 @@ public sealed class RegistrationDocumentGeneratorTests
     {
         var text = await DocxText(Filed(members: Array.Empty<RegistrationDocumentHouseholdMember>(), reviewer: null));
 
-        Assert.DoesNotContain("Thành viên hộ gia đình cùng góp vốn", text);
+        Assert.Contains("(Không kê khai: hộ kinh doanh do cá nhân thành lập.)", text);
+        Assert.DoesNotContain("Trần Văn Bình", text);
         Assert.DoesNotContain("cán bộ duyệt", text);
     }
 

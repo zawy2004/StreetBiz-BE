@@ -13,7 +13,12 @@ public sealed record RegistrationProcedure(
     string? FeeReceiptNumber,
     DateTime? FeeRecordedAt,
     string? CertificateNumber,
-    DateTime? CertificateIssuedAt);
+    DateTime? CertificateIssuedAt,
+    // Bước 4: the reception receipt and the fee paid online.
+    string? ReceiptNumber = null,
+    DateTime? ReceivedAt = null,
+    DateOnly? DueDate = null,
+    DateTime? FeePaidAt = null);
 
 /// <summary>Application-facing projection of a business registration.</summary>
 public sealed record BizRegistration(
@@ -57,8 +62,13 @@ public sealed record BizRegistration(
     string? IdentityVerificationNote = null,
     IReadOnlyList<BizHouseholdMember>? HouseholdMembers = null,
     // ---- Thủ tục tại cơ quan đăng ký (HkdProcedure) ----
-    RegistrationProcedure? Procedure = null)
+    RegistrationProcedure? Procedure = null,
+    // ---- Mẫu số 1 Phụ lục II, Thông tư 68/2025/TT-BTC ----
+    RegistrationFormData? Form = null)
 {
+    /// <summary>Never null: a registration loaded before the Mẫu số 1 fields existed reads as the defaults.</summary>
+    public RegistrationFormData FormOrDefault => Form ?? RegistrationFormData.Empty;
+
     /// <summary>Never null even when the caller omitted it — always enumerate through this.</summary>
     public IReadOnlyList<BizHouseholdMember> HouseholdMembersOrEmpty => HouseholdMembers ?? [];
 
@@ -78,7 +88,14 @@ public sealed record BizHouseholdMember(
     DateOnly? DateOfBirth,
     string? IdNumber,
     string? RelationshipToOwner,
-    decimal? CapitalContribution);
+    decimal? CapitalContribution,
+    string? Gender = null,
+    string? Nationality = null,
+    string? Ethnicity = null,
+    string? PermanentAddress = null,
+    string? CurrentAddress = null,
+    /// <summary>Mẫu số 1, ghi chú 5: the household head is listed among the members.</summary>
+    bool IsOwner = false);
 
 /// <summary>Fields supplied for a household member when creating/updating a registration.</summary>
 public sealed record NewHouseholdMember(
@@ -86,7 +103,13 @@ public sealed record NewHouseholdMember(
     DateOnly? DateOfBirth,
     string? IdNumber,
     string? RelationshipToOwner,
-    decimal? CapitalContribution);
+    decimal? CapitalContribution,
+    string? Gender = null,
+    string? Nationality = null,
+    string? Ethnicity = null,
+    string? PermanentAddress = null,
+    string? CurrentAddress = null,
+    bool IsOwner = false);
 
 /// <summary>Fields supplied by a vendor to create or update a registration.</summary>
 public sealed record NewBizRegistration(
@@ -115,7 +138,9 @@ public sealed record NewBizRegistration(
     // ---- Cam kết an toàn thực phẩm: true chỉ khi vendor vừa tích chọn ở bước này;
     // không bao giờ dùng để xoá một cam kết đã ghi nhận trước đó (giống BiometricConsent). ----
     bool FoodSafetyCommitment = false,
-    IReadOnlyList<NewHouseholdMember>? HouseholdMembers = null)
+    IReadOnlyList<NewHouseholdMember>? HouseholdMembers = null,
+    // ---- Mẫu số 1 Phụ lục II, Thông tư 68/2025/TT-BTC ----
+    NewRegistrationFormData? Form = null)
 {
     public IReadOnlyList<NewHouseholdMember> HouseholdMembersOrEmpty => HouseholdMembers ?? [];
 }
@@ -133,3 +158,19 @@ public sealed record NewRegistrationEvidence(
     string EvidenceType,
     string FileUrl,
     string? OcrExtractedData);
+
+/// <summary>
+/// Bước 7: a filing made for someone else (the household head confirms it in their own account) and
+/// the food safety facts the filing check reports on (ATTP-01/02, never blocking).
+/// </summary>
+public sealed record RegistrationFilingParty(
+    long? OwnerAccountId,
+    DateTime? OwnerConfirmedAt,
+    long? FilerAuthorizationEvidenceId,
+    string? FoodSafetyMode,
+    DateTime? FoodSafetyCommitmentAt,
+    string? FoodSafetyCertificateNumber,
+    DateOnly? FoodSafetyCertificateExpiresOn)
+{
+    public bool FiledOnBehalf => OwnerAccountId is not null;
+}
