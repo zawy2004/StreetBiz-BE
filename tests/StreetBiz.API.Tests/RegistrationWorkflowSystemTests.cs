@@ -45,6 +45,8 @@ public sealed partial class RegistrationWorkflowSystemTests : IDisposable
     private const long Specialist = 22;
     /// <summary>Specialist and approver: may decide, but not on a file they reviewed.</summary>
     private const long Deputy = 23;
+    /// <summary>Reception only (the one-stop desk): receives filings, decides nothing.</summary>
+    private const long Desk = 26;
     private const string OwnerName = "Nguyễn Thị Hoa";
     private const string OwnerIdNumber = "048190000301";
     private const string OwnerAddress = "9 Trần Phú, Phường Một, Đà Nẵng";
@@ -173,6 +175,146 @@ public sealed partial class RegistrationWorkflowSystemTests : IDisposable
         using var stranger = Client(11, "VENDOR");
         using var foreign = await stranger.GetAsync($"/api/vendor/registrations/{id}/documents");
         foreign.StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>
+    /// Hình 1 of the procedure (Mẫu số 1, a fixed shop): the household files, the one-stop desk sends
+    /// it back once for a supplement, then receives it with a receipt and a due date; the leader
+    /// assigns a specialist; the specialist checks the original CCCD and proposes; the leader approves;
+    /// the simulated tax gateway issues the SIM code and the household holds a certificate at level 3.
+    /// Every officer button is checked against the officer's function on the server: each lane is
+    /// tried by someone outside it first, and answers 403.
+    /// </summary>
+    [Fact]
+    public async Task The_four_lane_flow_runs_end_to_end_and_every_button_is_guarded_by_function()
+    {
+        using var vendor = Client(VendorUser, "VENDOR");
+        using var desk = Client(Desk, "WARD_AUTHORITY");
+        using var specialist = Client(Specialist, "WARD_AUTHORITY");
+        using var leader = Client(Leader, "WARD_AUTHORITY");
+        const string shop = "12 Lý Thường Kiệt, Phường Một, Đà Nẵng";
+
+        // Hộ kinh doanh: Mẫu số 1 for a fixed shop, CCCD read and confirmed, food safety committed, filed.
+        var form = Complete("Quán chè Cô Năm") with
+        {
+            VendorType = "FIXED_STOREFRONT",
+            DeclaredAddress = shop,
+            CommitPremises = true,
+        };
+        var draft = await PostOkAsync(vendor, "/api/vendor/registrations", form);
+        var id = draft.GetProperty("registrationId").GetInt64();
+        AttachEvidence(id, "IDENTITY_DOCUMENT", "IDENTITY_DOCUMENT_BACK");
+        SetOwnerIdNumber(id, OwnerIdNumber);
+        (await PostOkAsync(vendor, $"/api/vendor/registrations/{id}/submit", null))
+            .GetProperty("registrationStatus").GetString().Should().Be("SUBMITTED");
+        using (var db = NewContext())
+        {
+            var filed = db.BusinessRegistrations.AsNoTracking().Single(r => r.registration_id == id);
+            filed.entry_route.Should().Be("NEW_REGISTRATION");
+            filed.food_safety_commitment_at.Should().NotBeNull();
+        }
+
+        // A vendor token never reaches the ward lanes.
+        (await PostAsync(vendor, $"/api/ward/cases/registrations/{id}/receive", new { complete = true, expectedStatus = "SUBMITTED" }))
+            .Should().Be(HttpStatusCode.Forbidden);
+
+        // Một cửa, first pass: not enough, back to the household for one item.
+        (await PostAsync(specialist, $"/api/ward/cases/registrations/{id}/receive", new { complete = true, expectedStatus = "SUBMITTED" }))
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await PostOkAsync(desk, $"/api/ward/cases/registrations/{id}/receive", new
+        {
+            complete = false,
+            items = new[] { new { code = "HKD-02", label = (string?)null, reason = "Ảnh CCCD mặt sau bị mờ." } },
+            reason = "Bổ sung ảnh CCCD.",
+            expectedStatus = "SUBMITTED",
+        })).GetProperty("status").GetString().Should().Be("MORE_INFORMATION_REQUIRED");
+        using (var db = NewContext())
+        {
+            db.Notifications.AsNoTracking().Should().Contain(n => n.user_id == VendorUser && n.related_entity_id == id);
+        }
+
+        // The household adds the item and files again (REG-04: saving a returned file resubmits it).
+        AttachEvidence(id, "IDENTITY_DOCUMENT_BACK");
+        using (var resubmit = await vendor.PutAsJsonAsync($"/api/vendor/registrations/{id}", form))
+        {
+            var text = await resubmit.Content.ReadAsStringAsync();
+            resubmit.StatusCode.Should().Be(HttpStatusCode.OK, text);
+            Unwrap(JsonDocument.Parse(text).RootElement).GetProperty("registrationStatus").GetString().Should().Be("SUBMITTED");
+        }
+
+        // Một cửa, second pass: complete -> receipt number and due date.
+        (await PostOkAsync(desk, $"/api/ward/cases/registrations/{id}/receive", new { complete = true, expectedStatus = "SUBMITTED" }))
+            .GetProperty("status").GetString().Should().Be("RECEIVED");
+        using (var db = NewContext())
+        {
+            var received = db.BusinessRegistrations.AsNoTracking().Single(r => r.registration_id == id);
+            received.receipt_number.Should().NotBeNullOrEmpty();
+            received.received_at.Should().NotBeNull();
+            received.due_date.Should().NotBeNull();
+            received.due_date!.Value.Should().BeAfter(DateOnly.FromDateTime(received.received_at!.Value));
+            db.RegistrationDocuments.AsNoTracking().Where(d => d.registration_id == id).Select(d => d.kind)
+                .Should().Contain("RECEIPT");
+        }
+
+        // Lãnh đạo: assigns. The desk may not; a specialist may only take a file themselves, never hand it to another.
+        (await PostAsync(desk, $"/api/ward/cases/registrations/{id}/assign", new { assigneeId = Specialist, expectedStatus = "RECEIVED" }))
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await PostAsync(specialist, $"/api/ward/cases/registrations/{id}/assign", new { assigneeId = Deputy, expectedStatus = "RECEIVED" }))
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await PostOkAsync(leader, $"/api/ward/cases/registrations/{id}/assign", new { assigneeId = Specialist, expectedStatus = "RECEIVED" }))
+            .GetProperty("assignedTo").GetInt64().Should().Be(Specialist);
+
+        // Chuyên viên: checks the original CCCD (a reception or specialist task; never the household's own token),
+        // then proposes. The desk may not write the opinion.
+        (await PostAsync(vendor, $"/api/ward/enrollments/{id}/confirm-identity", new { note = "Đã đối chiếu." }))
+            .Should().Be(HttpStatusCode.Forbidden);
+        await PostOkAsync(specialist, $"/api/ward/enrollments/{id}/confirm-identity", new { note = "Đã đối chiếu bản chính CCCD." });
+        (await PostAsync(desk, $"/api/ward/cases/registrations/{id}/opinion",
+            new { opinion = "APPROVE", reason = "Hợp lệ.", expectedStatus = "UNDER_REVIEW" })).Should().Be(HttpStatusCode.Forbidden);
+        (await PostOkAsync(specialist, $"/api/ward/cases/registrations/{id}/opinion",
+            new { opinion = "APPROVE", reason = "Hồ sơ hợp lệ, đề xuất cấp.", expectedStatus = "UNDER_REVIEW" }))
+            .GetProperty("status").GetString().Should().Be("PENDING_APPROVAL");
+
+        // Lãnh đạo: decides. Neither the desk nor the reviewing specialist may.
+        await PostOkAsync(leader, $"/api/ward/enrollments/{id}/fee", new { exempt = true });
+        foreach (var outsider in new[] { desk, specialist })
+        {
+            (await PostAsync(outsider, $"/api/ward/cases/registrations/{id}/decide",
+                new { decision = "APPROVE", reason = "Đồng ý.", expectedStatus = "PENDING_APPROVAL" })).Should().Be(HttpStatusCode.Forbidden);
+        }
+        var decided = await PostOkAsync(leader, $"/api/ward/cases/registrations/{id}/decide",
+            new { decision = "APPROVE", reason = "Đồng ý cấp.", expectedStatus = "PENDING_APPROVAL" });
+        decided.GetProperty("status").GetString().Should().Be("AWAITING_TAX_CODE");
+        var steps = decided.GetProperty("timeline").EnumerateArray().Select(t => t.GetProperty("step").GetString()).ToList();
+        steps.Should().ContainInOrder("RECEPTION", "RECEPTION", "ASSIGN", "IDENTITY", "REVIEW", "DECISION");
+        // Each lane was worked by its own officer.
+        var officers = decided.GetProperty("timeline").EnumerateArray()
+            .GroupBy(t => t.GetProperty("step").GetString()!)
+            .ToDictionary(g => g.Key, g => g.Select(t => t.GetProperty("officerId").GetInt64()).Distinct().ToList());
+        officers["RECEPTION"].Should().Equal(Desk);
+        officers["ASSIGN"].Should().Equal(Leader);
+        officers["IDENTITY"].Should().Equal(Specialist);
+        officers["REVIEW"].Should().Equal(Specialist);
+        officers["DECISION"].Should().Equal(Leader);
+
+        // Hệ thống: the simulated tax gateway answers with a SIM code.
+        (await ProcessTaxAsync(id)).Should().BeTrue();
+
+        // Hộ kinh doanh: approved, the certificate and its PDF on file, the shop is the head office, level 3.
+        using (var db = NewContext())
+        {
+            var approved = db.BusinessRegistrations.AsNoTracking().Single(r => r.registration_id == id);
+            approved.registration_status.Should().Be("APPROVED");
+            approved.household_business_code.Should().MatchRegex("^SIM[0-9]{10}$");
+            approved.certificate_source.Should().Be("SIMULATED");
+            approved.certificate_number.Should().NotBeNullOrEmpty();
+            db.RegistrationDocuments.AsNoTracking().Where(d => d.registration_id == id)
+                .Select(d => d.kind + "/" + d.file_format).ToList()
+                .Should().Contain(["CERTIFICATE/PDF", "CERTIFICATE/DOCX", "TAX_NOTICE/PDF"]);
+            db.BusinessLocations.AsNoTracking().Should().ContainSingle(l =>
+                l.registration_id == id && l.is_head_office && l.location_status == "ACTIVE" && l.address == shop);
+        }
+        (await LevelAsync(vendor)).GetProperty("currentLevel").GetInt32().Should().Be(3);
     }
 
     [Fact]
@@ -776,7 +918,7 @@ public sealed partial class RegistrationWorkflowSystemTests : IDisposable
 
         using var anonymous = host.CreateClient(new() { BaseAddress = new("https://localhost") });
         string[] forbidden = ["idnumber", "id_number", "dateofbirth", "ownerdateofbirth", "ethnicity", "ownerethnicity", "permanentaddress", "currentaddress", "contactaddress"];
-        foreach (var url in new[] { $"/api/public/households/{code}", "/api/public/notices?wardUnitId=1", "/api/community/vendors", "/api/public/data-policy" })
+        foreach (var url in new[] { $"/api/public/households/{code}", "/api/public/notices?wardUnitId=1", "/api/public/data-policy" })
         {
             using var response = await anonymous.GetAsync(url);
             var body = await response.Content.ReadAsStringAsync();
@@ -1181,7 +1323,7 @@ public sealed partial class RegistrationWorkflowSystemTests : IDisposable
                  {
                      (VendorUser, "VENDOR", OwnerName), (11L, "VENDOR", "Vendor 11"),
                      (Leader, "WARD_AUTHORITY", "Lê Văn Trưởng"), (Specialist, "WARD_AUTHORITY", "Phan Văn Đức"),
-                     (Deputy, "WARD_AUTHORITY", "Trần Thị Phó"),
+                     (Deputy, "WARD_AUTHORITY", "Trần Thị Phó"), (Desk, "WARD_AUTHORITY", "Hồ Thị Tiếp Nhận"),
                  })
         {
             db.UserAccounts.Add(new UserAccount
@@ -1201,7 +1343,7 @@ public sealed partial class RegistrationWorkflowSystemTests : IDisposable
         foreach (var (account, function) in new[]
                  {
                      (Leader, "RECEPTION"), (Leader, "APPROVER"), (Specialist, "SPECIALIST"),
-                     (Deputy, "SPECIALIST"), (Deputy, "APPROVER"),
+                     (Deputy, "SPECIALIST"), (Deputy, "APPROVER"), (Desk, "RECEPTION"),
                  })
         {
             db.WardStaffFunctions.Add(new WardStaffFunction

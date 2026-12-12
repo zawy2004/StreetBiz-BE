@@ -57,7 +57,8 @@ public sealed class SqliteTestDatabase : IDisposable
     /// <summary>A context with a connection of its own (file databases only): a separate "request".</summary>
     public StreetBizDbContext NewIsolatedContext() => filePath is null
         ? throw new InvalidOperationException("Only a file database can give each context its own connection.")
-        : new SqliteContext(new DbContextOptionsBuilder<StreetBizDbContext>().UseSqlite(ConnectionString).Options);
+        : new SqliteContext(new DbContextOptionsBuilder<StreetBizDbContext>()
+            .UseSqlite(ConnectionString).AddInterceptors(EngineBusyTimeout.Instance).Options);
 
     private static async Task<SqliteTestDatabase> CreateCoreAsync(SqliteTestDatabase database, bool seed)
     {
@@ -152,6 +153,34 @@ public sealed class SqliteTestDatabase : IDisposable
         {
             SqliteConnection.ClearAllPools();
             File.Delete(filePath);
+        }
+    }
+
+    /// <summary>
+    /// Race tests open several connections on one file. Microsoft.Data.Sqlite's DefaultTimeout only
+    /// retries some calls in managed code; a lock met while stepping a result ("database is locked",
+    /// SQLITE_BUSY) surfaces at once. The engine's own busy handler makes every lock wait instead --
+    /// what SQL Server does in production, so the tests check the race, not SQLite's locking.
+    /// </summary>
+    private sealed class EngineBusyTimeout : Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
+    {
+        public static readonly EngineBusyTimeout Instance = new();
+
+        public override void ConnectionOpened(System.Data.Common.DbConnection connection,
+            Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData eventData) => Apply(connection);
+
+        public override Task ConnectionOpenedAsync(System.Data.Common.DbConnection connection,
+            Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            Apply(connection);
+            return Task.CompletedTask;
+        }
+
+        private static void Apply(System.Data.Common.DbConnection connection)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA busy_timeout = 30000;";
+            command.ExecuteNonQuery();
         }
     }
 
