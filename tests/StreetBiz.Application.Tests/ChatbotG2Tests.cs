@@ -99,7 +99,8 @@ public sealed class ChatbotG2Tests
         f.Sender.Verify(s => s.Send(It.Is<ListPlatformAccountsQuery>(q => q.PageSize == 1 && q.Search == null), It.IsAny<CancellationToken>()), Times.Exactly(6));
         var all = JsonSerializer.Serialize(result.Cards) + result.Json;
         Assert.DoesNotContain("Nguyễn Văn A", all);
-        Assert.DoesNotContain("090", all);
+        // The masked phone itself; a bare "090" also matches random hex ids in the card keys.
+        Assert.DoesNotContain("090***456", all);
         Assert.Equal(6, result.Cards.Count);
         Assert.All(result.Cards, c => Assert.Equal("stat", c.Kind));
         Assert.Equal(ChatbotLayouts.StatGrid, ChatbotLayouts.For([result]));
