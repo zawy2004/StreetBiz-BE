@@ -147,6 +147,9 @@ public sealed class ConfirmEnrollmentIdentityCommandValidator : AbstractValidato
         RuleFor(x => x.Request.Note)
             .NotEmpty().WithMessage(RegMessages.IdentityVerificationNoteRequired)
             .MaximumLength(500);
+        RuleFor(x => x.Request.IdNumber)
+            .Matches(@"^\d{12}$").WithMessage(RegMessages.OfficerIdNumberFormat)
+            .When(x => !string.IsNullOrWhiteSpace(x.Request.IdNumber));
     }
 }
 

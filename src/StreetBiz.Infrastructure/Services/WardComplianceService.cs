@@ -529,32 +529,61 @@ public sealed partial class WardComplianceService(
             throw new ForbiddenException(RegistrationWorkflowMessages.NeedsIdentityFunction);
         }
 
-        reg.identity_verified_by = actor.UserId;
-        reg.identity_verified_at = Now;
-        reg.identity_verification_note = request.Note.Trim();
-        db.RegistrationReviews.Add(new RegistrationReview
+        // The household may decline the AI scan, so the file can reach the ward with no number. The
+        // officer holding the original CCCD records it here; the tax gateway (Bước 6) needs it.
+        var typed = request.IdNumber?.Trim();
+        var recordsNumber = !string.IsNullOrEmpty(typed) && string.IsNullOrWhiteSpace(reg.id_number);
+        if (!string.IsNullOrEmpty(typed) && !recordsNumber && reg.id_number!.Trim() != typed)
         {
-            registration_id = reg.registration_id,
-            step = ReviewSteps.Identity,
-            officer_id = actor.UserId,
-            outcome = ReviewOutcomes.IdentityConfirmed,
-            opinion = reg.identity_verification_note,
-            created_at = reg.identity_verified_at.Value,
-        });
+            throw new DomainRuleException(RegMessages.OfficerIdNumberDiffers);
+        }
 
-        // Audit Log [BR-46]: this confirmation is what actually satisfies BR-41's human-in-
-        // the-loop requirement for the APPROVE decision, so it must be independently auditable.
-        db.AuditLogs.Add(new AuditLog
+        var note = request.Note.Trim();
+        var at = Now;
+        // One unit: the recorded number, its BR-06 claim and the confirmation commit or roll back together.
+        await db.ExecuteInTransactionAsync(async transaction =>
         {
-            actor_user_id = actor.UserId,
-            action = "ENROLLMENT_IDENTITY_VERIFIED",
-            entity_type = "BusinessRegistration",
-            entity_id = reg.registration_id,
-            details = $"Cán bộ {actor.Name} xác nhận đã đối chiếu CCCD thủ công. Ghi chú: {request.Note.Trim()}",
-            created_at = Now
-        });
+            if (recordsNumber)
+            {
+                reg.id_number = typed;
+                await db.SaveChangesAsync(ct);
+                // BR-06: one live household per person -- the number may already stand in another file.
+                if ((await IdentityClaims.SyncAsync(db, reg.registration_id, ct)).Count > 0)
+                {
+                    throw new ConflictException(RegistrationMessages.IdentityTaken);
+                }
+            }
 
-        await db.SaveChangesAsync(ct);
+            reg.identity_verified_by = actor.UserId;
+            reg.identity_verified_at = at;
+            reg.identity_verification_note = note;
+            db.RegistrationReviews.Add(new RegistrationReview
+            {
+                registration_id = reg.registration_id,
+                step = ReviewSteps.Identity,
+                officer_id = actor.UserId,
+                outcome = ReviewOutcomes.IdentityConfirmed,
+                opinion = note,
+                created_at = at,
+            });
+
+            // Audit Log [BR-46]: this confirmation is what actually satisfies BR-41's human-in-
+            // the-loop requirement for the APPROVE decision, so it must be independently auditable.
+            db.AuditLogs.Add(new AuditLog
+            {
+                actor_user_id = actor.UserId,
+                action = "ENROLLMENT_IDENTITY_VERIFIED",
+                entity_type = "BusinessRegistration",
+                entity_id = reg.registration_id,
+                details = $"Cán bộ {actor.Name} xác nhận đã đối chiếu CCCD thủ công"
+                    + (recordsNumber ? " và ghi số định danh từ CCCD gốc" : "")
+                    + $". Ghi chú: {note}",
+                created_at = at
+            });
+
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }, IsolationLevel.ReadCommitted, ct, clearTracker: false);
         if (vendorLevels is not null)
         {
             await vendorLevels.RecalculateAsync(reg.vendor_id, "IDENTITY_VERIFIED", actor.UserId, ct);
