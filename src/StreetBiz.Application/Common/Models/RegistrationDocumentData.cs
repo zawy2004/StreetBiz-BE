@@ -36,14 +36,40 @@ public sealed record RegistrationDocumentData(
     /// <summary>May be null even when approved (e.g. printed from the vendor's own copy, which
     /// does not need the reviewing officer's name -- that accountability already lives in
     /// AuditLogs per BR-46). When known (ward-side download), it is shown.</summary>
-    string? ReviewedByName);
+    string? ReviewedByName,
+    /// <summary>The Mẫu số 1 sections beyond the owner and the name (lines table, tax, members, commitments).</summary>
+    RegistrationDocumentForm68? Form68 = null);
+
+/// <summary>
+/// The rest of Mẫu số 1 (Phụ lục II, Thông tư 68/2025/TT-BTC) as the form prints it. The members
+/// list includes the owner (Form68 mục 7, ghi chú 5) when the members of a household register together.
+/// </summary>
+public sealed record RegistrationDocumentForm68(
+    string RegistrationForm,
+    string? OwnerPhone,
+    string? OwnerEmail,
+    string? BusinessNameForeign,
+    string? BusinessNameShort,
+    string? HqPhone,
+    bool NoFixedLocation,
+    string? TaxNoticeAddress,
+    string VatMethod,
+    IReadOnlyList<RegistrationBusinessLine> BusinessLines,
+    string? CapitalAmountInWords,
+    string? CurrentAddress);
 
 public sealed record RegistrationDocumentHouseholdMember(
     string FullName,
     DateOnly? DateOfBirth,
     string? IdNumber,
     string? RelationshipToOwner,
-    decimal? CapitalContribution);
+    decimal? CapitalContribution,
+    string? Gender = null,
+    string? Nationality = null,
+    string? Ethnicity = null,
+    string? PermanentAddress = null,
+    string? CurrentAddress = null,
+    bool IsOwner = false);
 
 public interface IRegistrationDocumentGenerator
 {

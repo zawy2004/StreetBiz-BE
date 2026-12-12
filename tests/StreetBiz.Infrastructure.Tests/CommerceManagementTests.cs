@@ -1359,14 +1359,14 @@ public sealed class CommerceManagementTests
         return cart.cart_id;
     }
 
-    /// <summary>A second open stall (own registration, slot, contract and dish) of the same vendor.</summary>
+    /// <summary>A second open stall (own slot, contract and dish) of the same household: BR-06 allows one
+    /// live registration per vendor, so both stalls hang off registration 1.</summary>
     private static async Task AddSecondStall(Fixture f)
     {
-        f.Db.BusinessRegistrations.Add(new BusinessRegistration { registration_id = 2, vendor_id = 1, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = "Vendor 2", declared_address = "34 Lê Duẩn, Hải Châu, Đà Nẵng", registration_status = "APPROVED" });
         f.Db.SidewalkSlots.Add(new SidewalkSlot { slot_id = 2, zone_id = 1, slot_code = "SLOT-2", source = "WARD_DEFINED", slot_status = "ACTIVE" });
-        f.Db.RentalApplications.Add(new RentalApplication { application_id = 2, registration_id = 2, slot_id = 2, application_method = "MANUAL_SELECTED", application_status = "APPROVED" });
+        f.Db.RentalApplications.Add(new RentalApplication { application_id = 2, registration_id = 1, slot_id = 2, application_method = "MANUAL_SELECTED", application_status = "APPROVED" });
         f.Db.RentalContracts.Add(new RentalContract { contract_id = 2, application_id = 2, slot_id = 2, vendor_id = 1, start_date = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), end_date = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)), contract_status = "ACTIVE" });
-        f.Db.Storefronts.Add(new Storefront { storefront_id = 2, registration_id = 2, contract_id = 2, storefront_name = "Store 2", availability_status = "OPEN" });
+        f.Db.Storefronts.Add(new Storefront { storefront_id = 2, registration_id = 1, contract_id = 2, storefront_name = "Store 2", availability_status = "OPEN" });
         f.Db.MenuItems.Add(new MenuItem { menu_item_id = 2, storefront_id = 2, category_id = 1, item_name = "Meal 2", unit_price = 30000, availability_status = "AVAILABLE" });
         await f.Db.SaveChangesAsync();
         f.Db.ChangeTracker.Clear();

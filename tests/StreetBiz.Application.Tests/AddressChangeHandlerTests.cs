@@ -19,6 +19,7 @@ public sealed class AddressChangeHandlerTests
     private readonly Mock<IAddressChangeRequestRepository> addressChanges = new();
     private readonly Mock<IRentalContractRepository> contracts = new();
     private readonly Mock<IGeocodingService> geocoding = new();
+    private readonly Mock<IBusinessLocationRepository> locations = new();
 
     public AddressChangeHandlerTests()
     {
@@ -42,7 +43,7 @@ public sealed class AddressChangeHandlerTests
         Owns(VendorTypes.Itinerant);
 
         var handler = new RequestAddressChangeCommandHandler(
-            vendorContext.Object, addressChanges.Object, contracts.Object, geocoding.Object);
+            vendorContext.Object, addressChanges.Object, contracts.Object, geocoding.Object, locations.Object);
 
         await FluentActions.Awaiting(() => handler.Handle(ValidCommand(), CancellationToken.None))
             .Should().ThrowAsync<DomainRuleException>().WithMessage(SideMessages.AddressChangeNotEligible);
@@ -54,10 +55,10 @@ public sealed class AddressChangeHandlerTests
     public async Task A_second_open_request_is_a_conflict()
     {
         Owns(VendorTypes.FixedStorefront);
-        addressChanges.Setup(a => a.HasOpenAsync(RegistrationId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        addressChanges.Setup(a => a.HasOpenAtAsync(RegistrationId, It.IsAny<long?>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         var handler = new RequestAddressChangeCommandHandler(
-            vendorContext.Object, addressChanges.Object, contracts.Object, geocoding.Object);
+            vendorContext.Object, addressChanges.Object, contracts.Object, geocoding.Object, locations.Object);
 
         await FluentActions.Awaiting(() => handler.Handle(ValidCommand(), CancellationToken.None))
             .Should().ThrowAsync<ConflictException>().WithMessage(SideMessages.AddressChangeAlreadyOpen);
@@ -67,14 +68,14 @@ public sealed class AddressChangeHandlerTests
     public async Task Releasing_a_contract_that_belongs_to_another_vendor_is_forbidden()
     {
         Owns(VendorTypes.FixedStorefront);
-        addressChanges.Setup(a => a.HasOpenAsync(RegistrationId, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        addressChanges.Setup(a => a.HasOpenAtAsync(RegistrationId, It.IsAny<long?>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
         contracts.Setup(c => c.GetByIdAsync(ContractId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RentalContractRow(ContractId, 900, 1, "HQ-DH-01", "Zone", OtherVendorId,
                 DateOnly.FromDateTime(DateTime.UtcNow), DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 ContractStatuses.Active, null, null, null, DateTime.UtcNow, null));
 
         var handler = new RequestAddressChangeCommandHandler(
-            vendorContext.Object, addressChanges.Object, contracts.Object, geocoding.Object);
+            vendorContext.Object, addressChanges.Object, contracts.Object, geocoding.Object, locations.Object);
 
         await FluentActions.Awaiting(() => handler.Handle(ValidCommand(ContractId), CancellationToken.None))
             .Should().ThrowAsync<ForbiddenException>().WithMessage(SideMessages.ReleasedContractNotOwned);
@@ -86,7 +87,7 @@ public sealed class AddressChangeHandlerTests
     public async Task Missing_coordinates_are_filled_in_from_geocoding_without_blocking_the_write()
     {
         Owns(VendorTypes.FixedStorefront);
-        addressChanges.Setup(a => a.HasOpenAsync(RegistrationId, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        addressChanges.Setup(a => a.HasOpenAtAsync(RegistrationId, It.IsAny<long?>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
         geocoding.Setup(g => g.ForwardAsync("456 New Street", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GeoPoint(16.05m, 108.30m, "456 New Street, Da Nang"));
         addressChanges.Setup(a => a.CreateAsync(RegistrationId,
@@ -99,7 +100,7 @@ public sealed class AddressChangeHandlerTests
 
         var command = new RequestAddressChangeCommand(RegistrationId, "456 New Street", null, null, null, null);
         var handler = new RequestAddressChangeCommandHandler(
-            vendorContext.Object, addressChanges.Object, contracts.Object, geocoding.Object);
+            vendorContext.Object, addressChanges.Object, contracts.Object, geocoding.Object, locations.Object);
 
         var result = await handler.Handle(command, CancellationToken.None);
 
@@ -111,7 +112,7 @@ public sealed class AddressChangeHandlerTests
     public async Task A_failed_geocode_still_lets_the_request_through_with_null_coordinates()
     {
         Owns(VendorTypes.FixedStorefront);
-        addressChanges.Setup(a => a.HasOpenAsync(RegistrationId, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        addressChanges.Setup(a => a.HasOpenAtAsync(RegistrationId, It.IsAny<long?>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
         geocoding.Setup(g => g.ForwardAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((GeoPoint?)null);
         addressChanges.Setup(a => a.CreateAsync(RegistrationId,
                 It.Is<NewAddressChangeRequest>(d => d.NewLatitude == null && d.NewLongitude == null),
@@ -123,7 +124,7 @@ public sealed class AddressChangeHandlerTests
 
         var command = new RequestAddressChangeCommand(RegistrationId, "456 New Street", null, null, null, null);
         var handler = new RequestAddressChangeCommandHandler(
-            vendorContext.Object, addressChanges.Object, contracts.Object, geocoding.Object);
+            vendorContext.Object, addressChanges.Object, contracts.Object, geocoding.Object, locations.Object);
 
         var result = await handler.Handle(command, CancellationToken.None);
 

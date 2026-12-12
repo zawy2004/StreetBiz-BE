@@ -11,4 +11,6 @@ public sealed record RentalApplicationRow(
     string? ReviewDecisionReason,
     DateTime? ReviewedAt,
     DateTime CreatedAt,
-    long VendorId);
+    long VendorId,
+    /// <summary>AUTO_ADJACENT: the business location the slot is next to.</summary>
+    long? LocationId = null);

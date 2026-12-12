@@ -29,8 +29,9 @@ public sealed class WardComplianceController(ISender sender) : ControllerBase
         [FromQuery] string? status,
         [FromQuery] int page = 1,
         [FromQuery] string? vendorType = null,
+        [FromQuery] bool assignedToMe = false,
         CancellationToken ct = default) =>
-        Ok(await sender.Send(new ListWardEnrollmentsQuery(status, page, vendorType), ct));
+        Ok(await sender.Send(new ListWardEnrollmentsQuery(status, page, vendorType, assignedToMe), ct));
 
     [HttpGet("enrollments/{id:long}")]
     public async Task<ActionResult<WardEnrollmentDetailDto>> GetEnrollment(
@@ -64,6 +65,11 @@ public sealed class WardComplianceController(ISender sender) : ControllerBase
         CancellationToken ct) =>
         Ok(await sender.Send(new ConfirmEnrollmentIdentityCommand(id, request), ct));
 
+    /// <summary>Bước 4: receives a filed registration (receipt number {mã phường}-{yyMMdd}-{0001} and due day).</summary>
+    [HttpPost("enrollments/{id:long}/receive")]
+    public async Task<ActionResult<WardEnrollmentDetailDto>> ReceiveEnrollment(long id, CancellationToken ct) =>
+        Ok(await sender.Send(new ReceiveWardEnrollmentCommand(id), ct));
+
     /// <summary>Records the registration fee (paid with its receipt, or exempt) before approval.</summary>
     [HttpPost("enrollments/{id:long}/fee")]
     public async Task<ActionResult<WardEnrollmentDetailDto>> RecordEnrollmentFee(
@@ -92,6 +98,48 @@ public sealed class WardComplianceController(ISender sender) : ControllerBase
             : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
         return File(content, contentType, fileName);
     }
+
+    // ---- Bước 5: tiếp nhận -> phân công -> thẩm định -> quyết định ----
+
+    /// <summary>The calling officer's functions (RECEPTION/SPECIALIST/APPROVER) and the ward's specialists.</summary>
+    [HttpGet("cases/registrations/my-functions")]
+    public async Task<ActionResult<WardStaffFunctionsDto>> MyFunctions(CancellationToken ct) =>
+        Ok(await sender.Send(new GetWardStaffFunctionsQuery(), ct));
+
+    /// <summary>The steps taken on a registration (RegistrationReviews), its supplement requests and what the caller may do next.</summary>
+    [HttpGet("cases/registrations/{id:long}/timeline")]
+    public async Task<ActionResult<RegistrationWorkflowDto>> Timeline(long id, CancellationToken ct) =>
+        Ok(await sender.Send(new GetRegistrationWorkflowQuery(id), ct));
+
+    /// <summary>Reception: complete -> RECEIVED with a receipt; incomplete -> MORE_INFORMATION_REQUIRED with the items to add.</summary>
+    [HttpPost("cases/registrations/{id:long}/receive")]
+    public async Task<ActionResult<RegistrationWorkflowDto>> ReceiveRegistration(long id, ReceiveRegistrationRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new ReceiveRegistrationCommand(id, request), ct));
+
+    /// <summary>An approver assigns a received file to a specialist (none named: the least-loaded one).</summary>
+    [HttpPost("cases/registrations/{id:long}/assign")]
+    public async Task<ActionResult<RegistrationWorkflowDto>> AssignRegistration(long id, AssignRegistrationRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new AssignRegistrationCommand(id, request), ct));
+
+    /// <summary>The assigned specialist's opinion (APPROVE/REJECT/MORE_INFO) -> PENDING_APPROVAL.</summary>
+    [HttpPost("cases/registrations/{id:long}/opinion")]
+    public async Task<ActionResult<RegistrationWorkflowDto>> RegistrationOpinion(long id, RegistrationOpinionRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new RecordRegistrationOpinionCommand(id, request), ct));
+
+    /// <summary>The approver's decision; never by the officer who wrote the opinion when the ward has two or more.</summary>
+    [HttpPost("cases/registrations/{id:long}/decide")]
+    public async Task<ActionResult<RegistrationWorkflowDto>> DecideRegistration(long id, RegistrationDecisionRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new DecideRegistrationCommand(id, request), ct));
+
+    /// <summary>The approver sends the file back to the specialist (PENDING_APPROVAL -> UNDER_REVIEW).</summary>
+    [HttpPost("cases/registrations/{id:long}/return")]
+    public async Task<ActionResult<RegistrationWorkflowDto>> ReturnRegistration(long id, ReturnRegistrationRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new ReturnRegistrationCommand(id, request), ct));
+
+    /// <summary>Bước 7: the household authorisation checklist (all members signed, notarised/certified), kept in RegistrationReviews.</summary>
+    [HttpPost("cases/registrations/{id:long}/authorization-check")]
+    public async Task<ActionResult<RegistrationWorkflowDto>> AuthorizationCheck(long id, AuthorizationCheckRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new RecordAuthorizationCheckCommand(id, request), ct));
     #endregion
 
     #region Rental Applications / Temporary Usage Permits

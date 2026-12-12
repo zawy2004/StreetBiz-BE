@@ -466,6 +466,84 @@ public sealed class WardConfigurationService(
         return await GetZoneAsync(actor, zoneId, ct);
     }
 
+    /// <summary>
+    /// Cuts one stretch into pieces along its own line, so the plan shows a row per cluster instead
+    /// of one row with gaps. The first piece keeps the old stretch's row (and id); the others follow
+    /// it in order. The zone's area is unchanged, since the pieces lie on the old line.
+    /// </summary>
+    public async Task<WardZoneDto> SplitZoneStreetSegmentAsync(
+        WardActor actor, int zoneId, int segmentId, SplitZoneStreetSegmentRequest request, CancellationToken ct)
+    {
+        await Write(async () =>
+        {
+            var zone = await ZoneForSegmentsAsync(actor, zoneId, request.VersionToken, ct);
+            var segment = zone.ZoneStreetSegments.SingleOrDefault(s => s.segment_id == segmentId) ?? throw SegmentNotFound();
+            var pieces = request.Pieces;
+            if (pieces.Count < 2)
+                throw new WardException(400, "street_split_pieces", "Tách một đoạn cần ít nhất hai phần.");
+            if (zone.ZoneStreetSegments.Count - 1 + pieces.Count > MaxStreetSegments)
+                throw new WardException(400, "street_segments_full", $"Mỗi khu có tối đa {MaxStreetSegments} đoạn đường.");
+
+            foreach (var piece in pieces) EnsureStreetAxis(actor, piece.Axis);
+            EnsureOneLine(pieces.Select(p => p.Axis).ToList());
+            EnsureSplitFollowsStretch(segment, pieces);
+
+            var before = SegmentOf(segment);
+            var first = pieces[0];
+            segment.start_latitude = first.Axis.StartLatitude;
+            segment.start_longitude = first.Axis.StartLongitude;
+            segment.end_latitude = first.Axis.EndLatitude;
+            segment.end_longitude = first.Axis.EndLongitude;
+            segment.planned_slots_a = first.PlannedSlotsA;
+            segment.planned_slots_b = first.PlannedSlotsB;
+
+            // Room for the new pieces right after the old one; the stretches behind it move up.
+            foreach (var later in zone.ZoneStreetSegments.Where(s => s.sort_order > segment.sort_order))
+                later.sort_order += pieces.Count - 1;
+            var order = segment.sort_order;
+            var added = pieces.Skip(1).Select(piece => new ZoneStreetSegment
+            {
+                zone_id = zone.zone_id,
+                start_latitude = piece.Axis.StartLatitude,
+                start_longitude = piece.Axis.StartLongitude,
+                end_latitude = piece.Axis.EndLatitude,
+                end_longitude = piece.Axis.EndLongitude,
+                planned_slots_a = piece.PlannedSlotsA,
+                planned_slots_b = piece.PlannedSlotsB,
+                sort_order = ++order,
+            }).ToList();
+            db.ZoneStreetSegments.AddRange(added);
+            await db.SaveChangesAsync(ct);
+            Audit(actor, "ZONE_STREET_SEGMENT_SPLIT", ZoneEntity, zone.zone_id,
+                new { before, after = new[] { SegmentOf(segment) }.Concat(added.Select(SegmentOf)).ToList() });
+        }, ct);
+        return await GetZoneAsync(actor, zoneId, ct);
+    }
+
+    /// <summary>
+    /// A split only cuts the line, it does not move it: the pieces start and end where the stretch
+    /// does, and every cut lies on it.
+    /// </summary>
+    private static void EnsureSplitFollowsStretch(ZoneStreetSegment segment, IReadOnlyList<ZoneStreetPieceDto> pieces)
+    {
+        double sLat = (double)segment.start_latitude, sLng = (double)segment.start_longitude;
+        double eLat = (double)segment.end_latitude, eLng = (double)segment.end_longitude;
+        var first = pieces[0].Axis;
+        var last = pieces[^1].Axis;
+        if (GeoMath.DistanceMeters(sLat, sLng, (double)first.StartLatitude, (double)first.StartLongitude) > LineJoinMeters
+            || GeoMath.DistanceMeters(eLat, eLng, (double)last.EndLatitude, (double)last.EndLongitude) > LineJoinMeters)
+            throw new WardException(400, "street_split_ends",
+                "Các phần phải chạy từ đầu đến cuối của đoạn đang tách.");
+
+        foreach (var piece in pieces.Take(pieces.Count - 1))
+        {
+            var cut = GeoMath.StretchOffset(
+                sLat, sLng, eLat, eLng, (double)piece.Axis.EndLatitude, (double)piece.Axis.EndLongitude);
+            if (Math.Abs(cut.CrossMeters) > LineJoinMeters || cut.AlongMeters < 0 || cut.AlongMeters > cut.LengthMeters)
+                throw new WardException(400, "street_split_off_line", "Chỗ cắt phải nằm trên đường của đoạn đang tách.");
+        }
+    }
+
     public async Task<WardZoneDto> DeleteZoneStreetSegmentAsync(
         WardActor actor, int zoneId, int segmentId, string versionToken, CancellationToken ct)
     {

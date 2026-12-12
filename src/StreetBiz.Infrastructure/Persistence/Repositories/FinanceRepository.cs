@@ -623,7 +623,8 @@ public sealed class FinanceRepository(
         DateTime openedBeforeUtc, CancellationToken cancellationToken) =>
         await db.PaymentTransactions.AsNoTracking()
             .Where(payment => payment.transaction_status == PaymentStatuses.Pending
-                && (payment.payment_purpose == PaymentPurposes.RentalFee || payment.payment_purpose == PaymentPurposes.Penalty)
+                && (payment.payment_purpose == PaymentPurposes.RentalFee || payment.payment_purpose == PaymentPurposes.Penalty
+                    || payment.payment_purpose == PaymentPurposes.RegistrationFee)
                 && payment.created_at < openedBeforeUtc)
             .OrderBy(payment => payment.created_at)
             .Select(payment => new StalePaymentRow(
@@ -641,7 +642,8 @@ public sealed class FinanceRepository(
         await db.PaymentTransactions
             .Where(payment => payment.transaction_id == transactionId
                 && payment.transaction_status == PaymentStatuses.Pending
-                && (payment.payment_purpose == PaymentPurposes.RentalFee || payment.payment_purpose == PaymentPurposes.Penalty))
+                && (payment.payment_purpose == PaymentPurposes.RentalFee || payment.payment_purpose == PaymentPurposes.Penalty
+                    || payment.payment_purpose == PaymentPurposes.RegistrationFee))
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(payment => payment.transaction_status, PaymentStatuses.Failed),
                 cancellationToken) > 0;
@@ -687,6 +689,7 @@ public sealed class FinanceRepository(
                 payment = await db.PaymentTransactions
                     .Include(row => row.fee_item).ThenInclude(item => item!.fee_schedule).ThenInclude(schedule => schedule.contract)
                     .Include(row => row.penalty).ThenInclude(p => p!.violation)
+                    .Include(row => row.registration)
                     .SingleOrDefaultAsync(row => row.provider_reference == callback.ProviderReference, cancellationToken);
             }
 
@@ -695,6 +698,7 @@ public sealed class FinanceRepository(
                 payment = await db.PaymentTransactions
                     .Include(row => row.fee_item).ThenInclude(item => item!.fee_schedule).ThenInclude(schedule => schedule.contract)
                     .Include(row => row.penalty).ThenInclude(p => p!.violation)
+                    .Include(row => row.registration)
                     .SingleOrDefaultAsync(row => row.idempotency_key == callback.IdempotencyKey, cancellationToken);
             }
 
@@ -769,6 +773,15 @@ public sealed class FinanceRepository(
 
                 payment.callback_received_at = Now;
                 payment.transaction_status = PaymentStatuses.Failed;
+                if (payment.registration is { } failedFiling)
+                {
+                    // Bước 4: the household is told, and can open a new QR from the filing.
+                    Notify(await VendorUserIdAsync(failedFiling.vendor_id, cancellationToken), "ENROLLMENT_STATUS_UPDATE",
+                        "Thanh toán lệ phí đăng ký không thành công",
+                        $"Khoản {Vnd(payment.amount)} cho hồ sơ '{failedFiling.display_name}' chưa thanh toán được. "
+                            + "Mở hồ sơ và thanh toán lại để gửi hồ sơ tới phường.",
+                        "BusinessRegistration", failedFiling.registration_id, Now);
+                }
                 return await Finish(PaymentCallbackOutcome.Applied, CallbackResults.Applied);
             }
 
@@ -800,7 +813,8 @@ public sealed class FinanceRepository(
         await db.PaymentTransactions.AsNoTracking()
             .Where(row => row.transaction_id == transactionId
                 && ((row.fee_item != null && row.fee_item.fee_schedule.contract.vendor_id == vendorId)
-                    || (row.penalty != null && row.penalty.violation.vendor_id == vendorId)))
+                    || (row.penalty != null && row.penalty.violation.vendor_id == vendorId)
+                    || (row.registration != null && row.registration.vendor_id == vendorId)))
             .Select(row => new FinancePaymentStateRow(
                 row.transaction_id, row.provider, row.provider_reference, row.idempotency_key, row.transaction_status,
                 row.amount))
@@ -814,10 +828,12 @@ public sealed class FinanceRepository(
             var payment = await db.PaymentTransactions
                 .Include(row => row.fee_item).ThenInclude(item => item!.fee_schedule).ThenInclude(schedule => schedule.contract)
                 .Include(row => row.penalty).ThenInclude(p => p!.violation)
+                .Include(row => row.registration)
                 .SingleOrDefaultAsync(row => row.transaction_id == transactionId, cancellationToken)
                 ?? throw new NotFoundException(FinanceMessages.TransactionNotFound);
 
-            var owner = payment.fee_item?.fee_schedule.contract.vendor_id ?? payment.penalty?.violation.vendor_id;
+            var owner = payment.fee_item?.fee_schedule.contract.vendor_id ?? payment.penalty?.violation.vendor_id
+                ?? payment.registration?.vendor_id;
             if (owner != vendorId)
             {
                 throw new NotFoundException(FinanceMessages.TransactionNotFound);
@@ -844,6 +860,7 @@ public sealed class FinanceRepository(
                 // no unique constraint on fee_item_id/penalty_id to stop that at the database.
                 throw new DomainRuleException(payment.fee_item is not null
                     ? FinanceMessages.FeeItemNoLongerPayable
+                    : payment.registration is not null ? FinanceMessages.RegistrationFeeNoLongerPayable
                     : FinanceMessages.PenaltyNoLongerPayable);
             }
 
@@ -883,6 +900,8 @@ public sealed class FinanceRepository(
         payment.fee_item is { } item
             ? FeeItemStatuses.IsOutstanding(item.item_status) && item.fee_schedule.superseded_at == null
         : payment.penalty is { } penalty ? PenaltyStatuses.IsPayable(penalty.penalty_status)
+        // Bước 4: a filing's fee is owed while it is a draft whose fee nobody has recorded yet.
+        : payment.registration is { } filing ? filing.registration_status == RegistrationStatuses.Draft && filing.fee_status == null
         : false;
 
     /// <summary>
@@ -944,11 +963,55 @@ public sealed class FinanceRepository(
                 "Biên bản phạt đã được thanh toán. Hoá đơn đã phát hành.",
                 "Penalty", penalty.penalty_id, now);
         }
+        else if (payment.registration is { } filing)
+        {
+            await ApplyRegistrationFeeAsync(payment, filing, now, cancellationToken);
+        }
         else
         {
             throw new InvalidOperationException(
                 "A RENTAL_FEE or PENALTY payment transaction must carry a fee item or a penalty.");
         }
+    }
+
+    /// <summary>
+    /// Bước 4: the registration fee is in the ward's account. Recorded on the filing like a fee paid
+    /// at the desk (PAID, amount, payOS reference as the receipt), and the filing goes to the ward
+    /// (SUBMITTED, its filing receipt and due day, the ward told).
+    /// </summary>
+    private async Task ApplyRegistrationFeeAsync(
+        PaymentTransaction payment, BusinessRegistration filing, DateTime now, CancellationToken cancellationToken)
+    {
+        filing.fee_status = HkdProcedure.FeePaid;
+        filing.fee_amount = payment.amount;
+        filing.fee_receipt_number = payment.provider_reference ?? $"PAYOS-{payment.transaction_id}";
+        filing.fee_recorded_at = now;
+        filing.fee_paid_at = now;
+        filing.fee_payment_id = payment.transaction_id;
+        filing.registration_status = RegistrationStatuses.Submitted;
+        filing.updated_at = now;
+        BusinessRegistrationRepository.StampFiling(db, filing, now);
+
+        var vendorUserId = await VendorUserIdAsync(filing.vendor_id, cancellationToken);
+        Notify(vendorUserId, "ENROLLMENT_STATUS_UPDATE",
+            "Đã nhận lệ phí đăng ký",
+            $"Đã nhận {Vnd(payment.amount)} lệ phí đăng ký hộ kinh doanh. Hồ sơ '{filing.display_name}' đã được gửi tới phường.",
+            "BusinessRegistration", filing.registration_id, now);
+        await WorkNotices.AddForWardAsync(
+            db, filing.ward_unit_id,
+            new(WorkNotificationTypes.WardReview, "Có hồ sơ điểm bán mới",
+                $"Hộ kinh doanh '{filing.display_name}' đã nộp lệ phí và nộp hồ sơ đăng ký.",
+                "BusinessRegistration", filing.registration_id),
+            now, cancellationToken);
+        db.AuditLogs.Add(new AuditLog
+        {
+            actor_user_id = vendorUserId,
+            action = "ENROLLMENT_FEE_PAID",
+            entity_type = "BusinessRegistration",
+            entity_id = filing.registration_id,
+            details = JsonSerializer.Serialize(new { payment.transaction_id, payment.amount, payment.provider_reference }),
+            created_at = now,
+        });
     }
 
     /// <summary>
@@ -964,10 +1027,12 @@ public sealed class FinanceRepository(
 
         var vendorId = payment.fee_item?.fee_schedule.contract.vendor_id
             ?? payment.penalty?.violation.vendor_id
+            ?? payment.registration?.vendor_id
             ?? throw new InvalidOperationException("A fee or penalty payment must belong to a vendor.");
         var vendorUserId = await VendorUserIdAsync(vendorId, cancellationToken);
         var subject = payment.fee_item is { } item
             ? $"kỳ phí thuê ô hạn {Day(item.due_date)}"
+            : payment.registration is not null ? "lệ phí đăng ký hộ kinh doanh"
             : "biên bản phạt";
 
         Notify(vendorUserId,

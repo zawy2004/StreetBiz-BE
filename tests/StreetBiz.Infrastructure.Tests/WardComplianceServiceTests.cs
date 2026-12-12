@@ -548,7 +548,7 @@ public sealed partial class WardComplianceServiceTests
             using var word = WordprocessingDocument.Open(stream, false);
             var text = word.MainDocumentPart!.Document!.Body!.InnerText;
             Assert.Contains("GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH DOANH", text);
-            Assert.Contains("Hộ A", text); // display_name
+            Assert.Contains("HỘ A", text); // display_name, in capitals as Mẫu số 1 asks
             Assert.Contains("Mẫu số 1", text); // petition header, not an agency letterhead
             Assert.DoesNotContain("BẢN NHÁP", text);
         }
@@ -702,8 +702,63 @@ public sealed partial class WardComplianceServiceTests
         var result = await service.DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
 
-        Assert.Equal("APPROVED", result.Status);
+        // Bước 6: an approval goes to the tax office for the household business code first.
+        Assert.Equal("AWAITING_TAX_CODE", result.Status);
         Assert.True(result.IdentityVerified);
+    }
+
+    [Fact]
+    public async Task The_officer_records_the_id_number_from_the_original_cccd_when_the_file_has_none()
+    {
+        // A household that declined the AI scan reaches the ward with no number; the tax gateway needs one.
+        using var f = await Fixture.Create();
+
+        var confirmed = await f.NewService().ConfirmIdentityAsync(f.Actor, 2,
+            new ConfirmEnrollmentIdentity("Đối chiếu CCCD gốc", "048090009999"), default);
+
+        Assert.True(confirmed.IdentityVerified);
+        using var db = f.NewDb();
+        Assert.Equal("048090009999", (await db.BusinessRegistrations.SingleAsync(r => r.registration_id == 2)).id_number);
+        Assert.True(await db.RegistrationIdentityClaims.AnyAsync(c => c.registration_id == 2 && c.id_number == "048090009999"));
+        Assert.Contains("ghi số định danh", (await db.AuditLogs.SingleAsync(a => a.action == "ENROLLMENT_IDENTITY_VERIFIED")).details);
+    }
+
+    [Fact]
+    public async Task The_officer_cannot_overwrite_a_different_number_already_on_the_file()
+    {
+        using var f = await Fixture.Create();
+        await SetRegistration(f, 2, r => r.id_number = "048090001111");
+        var service = f.NewService();
+
+        var ex = await Assert.ThrowsAsync<DomainRuleException>(() => service.ConfirmIdentityAsync(f.Actor, 2,
+            new ConfirmEnrollmentIdentity("Đối chiếu CCCD gốc", "048090002222"), default));
+        Assert.Contains("HKD-01", ex.Message);
+
+        // The same number simply confirms.
+        var confirmed = await service.ConfirmIdentityAsync(f.Actor, 2,
+            new ConfirmEnrollmentIdentity("Đối chiếu CCCD gốc", "048090001111"), default);
+        Assert.True(confirmed.IdentityVerified);
+    }
+
+    [Fact]
+    public async Task A_recorded_number_already_held_by_another_live_household_is_refused_and_nothing_is_kept()
+    {
+        // BR-06: one live household per person.
+        using var f = await Fixture.Create();
+        using (var db = f.NewDb())
+        {
+            db.RegistrationIdentityClaims.Add(new RegistrationIdentityClaim { registration_id = 1, id_number = "048090001234" });
+            await db.SaveChangesAsync();
+        }
+
+        await Assert.ThrowsAsync<ConflictException>(() => f.NewService().ConfirmIdentityAsync(f.Actor, 2,
+            new ConfirmEnrollmentIdentity("Đối chiếu CCCD gốc", "048090001234"), default));
+
+        using var read = f.NewDb();
+        var reg = await read.BusinessRegistrations.SingleAsync(r => r.registration_id == 2);
+        Assert.Null(reg.id_number);
+        Assert.Null(reg.identity_verified_at);
+        Assert.False(await read.RegistrationIdentityClaims.AnyAsync(c => c.registration_id == 2));
     }
 
     private static async Task ShareOneCccd(Fixture f, string otherStatus)
@@ -750,8 +805,10 @@ public sealed partial class WardComplianceServiceTests
     }
 
     [Fact]
-    public async Task Two_files_still_waiting_with_one_cccd_do_not_block_the_first_approval()
+    public async Task A_file_still_waiting_with_the_same_cccd_blocks_the_approval()
     {
+        // BR-06 (Nghị định 168/2025): every live file -- not only an approved one -- holds its people,
+        // so a second file naming the same CCCD cannot be approved while the first is still waiting.
         using var f = await Fixture.Create();
         await ShareOneCccd(f, "SUBMITTED");
         await GiveRequiredEvidence(f, registrationId: 2);
@@ -759,10 +816,12 @@ public sealed partial class WardComplianceServiceTests
         await service.ConfirmIdentityAsync(f.Actor, 2, new ConfirmEnrollmentIdentity("Đã đối chiếu CCCD"), default);
         await service.RecordEnrollmentFeeAsync(f.Actor, 2, new RecordEnrollmentFee(true, null, null), default);
 
-        var result = await service.DecideEnrollmentAsync(f.Actor, 2,
-            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
+        var error = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
+            new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
 
-        Assert.Equal("APPROVED", result.Status);
+        Assert.StartsWith("HKD-03", error.Message);
+        using var db = f.NewDb();
+        Assert.Equal("SUBMITTED", (await db.BusinessRegistrations.SingleAsync(r => r.registration_id == 2)).registration_status);
     }
 
     [Fact]
@@ -938,7 +997,7 @@ public sealed partial class WardComplianceServiceTests
 
         var ex = await Assert.ThrowsAsync<DomainRuleException>(() => service.DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default));
-        Assert.Contains("Biên bản họp thành viên hộ gia đình", ex.Message);
+        Assert.Contains("Giấy tờ pháp lý của thành viên hộ gia đình", ex.Message);
 
         using (var db = f.NewDb())
         {
@@ -955,7 +1014,7 @@ public sealed partial class WardComplianceServiceTests
 
         var approved = await f.NewService().DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
-        Assert.Equal("APPROVED", approved.Status);
+        Assert.Equal("AWAITING_TAX_CODE", approved.Status);
     }
 
     [Theory]
@@ -1022,9 +1081,11 @@ public sealed partial class WardComplianceServiceTests
         var notice = await verify.Notifications.SingleAsync(n => n.related_entity_type == "BusinessRegistration" && n.related_entity_id == 2);
         Assert.Equal(reg.vendor.user_id, notice.user_id);
         Assert.Equal("Hồ sơ điểm bán cần bổ sung", notice.title);
-        Assert.Contains("Bổ sung ảnh CCCD mặt sau rõ nét", notice.body);
-        Assert.Contains("nộp lại", notice.body);
-        Assert.Single(verify.AuditLogs.Where(a => a.action == "ENROLLMENT_MORE_INFORMATION_REQUIRED" && a.entity_id == 2));
+        // Bước 5: reception names the items to add; only they are opened for editing.
+        Assert.Contains("yêu cầu bổ sung", notice.body);
+        Assert.Contains("Chỉ những nội dung này được mở để sửa", notice.body);
+        // Bước 5: from SUBMITTED the request for more papers is an incomplete reception.
+        Assert.Single(verify.AuditLogs.Where(a => a.action == "ENROLLMENT_RECEPTION_INCOMPLETE" && a.entity_id == 2));
     }
 
     [Fact]
@@ -1185,9 +1246,14 @@ public sealed partial class WardComplianceServiceTests
         using var f = await Fixture.Create();
         using (var db = f.NewDb())
         {
+            // BR-06: one live file per account, so the two other files belong to two more vendors.
+            db.UserAccounts.AddRange(
+                new UserAccount { user_id = 12, phone_number = "0900000012", password_hash = "x", full_name = "Chủ hộ C", role_code = "VENDOR", account_status = "ACTIVE" },
+                new UserAccount { user_id = 13, phone_number = "0900000013", password_hash = "x", full_name = "Chủ hộ D", role_code = "VENDOR", account_status = "ACTIVE" });
+            db.Vendors.AddRange(new Vendor { vendor_id = 12, user_id = 12 }, new Vendor { vendor_id = 13, user_id = 13 });
             db.BusinessRegistrations.AddRange(
-                new BusinessRegistration { registration_id = 3, vendor_id = 10, ward_unit_id = 1, vendor_type = "FIXED_STOREFRONT", display_name = "Nhanh", registration_status = "SUBMITTED", fast_track_flag = true, created_at = new DateTime(2026, 10, 3) },
-                new BusinessRegistration { registration_id = 4, vendor_id = 11, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = "Cũ", registration_status = "SUBMITTED", created_at = new DateTime(2026, 10, 1) });
+                new BusinessRegistration { registration_id = 3, vendor_id = 12, ward_unit_id = 1, vendor_type = "FIXED_STOREFRONT", display_name = "Nhanh", registration_status = "SUBMITTED", fast_track_flag = true, created_at = new DateTime(2026, 10, 3) },
+                new BusinessRegistration { registration_id = 4, vendor_id = 13, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = "Cũ", registration_status = "SUBMITTED", created_at = new DateTime(2026, 10, 1) });
             (await db.BusinessRegistrations.SingleAsync(r => r.registration_id == 2)).created_at = new DateTime(2026, 10, 2);
             await db.SaveChangesAsync();
         }
@@ -1238,13 +1304,11 @@ public sealed partial class WardComplianceServiceTests
         var approved = await f.NewService().DecideEnrollmentAsync(f.Actor, 2,
             new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
 
-        Assert.Equal("APPROVED", approved.Status);
-        Assert.Equal("HKD-1-000002", approved.Procedure!.CertificateNumber);
-        Assert.NotNull(approved.Procedure.CertificateIssuedAt);
+        // Bước 6: the certificate is issued once the tax office returns the household business code.
+        Assert.Equal("AWAITING_TAX_CODE", approved.Status);
+        Assert.Null(approved.Procedure!.CertificateNumber);
         using var read = f.NewDb();
         Assert.Single(await read.AuditLogs.Where(a => a.action == "ENROLLMENT_FEE_RECORDED").ToListAsync());
-        var note = await read.Notifications.SingleAsync(n => n.user_id == 11);
-        Assert.Contains("HKD-1-000002", note.body);
     }
 
     [Fact]
@@ -1344,6 +1408,13 @@ public sealed partial class WardComplianceServiceTests
             r.fee_recorded_at = DateTime.UtcNow;
         });
         await f.NewService().DecideEnrollmentAsync(f.Actor, 2, new WardEnrollmentDecision("APPROVE", "Đạt yêu cầu", "SUBMITTED"), default);
+        // Bước 6: the tax office's code arrives and the certificate is issued.
+        await SetRegistration(f, 2, r =>
+        {
+            r.registration_status = "APPROVED";
+            r.certificate_number = "HKD-1-000002";
+            r.certificate_issued_at = DateTime.UtcNow;
+        });
         var certificate = DocxText((await f.NewService().GenerateEnrollmentProcedureDocumentAsync(f.Actor, 2, "certificate", default)).Content);
         Assert.Contains("GIẤY CHỨNG NHẬN ĐĂNG KÝ HỘ KINH DOANH", certificate);
         Assert.Contains("Số đăng ký: HKD-1-000002", certificate);
@@ -1756,8 +1827,9 @@ public sealed partial class WardComplianceServiceTests
                 vendor_id = 10,
                 ward_unit_id = 1,
                 vendor_type = "ITINERANT",
-                display_name = "Hồ sơ chưa duyệt của hộ A",
-                registration_status = "SUBMITTED"
+                // BR-06: hộ A already has a live file (1), so this other one is an old, withdrawn file.
+                display_name = "Hồ sơ đã rút của hộ A",
+                registration_status = "WITHDRAWN"
             });
             seed.RentalApplications.Add(new RentalApplication
             {
@@ -1802,7 +1874,7 @@ public sealed partial class WardComplianceServiceTests
         var detail = await service.GetRenewalDetailAsync(f.Actor, 605, default);
 
         Assert.Equal(3, detail.RegistrationId);
-        Assert.Equal("SUBMITTED", detail.RegistrationStatus);
+        Assert.Equal("WITHDRAWN", detail.RegistrationStatus);
         Assert.False(detail.CanApprove);
         Assert.Contains(detail.Blockers, b => b.Contains("BR-16", StringComparison.OrdinalIgnoreCase));
 

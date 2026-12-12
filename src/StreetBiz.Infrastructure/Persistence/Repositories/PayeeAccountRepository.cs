@@ -163,6 +163,9 @@ public sealed class PayeeAccountRepository(StreetBizDbContext db, ICredentialPro
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public Task<PayeeSummary?> GetForWardRegistrationAsync(int wardUnitId, CancellationToken cancellationToken) =>
+        WardSummaryAsync(wardUnitId, cancellationToken);
+
     public async Task<PayeeSummary?> GetForFeeItemAsync(long feeItemId, CancellationToken cancellationToken)
     {
         var ward = await db.FeeScheduleItems.AsNoTracking()

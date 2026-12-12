@@ -6,22 +6,17 @@ namespace StreetBiz.Infrastructure.Persistence.Repositories;
 /// <summary>
 /// One household business per person: the household head or any household member may stand in
 /// only one hộ kinh doanh nationwide (a breach is an administrative offence). A CCCD that already
-/// appears, as owner or as member, on a registration of ANOTHER vendor account blocks this one.
-/// The same account filing several registrations (storefronts of one household, BR-06) is not a
-/// conflict.
+/// appears, as owner or as member, on ANOTHER live registration blocks this one -- whichever account
+/// filed it (BR-06, Bước 2: a household that sells at several places adds business locations
+/// instead of filing again). The race-proof guard is <see cref="IdentityClaims"/>; this query also
+/// finds older files that were never claimed.
 /// </summary>
 internal static class HouseholdIdentityConflicts
 {
     private const int MaxReported = 10;
 
-    /// <summary>Registrations that hold a person's single household-business slot.</summary>
-    public static readonly string[] Live =
-    [
-        RegistrationStatuses.Submitted,
-        RegistrationStatuses.UnderReview,
-        RegistrationStatuses.MoreInformationRequired,
-        RegistrationStatuses.Approved,
-    ];
+    /// <summary>Registrations that hold a person's single household-business slot: every live one, drafts included.</summary>
+    public static readonly string[] Live = RegistrationStatuses.Live;
 
     /// <summary>
     /// At approval only an already APPROVED household counts: two files waiting side by side (from
@@ -53,12 +48,12 @@ internal static class HouseholdIdentityConflicts
     }
 
     /// <summary>
-    /// Registrations of vendors other than <paramref name="vendorId"/>, in one of
+    /// Registrations other than <paramref name="registrationId"/>, in one of
     /// <paramref name="statuses"/>, whose owner or a member carries one of <paramref name="idNumbers"/>.
     /// </summary>
     public static async Task<IReadOnlyList<long>> FindAsync(
         StreetBizDbContext db,
-        long vendorId,
+        long registrationId,
         IEnumerable<string?> idNumbers,
         IReadOnlyCollection<string> statuses,
         CancellationToken cancellationToken)
@@ -70,7 +65,7 @@ internal static class HouseholdIdentityConflicts
         }
 
         var asOwner = db.BusinessRegistrations.AsNoTracking()
-            .Where(r => r.vendor_id != vendorId
+            .Where(r => r.registration_id != registrationId
                 && statuses.Contains(r.registration_status)
                 && r.id_number != null
                 && ids.Contains(r.id_number))
@@ -78,7 +73,7 @@ internal static class HouseholdIdentityConflicts
         var asMember = db.BusinessRegistrationHouseholdMembers.AsNoTracking()
             .Where(m => m.id_number != null
                 && ids.Contains(m.id_number)
-                && m.registration.vendor_id != vendorId
+                && m.registration_id != registrationId
                 && statuses.Contains(m.registration.registration_status))
             .Select(m => m.registration_id);
 

@@ -136,18 +136,19 @@ public sealed class PlatformDashboardRepositoryTests
                 User(3, "CUSTOMER", "SUSPENDED", created));
             f.Db.Vendors.Add(new Vendor { vendor_id = 1, user_id = 2 });
             f.Db.PricingZones.Add(new PricingZone { zone_id = 1, ward_unit_id = 1, zone_name = "Zone", created_by = 1 });
+            // BR-06: one live registration per vendor; its three stalls are three contracts and storefronts.
+            f.Db.BusinessRegistrations.Add(new BusinessRegistration { registration_id = 1, vendor_id = 1, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = "V1", declared_address = "12 Nguyễn Văn Linh, Hải Châu, Đà Nẵng", registration_status = "APPROVED" });
             for (var i = 1; i <= 3; i++)
             {
-                f.Db.BusinessRegistrations.Add(new BusinessRegistration { registration_id = i, vendor_id = 1, ward_unit_id = 1, vendor_type = "ITINERANT", display_name = $"V{i}", declared_address = "12 Nguyễn Văn Linh, Hải Châu, Đà Nẵng", registration_status = "APPROVED" });
                 f.Db.SidewalkSlots.Add(new SidewalkSlot { slot_id = i, zone_id = 1, slot_code = $"SLOT{i}", source = "WARD_DEFINED", slot_status = "ACTIVE" });
-                f.Db.RentalApplications.Add(new RentalApplication { application_id = i, registration_id = i, slot_id = i, application_method = "MANUAL_SELECTED", application_status = "APPROVED" });
+                f.Db.RentalApplications.Add(new RentalApplication { application_id = i, registration_id = 1, slot_id = i, application_method = "MANUAL_SELECTED", application_status = "APPROVED" });
                 f.Db.RentalContracts.Add(new RentalContract { contract_id = i, application_id = i, slot_id = i, vendor_id = 1, start_date = new DateOnly(2026, 1, 1), end_date = new DateOnly(2026, 12, 31), contract_status = "ACTIVE" });
             }
 
             f.Db.Storefronts.AddRange(
                 new Storefront { storefront_id = 1, registration_id = 1, contract_id = 1, storefront_name = "Quán Một", availability_status = "OPEN" },
-                new Storefront { storefront_id = 2, registration_id = 2, contract_id = 2, storefront_name = "Quán Hai", availability_status = "PAUSED" },
-                new Storefront { storefront_id = 3, registration_id = 3, contract_id = 3, storefront_name = "Quán Ba", availability_status = "CLOSED" });
+                new Storefront { storefront_id = 2, registration_id = 1, contract_id = 2, storefront_name = "Quán Hai", availability_status = "PAUSED" },
+                new Storefront { storefront_id = 3, registration_id = 1, contract_id = 3, storefront_name = "Quán Ba", availability_status = "CLOSED" });
             f.Db.Orders.AddRange(
                 // 30 Sep 17:30 UTC = 1 Oct 00:30 Da Nang: the first day of the period.
                 Order(1, 1, "COMPLETED", 50_000, new DateTime(2026, 9, 30, 17, 30, 0, DateTimeKind.Utc), new DateTime(2026, 9, 30, 18, 0, 0, DateTimeKind.Utc)),

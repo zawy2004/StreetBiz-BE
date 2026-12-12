@@ -374,6 +374,37 @@ public sealed class UpdateWardZoneStreetSegmentCommandHandler(IWardActorContext 
             await actorContext.RequireAsync(ct), request.ZoneId, request.SegmentId, request.Request, ct);
 }
 
+public sealed record SplitWardZoneStreetSegmentCommand(int ZoneId, int SegmentId, SplitZoneStreetSegmentRequest Request)
+    : IRequest<WardZoneDto>;
+
+public sealed class SplitWardZoneStreetSegmentCommandValidator : AbstractValidator<SplitWardZoneStreetSegmentCommand>
+{
+    public SplitWardZoneStreetSegmentCommandValidator()
+    {
+        RuleFor(x => x.ZoneId).GreaterThan(0);
+        RuleFor(x => x.SegmentId).GreaterThan(0);
+        RuleFor(x => x.Request.VersionToken).NotEmpty().WithMessage("Thiếu phiên bản dữ liệu, vui lòng tải lại.");
+        RuleFor(x => x.Request.Pieces).NotNull().Must(p => p is { Count: >= 2 })
+            .WithMessage("Tách một đoạn cần ít nhất hai phần.");
+        RuleForEach(x => x.Request.Pieces).ChildRules(piece =>
+        {
+            StreetAxisRules.Apply(piece, p => p.Axis);
+            piece.RuleFor(p => p.PlannedSlotsA).InclusiveBetween(0, 200).When(p => p.PlannedSlotsA.HasValue)
+                .WithMessage("Số ô mỗi dãy từ 0 đến 200.");
+            piece.RuleFor(p => p.PlannedSlotsB).InclusiveBetween(0, 200).When(p => p.PlannedSlotsB.HasValue)
+                .WithMessage("Số ô mỗi dãy từ 0 đến 200.");
+        }).When(x => x.Request.Pieces is not null);
+    }
+}
+
+public sealed class SplitWardZoneStreetSegmentCommandHandler(IWardActorContext actorContext, IWardConfigurationService service)
+    : IRequestHandler<SplitWardZoneStreetSegmentCommand, WardZoneDto>
+{
+    public async Task<WardZoneDto> Handle(SplitWardZoneStreetSegmentCommand request, CancellationToken ct) =>
+        await service.SplitZoneStreetSegmentAsync(
+            await actorContext.RequireAsync(ct), request.ZoneId, request.SegmentId, request.Request, ct);
+}
+
 public sealed record DeleteWardZoneStreetSegmentCommand(int ZoneId, int SegmentId, string VersionToken) : IRequest<WardZoneDto>;
 
 public sealed class DeleteWardZoneStreetSegmentCommandValidator : AbstractValidator<DeleteWardZoneStreetSegmentCommand>

@@ -17,6 +17,11 @@ public partial class PaymentTransaction
 
     public long? order_id { get; set; }
 
+    /// <summary>REGISTRATION_FEE: the household-business filing whose fee this pays (Bước 4).</summary>
+    public long? registration_id { get; set; }
+
+    public virtual BusinessRegistration? registration { get; set; }
+
     public string provider { get; set; } = null!;
 
     public string? provider_reference { get; set; }

@@ -183,7 +183,7 @@ public sealed partial class PlatformAdministrationRepository
             user.UserSessions.Count(session => session.revoked_at == null),
             user.Vendor == null
                 ? 0
-                : user.Vendor.BusinessRegistrations.Count(registration => registration.Storefront != null));
+                : user.Vendor.BusinessRegistrations.Sum(registration => registration.Storefronts.Count));
 
     private static string EscapeLike(string value) =>
         value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[");

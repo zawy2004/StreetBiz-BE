@@ -7,6 +7,12 @@ public interface IAddressChangeRequestRepository
     /// <summary>True when the registration already has a PENDING/UNDER_REVIEW address change.</summary>
     Task<bool> HasOpenAsync(long registrationId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// True when the business location (or, for <paramref name="locationId"/> null, the registration's
+    /// location-less requests) already has a PENDING/UNDER_REVIEW address change: one open request per location.
+    /// </summary>
+    Task<bool> HasOpenAtAsync(long registrationId, long? locationId, CancellationToken cancellationToken);
+
     Task<long> CreateAsync(long registrationId, NewAddressChangeRequest data, CancellationToken cancellationToken);
 
     Task<AddressChangeRequestRow?> GetByIdAsync(long addressChangeId, CancellationToken cancellationToken);

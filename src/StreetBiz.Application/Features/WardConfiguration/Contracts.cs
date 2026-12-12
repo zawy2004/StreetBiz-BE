@@ -109,6 +109,15 @@ public sealed record AddZoneStreetSegmentsRequest(IReadOnlyList<ZoneStreetAxisDt
 public sealed record UpdateZoneStreetSegmentRequest(
     ZoneStreetAxisDto Axis, int? PlannedSlotsA, int? PlannedSlotsB, string VersionToken);
 
+/// <summary>One piece of a stretch that is being split, with the positions each side of it shows.</summary>
+public sealed record ZoneStreetPieceDto(ZoneStreetAxisDto Axis, int? PlannedSlotsA, int? PlannedSlotsB);
+
+/// <summary>
+/// Replaces one stretch with the pieces it is cut into, in order. The pieces must follow on from
+/// each other and together run from the old stretch's start to its end. All saved or none.
+/// </summary>
+public sealed record SplitZoneStreetSegmentRequest(IReadOnlyList<ZoneStreetPieceDto> Pieces, string VersionToken);
+
 /// <summary>
 /// Regulation parts are composed server-side into regulation_ref. On update, leaving all three
 /// null keeps the stored reference unchanged.
@@ -456,6 +465,7 @@ public interface IWardConfigurationService
     Task<WardZoneDto> AddZoneStreetSegmentAsync(WardActor actor, int zoneId, AddZoneStreetSegmentRequest request, CancellationToken ct);
     Task<WardZoneDto> AddZoneStreetSegmentsAsync(WardActor actor, int zoneId, AddZoneStreetSegmentsRequest request, CancellationToken ct);
     Task<WardZoneDto> UpdateZoneStreetSegmentAsync(WardActor actor, int zoneId, int segmentId, UpdateZoneStreetSegmentRequest request, CancellationToken ct);
+    Task<WardZoneDto> SplitZoneStreetSegmentAsync(WardActor actor, int zoneId, int segmentId, SplitZoneStreetSegmentRequest request, CancellationToken ct);
     Task<WardZoneDto> DeleteZoneStreetSegmentAsync(WardActor actor, int zoneId, int segmentId, string versionToken, CancellationToken ct);
 
     // WARD-01

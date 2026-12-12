@@ -153,7 +153,7 @@ public static class AddressChangeStatuses
     public const string Rejected = "REJECTED";
     public const string Withdrawn = "WITHDRAWN";
 
-    /// <summary>Statuses that count as open (UQ_AddressChangeRequests_OpenPerRegistration).</summary>
+    /// <summary>Statuses that count as open (UQ_AddressChangeRequests_OpenPerLocation).</summary>
     public static readonly string[] Open = [Pending, UnderReview];
 }
 

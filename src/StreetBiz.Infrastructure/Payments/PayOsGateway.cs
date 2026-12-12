@@ -202,9 +202,12 @@ internal static class PayOsGateway
     {
         var origin = settings.FrontendBaseUrl.TrimEnd('/');
         var id = request.ReferenceId.ToString(CultureInfo.InvariantCulture);
-        return request.Purpose == PaymentPurposes.RentalFee
-            ? $"{origin}/vendor/finance/fees/{id}/payment"
-            : $"{origin}/customer/orders/{id}/payment";
+        return request.Purpose switch
+        {
+            PaymentPurposes.RentalFee => $"{origin}/vendor/finance/fees/{id}/payment",
+            PaymentPurposes.RegistrationFee => $"{origin}/vendor/registrations/{id}",
+            _ => $"{origin}/customer/orders/{id}/payment",
+        };
     }
 
     private static string Shorten(string description) => description.Length <= 9 ? description : "StreetBiz";

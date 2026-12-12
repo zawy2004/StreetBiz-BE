@@ -35,6 +35,10 @@ public static class IntegrityFlagCodes
     public const string RegistrationBurst = "REGISTRATION_BURST";
     public const string ManyOpenApplications = "MANY_OPEN_APPLICATIONS";
     public const string SlotContestedBySameId = "SLOT_CONTESTED_BY_SAME_ID";
+    // Bước 7: the household member table against the papers.
+    public const string HouseholdDuplicateId = "HOUSEHOLD_DUPLICATE_ID";
+    public const string HouseholdMemberIdsMismatch = "HOUSEHOLD_MEMBER_IDS_MISMATCH";
+    public const string HouseholdAuthorizationMissing = "HOUSEHOLD_AUTHORIZATION_MISSING";
 }
 
 // ---- what the reader finds in the database -------------------------------------------------
@@ -55,7 +59,16 @@ public sealed record RegistrationIntegrityFacts(
     IReadOnlyList<RelatedRegistrationFact> SameAddressOtherVendors,
     int RegistrationsByVendorAroundThisOne,
     int OpenApplications,
-    IReadOnlyList<RelatedRegistrationFact> SlotsContestedBySameId);
+    IReadOnlyList<RelatedRegistrationFact> SlotsContestedBySameId,
+    HouseholdIntegrityFacts? Household = null);
+
+/// <summary>Bước 7: household members registering together, against the IDs and the authorisation on file.</summary>
+public sealed record HouseholdIntegrityFacts(
+    int Members,
+    int MemberIdFiles,
+    int MembersWithoutIdNumber,
+    int DuplicateIdNumbers,
+    bool AuthorizationOrMinutesOnFile);
 
 public interface IRegistrationIntegrityReader
 {
@@ -170,6 +183,40 @@ public static class RegistrationIntegrityRules
                 "Cùng một CCCD xin chung một ô qua hai tài khoản",
                 "Có hồ sơ khác dùng cùng số CCCD đang xin hoặc đã được cấp chính ô mà hồ sơ này xin.",
                 Related(facts.SlotsContestedBySameId, officerWardId)));
+        }
+
+        if (facts.Household is { } household)
+        {
+            if (household.DuplicateIdNumbers > 0)
+            {
+                flags.Add(new IntegrityFlagDto(
+                    IntegrityFlagCodes.HouseholdDuplicateId,
+                    IntegritySeverities.High,
+                    "Số định danh lặp lại trong bảng thành viên",
+                    "Cùng một số định danh xuất hiện hai lần trong bảng thành viên hộ gia đình (kể cả chủ hộ). Mỗi thành viên phải là một người khác nhau.",
+                    []));
+            }
+
+            if (household.MemberIdFiles != household.Members || household.MembersWithoutIdNumber > 0)
+            {
+                flags.Add(new IntegrityFlagDto(
+                    IntegrityFlagCodes.HouseholdMemberIdsMismatch,
+                    IntegritySeverities.Medium,
+                    "Bảng thành viên không khớp giấy tờ",
+                    $"Bảng khai {household.Members} thành viên (ngoài chủ hộ) nhưng có {household.MemberIdFiles} bản giấy tờ pháp lý thành viên"
+                    + (household.MembersWithoutIdNumber > 0 ? $"; {household.MembersWithoutIdNumber} thành viên chưa có số định danh." : "."),
+                    []));
+            }
+
+            if (!household.AuthorizationOrMinutesOnFile)
+            {
+                flags.Add(new IntegrityFlagDto(
+                    IntegrityFlagCodes.HouseholdAuthorizationMissing,
+                    IntegritySeverities.Medium,
+                    "Chưa có văn bản ủy quyền hoặc biên bản họp (HKD-10)",
+                    "Đối chiếu chữ ký của từng thành viên trong bảng với văn bản ủy quyền hoặc biên bản họp thành viên khi hồ sơ bổ sung.",
+                    []));
+            }
         }
 
         var ordered = flags.OrderByDescending(f => IntegritySeverities.Rank(f.Severity)).ToList();

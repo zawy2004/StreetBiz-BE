@@ -36,6 +36,16 @@ public sealed class VietnameseMoneyWordsTests
         VietnameseMoneyWords.Of(amount).Should().Be(expected);
 
     [Theory]
+    // Mẫu số 1 mục 4: "Vốn kinh doanh (bằng chữ)" -- the amounts named for this form.
+    [InlineData(0, "Không đồng")]
+    [InlineData(15, "Mười lăm đồng")]
+    [InlineData(105, "Một trăm lẻ năm đồng")]
+    [InlineData(1_000_000, "Một triệu đồng")]
+    [InlineData(25_500_000, "Hai mươi lăm triệu năm trăm nghìn đồng")]
+    public void Reads_the_registration_capital_in_words(long amount, string expected) =>
+        VietnameseMoneyWords.Of(amount).Should().Be(expected);
+
+    [Theory]
     [InlineData(-1)]
     [InlineData(1.5)]
     public void Refuses_what_cannot_be_a_VND_amount(double amount)

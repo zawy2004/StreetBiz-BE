@@ -10,7 +10,8 @@ public sealed record GetRegistrationQuery(long RegistrationId) : IRequest<Busine
 
 public sealed class GetRegistrationQueryHandler(
     IVendorContext vendorContext,
-    IBusinessRegistrationRepository repository)
+    IBusinessRegistrationRepository repository,
+    RegistrationFees? fees = null)
     : IRequestHandler<GetRegistrationQuery, BusinessRegistrationDetailDto>
 {
     public async Task<BusinessRegistrationDetailDto> Handle(GetRegistrationQuery request, CancellationToken cancellationToken)
@@ -18,7 +19,9 @@ public sealed class GetRegistrationQueryHandler(
         var registration = await vendorContext.RequireOwnedRegistrationAsync(request.RegistrationId, cancellationToken);
         var evidence = await repository.ListEvidenceAsync(request.RegistrationId, cancellationToken);
 
+        // Bước 4: a draft that owes the ward's fee says so, with the latest payment attempt.
+        var feeDue = fees is null ? null : await fees.DueAsync(registration, cancellationToken);
         return new BusinessRegistrationDetailDto(
-            registration.ToDto(), evidence.Select(e => e.ToDto()).ToList());
+            registration.ToDto() with { FeeDue = feeDue }, evidence.Select(e => e.ToDto()).ToList());
     }
 }

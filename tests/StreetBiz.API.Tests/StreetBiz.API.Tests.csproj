@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.34" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.34" />
     <ProjectReference Include="..\..\src\StreetBiz.API\StreetBiz.API.csproj" />
   </ItemGroup>
 

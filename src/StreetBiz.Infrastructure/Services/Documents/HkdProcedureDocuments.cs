@@ -76,7 +76,10 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
     {
         public string Office => Authority(WardName);
         public string Owner => Reg.vendor?.user?.full_name ?? Reg.display_name;
-        public string Receipt => HkdProcedure.ReceiptNumber(Reg.registration_id, Math.Max(Reg.filing_count, 1));
+        public string Receipt => Reg.receipt_number ?? HkdProcedure.ReceiptNumber(Reg.registration_id, Math.Max(Reg.filing_count, 1));
+        /// <summary>"HỘ KINH DOANH …" as Mẫu số 1 writes it; derived again for a row saved before the column existed.</summary>
+        public string Name => Reg.household_business_name
+            ?? Application.Features.VendorRegistration.HouseholdBusinessName.Normalize(Reg.display_name);
     }
 
     private static byte[] Build(Action<Body> write)
@@ -99,7 +102,7 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
     private static void Receipt(Body body, Doc d)
     {
         var r = d.Reg;
-        var received = Vn(r.submitted_at!.Value);
+        var received = Vn(r.received_at ?? r.submitted_at!.Value);
         body.AppendChild(NationalHeaderTable(d.Office, $"Số: {d.Receipt}"));
         body.AppendChild(P($"Đà Nẵng, ngày {received:dd} tháng {received:MM} năm {received:yyyy}", italic: true, align: JustificationValues.Right));
         body.AppendChild(P(""));
@@ -109,7 +112,7 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
         body.AppendChild(P($"Ông/bà: {d.Owner}\tSố định danh cá nhân: {Or(r.id_number)}"));
         body.AppendChild(P($"Địa chỉ liên hệ: {Or(r.contact_address ?? r.permanent_address)}"));
         body.AppendChild(P("Nội dung yêu cầu giải quyết: Đăng ký thành lập hộ kinh doanh."));
-        body.AppendChild(P($"Tên hộ kinh doanh: {r.display_name}"));
+        body.AppendChild(P($"Tên hộ kinh doanh: {d.Name}"));
         body.AppendChild(P($"Địa điểm kinh doanh: {Place(r, d.WardName)}"));
         body.AppendChild(P(
             $"Hình thức nộp: trực tuyến qua hệ thống StreetBiz; lần nộp thứ {Math.Max(r.filing_count, 1)}."));
@@ -127,7 +130,7 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
         body.AppendChild(P($"Thời gian tiếp nhận: {received:HH:mm} ngày {received:dd/MM/yyyy}."));
         body.AppendChild(P(
             $"Thời hạn giải quyết: {HkdProcedure.ReviewWorkingDays:00} ngày làm việc kể từ ngày nhận đủ hồ sơ hợp lệ."));
-        body.AppendChild(P($"Ngày hẹn trả kết quả: {r.result_due_on:dd/MM/yyyy}.", bold: true));
+        body.AppendChild(P($"Ngày hẹn trả kết quả: {r.due_date ?? r.result_due_on:dd/MM/yyyy}.", bold: true));
         body.AppendChild(P(
             $"Nơi trả kết quả: trên hệ thống StreetBiz (mục Hồ sơ kinh doanh) hoặc tại bộ phận một cửa của {d.Office}."));
         body.AppendChild(P(
@@ -152,7 +155,7 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
         body.AppendChild(P($"Số đăng ký: {r.certificate_number}", bold: true, align: JustificationValues.Center));
         body.AppendChild(P($"Đăng ký lần đầu: ngày {issued:dd} tháng {issued:MM} năm {issued:yyyy}", italic: true, align: JustificationValues.Center));
         body.AppendChild(P(""));
-        body.AppendChild(P($"1. Tên hộ kinh doanh: HỘ KINH DOANH {r.display_name.ToUpper(Vi)}", bold: true));
+        body.AppendChild(P($"1. Tên hộ kinh doanh: {d.Name}", bold: true));
         body.AppendChild(P($"2. Địa chỉ địa điểm kinh doanh: {Place(r, d.WardName)}"));
         body.AppendChild(P(
             $"3. Ngành, nghề kinh doanh: {Or(r.business_line)}{(string.IsNullOrWhiteSpace(r.business_line_code) ? "" : $" (mã ngành {r.business_line_code})")}"));
@@ -203,7 +206,7 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
             ? "Về việc từ chối đăng ký hộ kinh doanh"
             : "Về việc sửa đổi, bổ sung hồ sơ đăng ký hộ kinh doanh", bold: true, align: JustificationValues.Center));
         body.AppendChild(P(""));
-        body.AppendChild(P($"Kính gửi: Ông/bà {d.Owner} - chủ hộ kinh doanh {r.display_name}.", align: JustificationValues.Center));
+        body.AppendChild(P($"Kính gửi: Ông/bà {d.Owner} - chủ {d.Name}.", align: JustificationValues.Center));
         body.AppendChild(P(""));
         var received = r.submitted_at is { } at ? $"ngày {Vn(at):dd/MM/yyyy}" : "";
         body.AppendChild(P(

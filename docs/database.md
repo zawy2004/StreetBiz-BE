@@ -77,19 +77,39 @@ BR-59). Stored as BCrypt work-factor-12 hashes.
 | 2 | `0983000001` | WARD_AUTHORITY | 10 Hải Châu | Reviews (REG/WARD-xx). `scripts/e2e-auth-onboarding.sh` signs in as this account |
 | 3 | `0983000002` | WARD_AUTHORITY | 11 Thanh Khê | Ward isolation checks: another ward's records return 404 |
 | 4 | `0983000003` | WARD_AUTHORITY | 12 An Hải | Third officer |
-| 5 | `0905000101` | VENDOR | 10 | Approved: contract, permit, fee schedule and storefront |
-| 6 | `0905000102` | VENDOR | 10 | SUBMITTED with full evidence: ready for the ward to decide |
-| 7 | `0905000103` | VENDOR | 11 | SUBMITTED with no evidence: shows the approval blocker (BR-07) |
-| 8 | `0905000104` | VENDOR | 10 | The remaining states: UNDER_REVIEW, MORE_INFORMATION_REQUIRED, REJECTED, WITHDRAWN, DRAFT |
+| 5 | `0905000101` | VENDOR | 10 | Approved household (registration 1) with contract, permit, fee schedule, storefront and two business locations (head office + 45 Bạch Đằng) |
+| 6 | `0905000102` | VENDOR | 10 | Approved registration 10 with no contract: the natural receiver of a slot transfer |
+| 7 | `0905000103` | VENDOR | 11 | **No registration**: free to walk the registration wizard from step 0 (BR-06) |
+| 8 | `0905000104` | VENDOR | 10 | UNDER_REVIEW (4), plus ended files REJECTED (6) and WITHDRAWN (7) |
 | 9 | `0905000201` | CUSTOMER | 10 | Has a completed order and a rejected one |
 | 10 | `0905000202` | CUSTOMER | 12 | Has an order ready for pickup and one awaiting payment |
+| 53 | `0905000105` | VENDOR | 10 | SUBMITTED with full evidence (registration 2): ready for the ward to decide |
+| 54 | `0905000106` | VENDOR | 11 | SUBMITTED with no evidence (registration 3): shows the approval blocker (BR-07) |
+| 55 | `0905000107` | VENDOR | 10 | MORE_INFORMATION_REQUIRED (registration 5) |
+| 56 | `0905000108` | VENDOR | 10 | DRAFT (registration 8). Vendor level 0 |
+| 26 | `0905100001` | VENDOR | 10 | Approved change of registration 21 (Bước 9). Vendor level 4 |
+| 27 | `0905100002` | VENDOR | 10 | Registration 22. Vendor level 5 |
+| 28 | `0905100003` | VENDOR | 10 | Change pending on registration 23 (Bước 9). Vendor level 3 |
+| 29 | `0905100004` | VENDOR | 10 | SUSPENDED registration 24 (Bước 9) |
+| 57 | `0983000004` | WARD_AUTHORITY | 10 | SPECIALIST function only (Bước 5) |
+| 58 | `0983000005` | WARD_AUTHORITY | 10 | RECEPTION function only (Bước 11) |
+| 59 | `0983000006` | WARD_AUTHORITY | 10 | APPROVER function only (Bước 11) |
+| 60–63 | `0905109001`..`0905109004` | VENDOR | 10 | No registration: one per end-to-end scenario 1–4 (Bước 11, [docs/testing/registration-e2e-scenarios.md](testing/registration-e2e-scenarios.md)) |
 
-Registrations 1..10 cover every status in `CK_BusinessRegistrations_Status`, so the ward
-queue, the vendor tracking list and every status chip have a live example (1 and 9 are
-APPROVED with contracts 1 and 2; 2 and 3 are SUBMITTED; 4 UNDER_REVIEW; 5
-MORE_INFORMATION_REQUIRED; 6 REJECTED; 7 WITHDRAWN; 8 DRAFT; 10 is a second APPROVED
-registration for vendor `0905000102` with no contract, the natural receiver of a slot
-transfer). BR-09 holds: vendor 4 carries several registrations but only one open one.
+Ward functions (`WardStaffFunctions`): `0983000001` holds RECEPTION, SPECIALIST and APPROVER;
+`0983000004`, `0983000005` and `0983000006` hold one each. Officers of the other wards have no row
+and hold all three. Vendor levels (`VendorLevels`): 0 `0905000108`, 1 `0905000104`, 2 `0905000101`,
+3 `0905000102` and `0905100003`, 4 `0905100001`, 5 `0905100002`.
+
+Registrations 1..8 and 10 cover every status in `CK_BusinessRegistrations_Status` except
+TERMINATED, so the ward queue, the vendor tracking list and every status chip have a live example
+(1 and 10 APPROVED, 1 with contracts 1 and 2; 2 and 3 SUBMITTED; 4 UNDER_REVIEW; 5
+MORE_INFORMATION_REQUIRED; 6 REJECTED; 7 WITHDRAWN; 8 DRAFT). BR-06 (Nghị định 168/2025/NĐ-CP)
+holds: each vendor has at most one live registration (every status but REJECTED, WITHDRAWN and
+TERMINATED) and each identification number sits in one live registration
+(`RegistrationIdentityClaims`). The former registration 9, a second household of vendor
+`0905000101`, is now business location 2 of registration 1; its storefront, rental application
+and address change moved with it.
 
 Also seeded: 4 pricing zones and 31 slots (28
 ward-defined, of which the 20 `BD-01..20` sit on the real Bạch Đằng centreline north of the
@@ -125,7 +145,9 @@ centre lines, with every slot AVAILABLE: Trần Hưng Đạo on the east bank of
 in ward 12 An Hải (officer `0983000003`), and the Võ Nguyên Giáp beach promenade (`NHS-VNG`,
 `VNG-01..08`, sea side only) in ward 14 Ngũ Hành Sơn (officer `0983000014`). It then gives
 every zone one stretch of street (`ZoneStreetSegments`) with its planned positions per side,
-so the ward's slot plan (`/ward/slots/editor` → Sơ đồ) opens ready.
+so the ward's slot plan (`/ward/slots/editor` → Sơ đồ) opens ready. Bạch Đằng (zone 1) is the
+exception: its stalls stand in six clusters, so it has six stretches, one plan each. The other
+zones keep one stretch with gaps, which the plan offers to split ("Tách thành … đoạn").
 
 Section 17 adds Đà Nẵng's night markets as EVENT zones (rented by the day, 17:00-23:00,
 open from the day the seed runs for 45 days), every slot AVAILABLE: Chợ đêm Sơn Trà on Mai Hắc

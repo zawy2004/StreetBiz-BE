@@ -18,6 +18,12 @@ public partial class StreetBizDbContext
         ConfigureTax(modelBuilder);
         ConfigureFinanceCompliance(modelBuilder);
         ConfigureSanctions(modelBuilder);
+        ConfigureHouseholdRegistration(modelBuilder);
+        ConfigureRegistrationProcedure(modelBuilder);
+        ConfigureRegistrationWorkflow(modelBuilder);
+        ConfigureVendorLevels(modelBuilder);
+        ConfigureRegistrationChanges(modelBuilder);
+        ConfigureDataProtection(modelBuilder);
         // The scaffold uses --use-database-names, so property names already equal
         // column names. Keep the commerce table names explicit so a future DbSet
         // rename cannot silently redirect order/payment mappings.
@@ -75,8 +81,9 @@ public partial class StreetBizDbContext
             .OnDelete(DeleteBehavior.ClientSetNull)
             .HasConstraintName("FK_RenewalRequests_Contract");
 
-        // UQ_AddressChangeRequests_OpenPerRegistration filters WHERE change_status IN (PENDING,
-        // UNDER_REVIEW): a registration can raise more than one address change over time (SIDE-09).
+        // UQ_AddressChangeRequests_OpenPerLocation filters WHERE change_status IN (PENDING,
+        // UNDER_REVIEW): a registration can raise more than one address change over time (SIDE-09),
+        // and one open request per business location at a time (Bước 2).
         modelBuilder.Entity<AddressChangeRequest>()
             .HasOne(d => d.registration)
             .WithMany()

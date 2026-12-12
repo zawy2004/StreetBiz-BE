@@ -91,9 +91,20 @@ public static class SqlErrorTranslator
             return new ConflictException(SideMessages.RenewalAlreadyOpen);
         }
 
-        if (message.Contains("UQ_AddressChangeRequests_OpenPerRegistration", StringComparison.OrdinalIgnoreCase))
+        if (message.Contains("UQ_AddressChangeRequests_OpenPerLocation", StringComparison.OrdinalIgnoreCase))
         {
             return new ConflictException(SideMessages.AddressChangeAlreadyOpen);
+        }
+
+        // BR-06 (Bước 2): the database is the last word when two requests race past the checks.
+        if (message.Contains("UX_BusinessRegistrations_OneLivePerVendor", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ConflictException(RegistrationMessages.VendorHasLiveRegistrationRace);
+        }
+
+        if (message.Contains("PK_RegistrationIdentityClaims", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ConflictException(RegistrationMessages.IdentityTaken);
         }
 
         if (message.Contains("UQ_DigitalPermits_LivePerContract", StringComparison.OrdinalIgnoreCase))

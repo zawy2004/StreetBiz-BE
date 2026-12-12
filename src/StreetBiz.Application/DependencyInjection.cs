@@ -43,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<StreetBiz.Application.Features.PayoutAccounts.PayoutAccountService>();
         services.AddScoped<StreetBiz.Application.Features.PayoutAccounts.PayeeChannelFailures>();
         services.AddScoped<StreetBiz.Application.Features.PayoutAccounts.PayeeCheckouts>();
+        services.AddScoped<StreetBiz.Application.Features.VendorRegistration.RegistrationFees>();
 
         return services;
     }

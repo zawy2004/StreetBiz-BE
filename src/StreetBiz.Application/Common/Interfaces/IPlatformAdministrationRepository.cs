@@ -129,6 +129,13 @@ public interface IPlatformAdministrationRepository
         long actorUserId,
         CancellationToken cancellationToken);
 
+    /// <summary>Bước 5: replaces the officer's functions (RECEPTION/SPECIALIST/APPROVER) in the registration procedure.</summary>
+    Task<OfficerChangeResult> SetOfficerFunctionsAsync(
+        long userId,
+        IReadOnlyList<string> functions,
+        long actorUserId,
+        CancellationToken cancellationToken);
+
     /// <summary>Replaces the password with an already-hashed temporary one, clears any lockout and revokes every session.</summary>
     Task<OfficerChangeResult> ResetOfficerPasswordAsync(
         long userId,
