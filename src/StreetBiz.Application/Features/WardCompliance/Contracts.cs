@@ -189,7 +189,11 @@ public sealed record WardEnrollmentDecision(
 /// the uploaded photo) against the physical/chip CCCD. Required before DecideEnrollmentAsync
 /// will accept an APPROVE decision -- AI-OCR alone never satisfies this (BR-41).
 /// </summary>
-public sealed record ConfirmEnrollmentIdentity(string Note);
+/// <param name="IdNumber">
+/// The 12-digit number read off the original CCCD, for a file that has none: the household may
+/// decline the AI scan, and the tax gateway needs the number. Ignored when it matches the file.
+/// </param>
+public sealed record ConfirmEnrollmentIdentity(string Note, string? IdNumber = null);
 #endregion
 
 #region DTOs - Temporary Sidewalk Usage Permit / Application

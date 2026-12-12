@@ -548,6 +548,9 @@ public static class RegMessages
     // ---- Xác minh danh tính thủ công (KYC gate, BR-41) ----
     public const string IdentityVerificationRequiredForApproval =
         "Cán bộ phải xác nhận đã đối chiếu CCCD của chủ hộ kinh doanh trước khi duyệt hồ sơ. AI chỉ hỗ trợ trích xuất/đối chiếu, không thay thế xác minh của cán bộ.";
+    public const string OfficerIdNumberFormat = "Số định danh cá nhân trên CCCD gồm đúng 12 chữ số.";
+    public const string OfficerIdNumberDiffers =
+        "Số định danh trên CCCD gốc khác số trong hồ sơ. Yêu cầu hộ kinh doanh bổ sung thông tin chủ hộ (HKD-01) thay vì sửa trực tiếp.";
     public const string IdentityVerificationNoteRequired = "Vui lòng ghi chú ngắn gọn cách đối chiếu CCCD (ví dụ: đối chiếu trực tiếp tại UBND phường, ngày ...).";
 }
 

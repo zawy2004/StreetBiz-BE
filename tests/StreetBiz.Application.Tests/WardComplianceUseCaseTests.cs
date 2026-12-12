@@ -56,6 +56,15 @@ public sealed class WardComplianceValidatorTests
     public void Identity_confirmation_needs_a_note(string note, bool valid) =>
         Valid(new ConfirmEnrollmentIdentityCommandValidator(), new ConfirmEnrollmentIdentityCommand(3, new ConfirmEnrollmentIdentity(note))).Should().Be(valid);
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("048090001234", true)]
+    [InlineData("04809000123", false)]
+    [InlineData("04809000123a", false)]
+    public void An_officer_recorded_id_number_is_twelve_digits(string? idNumber, bool valid) =>
+        Valid(new ConfirmEnrollmentIdentityCommandValidator(), new ConfirmEnrollmentIdentityCommand(3, new ConfirmEnrollmentIdentity("Đã đối chiếu", idNumber))).Should().Be(valid);
+
     [Fact]
     public void An_identity_note_is_capped_at_500_characters() =>
         Valid(new ConfirmEnrollmentIdentityCommandValidator(), new ConfirmEnrollmentIdentityCommand(3, new ConfirmEnrollmentIdentity(new string('x', 501)))).Should().BeFalse();

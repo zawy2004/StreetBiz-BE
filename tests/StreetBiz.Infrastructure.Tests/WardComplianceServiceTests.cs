@@ -707,6 +707,60 @@ public sealed partial class WardComplianceServiceTests
         Assert.True(result.IdentityVerified);
     }
 
+    [Fact]
+    public async Task The_officer_records_the_id_number_from_the_original_cccd_when_the_file_has_none()
+    {
+        // A household that declined the AI scan reaches the ward with no number; the tax gateway needs one.
+        using var f = await Fixture.Create();
+
+        var confirmed = await f.NewService().ConfirmIdentityAsync(f.Actor, 2,
+            new ConfirmEnrollmentIdentity("Đối chiếu CCCD gốc", "048090009999"), default);
+
+        Assert.True(confirmed.IdentityVerified);
+        using var db = f.NewDb();
+        Assert.Equal("048090009999", (await db.BusinessRegistrations.SingleAsync(r => r.registration_id == 2)).id_number);
+        Assert.True(await db.RegistrationIdentityClaims.AnyAsync(c => c.registration_id == 2 && c.id_number == "048090009999"));
+        Assert.Contains("ghi số định danh", (await db.AuditLogs.SingleAsync(a => a.action == "ENROLLMENT_IDENTITY_VERIFIED")).details);
+    }
+
+    [Fact]
+    public async Task The_officer_cannot_overwrite_a_different_number_already_on_the_file()
+    {
+        using var f = await Fixture.Create();
+        await SetRegistration(f, 2, r => r.id_number = "048090001111");
+        var service = f.NewService();
+
+        var ex = await Assert.ThrowsAsync<DomainRuleException>(() => service.ConfirmIdentityAsync(f.Actor, 2,
+            new ConfirmEnrollmentIdentity("Đối chiếu CCCD gốc", "048090002222"), default));
+        Assert.Contains("HKD-01", ex.Message);
+
+        // The same number simply confirms.
+        var confirmed = await service.ConfirmIdentityAsync(f.Actor, 2,
+            new ConfirmEnrollmentIdentity("Đối chiếu CCCD gốc", "048090001111"), default);
+        Assert.True(confirmed.IdentityVerified);
+    }
+
+    [Fact]
+    public async Task A_recorded_number_already_held_by_another_live_household_is_refused_and_nothing_is_kept()
+    {
+        // BR-06: one live household per person.
+        using var f = await Fixture.Create();
+        using (var db = f.NewDb())
+        {
+            db.RegistrationIdentityClaims.Add(new RegistrationIdentityClaim { registration_id = 1, id_number = "048090001234" });
+            await db.SaveChangesAsync();
+        }
+
+        await Assert.ThrowsAsync<ConflictException>(() => f.NewService().ConfirmIdentityAsync(f.Actor, 2,
+            new ConfirmEnrollmentIdentity("Đối chiếu CCCD gốc", "048090001234"), default));
+
+        using var read = f.NewDb();
+        var reg = await read.BusinessRegistrations.SingleAsync(r => r.registration_id == 2);
+        Assert.Null(reg.id_number);
+        Assert.Null(reg.identity_verified_at);
+        Assert.False(await read.RegistrationIdentityClaims.AnyAsync(c => c.registration_id == 2));
+    }
+
     private static async Task ShareOneCccd(Fixture f, string otherStatus)
     {
         // Registration 1 (vendor 10) is headed by the person who is a member of registration 2 (vendor 11).
