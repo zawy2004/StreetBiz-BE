@@ -75,6 +75,8 @@ public static class VendorReportNotices
         {
             VendorReportResolutions.Dismissed => $"Phường không chấp nhận phản ánh về {subject}. Lý do: {note}",
             VendorReportResolutions.Mediated => $"Phường đã hòa giải phản ánh về {subject}{Refund(refundAmount)}. {note}",
+            VendorReportResolutions.NotConfirmed =>
+                $"Cán bộ phường đã đến kiểm tra {subject} nhưng chưa xác lập được vi phạm tại thời điểm kiểm tra. Phường sẽ kiểm tra đột xuất thêm trong thời gian tới. {note}",
             _ => $"Phường đã lập biên bản vi phạm đối với {subject} từ phản ánh của bạn. {note}",
         };
         return new NotificationText("Phản ánh của bạn đã có kết quả", text.TrimEnd());
@@ -86,6 +88,8 @@ public static class VendorReportNotices
         {
             VendorReportResolutions.Dismissed => $"Phường đã xem xét và không chấp nhận phản ánh về {subject}.",
             VendorReportResolutions.Mediated => $"Phường ghi nhận đã hòa giải phản ánh về {subject}{Refund(refundAmount)}.",
+            VendorReportResolutions.NotConfirmed =>
+                $"Phường đã kiểm tra phản ánh về {subject} và chưa xác lập được vi phạm. Đây là lời nhắc, không phải xử phạt: hãy kinh doanh đúng ranh giới ô và nội dung giấy phép.",
             _ => $"Phường đã lập biên bản vi phạm từ phản ánh về {subject}.",
         });
 

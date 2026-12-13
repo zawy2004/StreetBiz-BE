@@ -25,9 +25,14 @@ public sealed record RentalContractDocumentData(
     /// <summary>The contract's current fee schedule, oldest instalment first; empty when none yet.</summary>
     IReadOnlyList<RentalContractInstalment> Instalments,
     /// <summary>When the household accepted the slot commitments with its application (UTC).</summary>
-    DateTime? CommitmentsAcceptedAt);
+    DateTime? CommitmentsAcceptedAt,
+    /// <summary>Điều 6 khoản 2 điểm c: so many sanction decisions in force within so many days, as
+    /// written into the contract when it was signed; null when the ward had no threshold then.</summary>
+    int? RevocationThresholdCount = null,
+    int? RevocationThresholdDays = null);
 
-/// <summary>Bên A: the ward, who represents it, and the account the rent is paid into.</summary>
+/// <summary>Bên A: the ward, who represents it, and the account the rent is paid into: the ward's own
+/// fee-collection account (the one payOS reports payments for), not the Treasury account fines go to.</summary>
 public sealed record RentalContractLessor(
     string WardName,
     string? RepresentativeName,

@@ -74,7 +74,8 @@ public sealed class PenaltyReceiptRepository(StreetBizDbContext db) : IPenaltyRe
             new TreasuryAccount(penalty.treasury_account_number, penalty.treasury_account_name, penalty.treasury_bank_name),
             penalty.amount_before_relief,
             penalty.relief_decision_number,
-            payerName);
+            payerName,
+            penalty.execution_suspended_on);
     }
 
     public async Task<PenaltyReceiptRow> SubmitAsync(
@@ -283,68 +284,6 @@ public sealed class PenaltyReceiptRepository(StreetBizDbContext db) : IPenaltyRe
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return ToRow(receipt);
-        }, IsolationLevel.Serializable, cancellationToken);
-    }
-
-    public async Task<string> AnnulPaidPenaltyAsync(
-        int wardId, long officerUserId, long penaltyId, string reason, DateTime now, CancellationToken cancellationToken)
-    {
-        return await db.ExecuteInTransactionAsync(async transaction =>
-        {
-            var penalty = await PenaltiesWithViolation().SingleOrDefaultAsync(p => p.penalty_id == penaltyId, cancellationToken);
-            if (penalty is null || WardOf(penalty) != wardId)
-            {
-                throw new NotFoundException(PenaltyReceiptMessages.PenaltyNotFound);
-            }
-
-            if (penalty.penalty_status != PenaltyStatuses.Paid)
-            {
-                throw new DomainRuleException(PenaltyReceiptMessages.NotPaid);
-            }
-
-            var payment = await db.PaymentTransactions
-                .Where(t => t.penalty_id == penaltyId && t.transaction_status == PaymentStatuses.Success)
-                .OrderByDescending(t => t.transaction_id)
-                .FirstOrDefaultAsync(cancellationToken);
-            penalty.penalty_status = PenaltyStatuses.Cancelled;
-            penalty.waived_by = officerUserId;
-            penalty.waiver_reason = reason;
-            penalty.waived_at = now;
-            if (payment is not null)
-            {
-                payment.transaction_status = PaymentStatuses.RefundRequired;
-            }
-
-            db.AuditLogs.Add(new AuditLog
-            {
-                actor_user_id = officerUserId,
-                action = "PENALTY_ANNULLED_AFTER_PAYMENT",
-                entity_type = "Penalty",
-                entity_id = penaltyId,
-                details = JsonSerializer.Serialize(new { amount = penalty.amount, decisionNumber = penalty.decision_number, reason }),
-                created_at = now,
-            });
-
-            if (penalty.violation.vendor_id is { } vendorId)
-            {
-                var userId = await db.Vendors.AsNoTracking().Where(v => v.vendor_id == vendorId).Select(v => (long?)v.user_id).SingleOrDefaultAsync(cancellationToken);
-                if (userId is { } vendorUser)
-                {
-                    Notify(
-                        vendorUser,
-                        "Quyết định xử phạt đã bị huỷ",
-                        $"Quyết định xử phạt {Vnd(penalty.amount)}" +
-                        (penalty.decision_number is null ? "" : $" (số {penalty.decision_number})") +
-                        $" đã bị huỷ. Lý do: {reason}. Số tiền đã nộp sẽ do Kho bạc Nhà nước hoàn trả; phường sẽ ghi nhận khi Kho bạc đã hoàn.",
-                        penaltyId,
-                        now);
-                }
-            }
-
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return $"Đã ghi nhận huỷ quyết định xử phạt {Vnd(penalty.amount)}. Số tiền đã nộp do Kho bạc hoàn trả; " +
-                "khi Kho bạc đã hoàn, ghi nhận ở mục Báo cáo thu → Cần hoàn tiền.";
         }, IsolationLevel.Serializable, cancellationToken);
     }
 

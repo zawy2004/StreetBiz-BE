@@ -11,6 +11,7 @@ using StreetBiz.Application.Features.AiMarketplace;
 using StreetBiz.Application.Features.FoodSafety;
 using StreetBiz.Application.Features.OrderRefunds;
 using StreetBiz.Application.Features.PenaltyReceipts;
+using StreetBiz.Application.Features.SanctionComplaints;
 using StreetBiz.Application.Features.WardSlots;
 using StreetBiz.Infrastructure.Storage;
 
@@ -27,7 +28,9 @@ public sealed class UploadsControllerTests
         IFileStorage? storage = null,
         IAiMarketplaceRepository? vendorReports = null,
         IPenaltyReceiptRepository? penaltyReceipts = null,
-        IOrderRefundRepository? orderRefunds = null) =>
+        IOrderRefundRepository? orderRefunds = null,
+        ISanctionEvidenceAccess? sanctionEvidence = null,
+        IEvidenceCaptureLog? captures = null) =>
         new(storage ?? Mock.Of<IFileStorage>(),
             currentUser,
             new ImageSharpImageProcessor(),
@@ -36,7 +39,10 @@ public sealed class UploadsControllerTests
             Mock.Of<IFoodSafetyService>(),
             vendorReports ?? Mock.Of<IAiMarketplaceRepository>(),
             penaltyReceipts ?? Mock.Of<IPenaltyReceiptRepository>(),
-            orderRefunds ?? Mock.Of<IOrderRefundRepository>());
+            orderRefunds ?? Mock.Of<IOrderRefundRepository>(),
+            sanctionEvidence ?? Mock.Of<ISanctionEvidenceAccess>(),
+            captures ?? Mock.Of<IEvidenceCaptureLog>(),
+            TimeProvider.System);
 
     private static Mock<ICurrentUser> User(long userId, string roleCode)
     {
@@ -56,7 +62,7 @@ public sealed class UploadsControllerTests
 
         // A platform administrator has no legitimate use for evidence files, so the
         // endpoint should refuse it before ever touching the request body.
-        var act = () => controller.Upload(file: null, CancellationToken.None);
+        var act = () => controller.Upload(file: null, null, null, null, null, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<ForbiddenException>().WithMessage(RegMessages.NotAVendor);
     }
@@ -69,7 +75,7 @@ public sealed class UploadsControllerTests
         currentUser.SetupGet(c => c.RoleCode).Returns(RoleCodes.Vendor);
         var controller = Build(currentUser.Object);
 
-        var act = () => controller.Upload(file: null, CancellationToken.None);
+        var act = () => controller.Upload(file: null, null, null, null, null, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<ValidationAppException>();
     }
@@ -129,7 +135,7 @@ public sealed class UploadsControllerTests
         // BUY-05: the photo goes through this endpoint too, so a missing file is a validation error, not a role error.
         var controller = Build(User(8, RoleCodes.Customer).Object);
 
-        var act = () => controller.Upload(file: null, CancellationToken.None);
+        var act = () => controller.Upload(file: null, null, null, null, null, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<ValidationAppException>();
     }
@@ -272,7 +278,7 @@ public sealed class UploadsControllerTests
         var storage = new RecordingStorage();
         var controller = Build(User(8, RoleCodes.Customer).Object, storage: storage);
 
-        var result = await controller.Upload(Upload(original, "photo.jpg"), CancellationToken.None);
+        var result = await controller.Upload(Upload(original, "photo.jpg"), null, null, null, null, null, CancellationToken.None);
 
         var stored = storage.Saved.Values.Should().ContainSingle().Subject;
         var info = Image.Identify(stored);
@@ -291,7 +297,7 @@ public sealed class UploadsControllerTests
         var storage = new RecordingStorage();
         var controller = Build(User(7, RoleCodes.Vendor).Object, storage: storage);
 
-        await controller.Upload(Upload(pdf, "paper.pdf"), CancellationToken.None);
+        await controller.Upload(Upload(pdf, "paper.pdf"), null, null, null, null, null, CancellationToken.None);
 
         storage.Saved.Values.Should().ContainSingle().Which.Should().Equal(pdf);
     }
@@ -304,9 +310,93 @@ public sealed class UploadsControllerTests
         var storage = new RecordingStorage();
         var controller = Build(User(7, RoleCodes.Vendor).Object, storage: storage);
 
-        var act = () => controller.Upload(Upload(fake, "photo.jpg"), CancellationToken.None);
+        var act = () => controller.Upload(Upload(fake, "photo.jpg"), null, null, null, null, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<ValidationAppException>();
         storage.Saved.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_upload_keeps_the_hash_of_the_bytes_received_and_of_the_copy_stored()
+    {
+        // The photo is re-encoded without its metadata, so the stored copy hashes differently: both are
+        // kept, the received one before anything strips it, with what the app declared of the shot.
+        byte[] original;
+        using (var image = new Image<Rgb24>(64, 48, Color.SkyBlue))
+        using (var buffer = new MemoryStream())
+        {
+            await image.SaveAsJpegAsync(buffer);
+            original = buffer.ToArray();
+        }
+
+        var storage = new RecordingStorage();
+        var captures = new Mock<IEvidenceCaptureLog>();
+        EvidenceCaptureInput? recorded = null;
+        captures.Setup(c => c.RecordAsync(It.IsAny<EvidenceCaptureInput>(), It.IsAny<CancellationToken>()))
+            .Callback<EvidenceCaptureInput, CancellationToken>((capture, _) => recorded = capture)
+            .Returns(Task.CompletedTask);
+        var controller = Build(User(5, RoleCodes.WardAuthority).Object, storage: storage, captures: captures.Object);
+        var takenAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+
+        var result = await controller.Upload(Upload(original, "photo.jpg"), "camera", 10.776889m, 106.700806m, 8.5m, takenAt, CancellationToken.None);
+
+        var url = ((UploadedFileResponse)((Microsoft.AspNetCore.Mvc.OkObjectResult)result.Result!).Value!).FileUrl;
+        var stored = storage.Saved.Values.Single();
+        recorded.Should().NotBeNull();
+        recorded!.FileUrl.Should().Be(url);
+        recorded.OriginalSha256.Should().Be(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original)).ToLowerInvariant());
+        recorded.Sha256.Should().Be(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stored)).ToLowerInvariant());
+        (recorded.UploadedBy, recorded.UploaderRole, recorded.CaptureMethod).Should().Be((5L, RoleCodes.WardAuthority, CaptureMethods.Camera));
+        (recorded.Latitude, recorded.Longitude, recorded.AccuracyMeters).Should().Be((10.776889m, 106.700806m, 8.5m));
+        recorded.DeviceCapturedAt.Should().Be(takenAt.UtcDateTime);
+    }
+
+    [Fact]
+    public async Task A_browser_upload_says_so_and_a_device_clock_a_week_off_is_not_kept()
+    {
+        var captures = new Mock<IEvidenceCaptureLog>();
+        EvidenceCaptureInput? recorded = null;
+        captures.Setup(c => c.RecordAsync(It.IsAny<EvidenceCaptureInput>(), It.IsAny<CancellationToken>()))
+            .Callback<EvidenceCaptureInput, CancellationToken>((capture, _) => recorded = capture)
+            .Returns(Task.CompletedTask);
+        var controller = Build(User(7, RoleCodes.Vendor).Object, storage: new RecordingStorage(), captures: captures.Object);
+
+        await controller.Upload(Upload("%PDF-1.4 x"u8.ToArray(), "a.pdf"), null, null, null, null, DateTimeOffset.UtcNow.AddDays(-7), CancellationToken.None);
+
+        (recorded!.CaptureMethod, recorded.DeviceCapturedAt, recorded.OriginalSha256).Should().Be((CaptureMethods.Web, null, recorded.Sha256));
+    }
+
+    [Theory]
+    [InlineData("SCANNER", null, null)]
+    [InlineData(null, 10.5, null)]
+    [InlineData(null, 91.0, 106.0)]
+    public async Task A_capture_method_or_position_out_of_range_is_refused_before_anything_is_stored(string? method, double? lat, double? lng)
+    {
+        var storage = new RecordingStorage();
+        var controller = Build(User(7, RoleCodes.Vendor).Object, storage: storage);
+
+        var act = () => controller.Upload(Upload("%PDF-1.4 x"u8.ToArray(), "a.pdf"), method, (decimal?)lat, (decimal?)lng, null, null, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ValidationAppException>();
+        storage.Saved.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_household_opens_the_officers_photo_of_a_record_against_it_and_nothing_else()
+    {
+        var url = EvidenceFiles.BuildUrl(3, FileName);
+        var evidence = new Mock<ISanctionEvidenceAccess>();
+        evidence.Setup(e => e.VisibleToVendorUserAsync(url, 7, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var storage = new Mock<IFileStorage>();
+        storage.Setup(s => s.OpenReadAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new MemoryStream([1, 2, 3]));
+        var controller = Build(User(7, RoleCodes.Vendor).Object, storage: storage.Object, sanctionEvidence: evidence.Object);
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new DefaultHttpContext() };
+
+        var allowed = await controller.Download(3, FileName, CancellationToken.None);
+        var refused = () => controller.Download(3, "fedcba9876543210fedcba9876543210.jpg", CancellationToken.None);
+
+        allowed.Should().BeOfType<Microsoft.AspNetCore.Mvc.FileStreamResult>();
+        await refused.Should().ThrowAsync<ForbiddenException>();
     }
 }

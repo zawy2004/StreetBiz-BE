@@ -88,7 +88,8 @@ public sealed record PenaltyTreasuryRow(
     TreasuryAccount? Treasury = null,
     decimal? AmountBeforeRelief = null,
     string? ReliefDecisionNumber = null,
-    string? PayerName = null);
+    string? PayerName = null,
+    DateOnly? ExecutionSuspendedOn = null);
 
 public sealed record WardPenaltyReceiptRow(
     PenaltyReceiptRow Receipt,
@@ -137,12 +138,6 @@ public interface IPenaltyReceiptRepository
     Task<PenaltyReceiptRow> DecideAsync(
         int wardId, long officerUserId, long receiptId, bool accepted, string? note, DateTime now, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// The sanction decision was annulled after the fine was paid: the penalty is CANCELLED and its
-    /// payment becomes REFUND_REQUIRED (the Treasury, not StreetBiz, returns the money). The household is told.
-    /// </summary>
-    Task<string> AnnulPaidPenaltyAsync(
-        int wardId, long officerUserId, long penaltyId, string reason, DateTime now, CancellationToken cancellationToken);
 }
 
 #region DTOs
@@ -228,6 +223,12 @@ public sealed class GetPenaltyTreasuryQueryHandler(
         var asOf = PenaltyStatuses.IsPayable(row.PenaltyStatus)
             ? BusinessCalendar.Today(clock ?? TimeProvider.System)
             : row.LatestReceipt?.PaidOn ?? BusinessCalendar.Today(clock ?? TimeProvider.System);
+        // While a complaint has the execution suspended, no late days run (Điều 15 khoản 3 Luật XLVPHC).
+        if (row.ExecutionSuspendedOn is { } suspendedOn && suspendedOn < asOf)
+        {
+            asOf = suspendedOn;
+        }
+
         var late = row.PenaltyStatus is PenaltyStatuses.Unpaid or PenaltyStatuses.Paid
             ? PenaltyPaymentTerms.Late(row.Amount, row.DueDate, asOf)
             : new LatePayment(0, 0m);
@@ -428,36 +429,6 @@ public sealed class RejectPenaltyReceiptCommandHandler(
         await receipts.DecideAsync(
             actor.WardId, actor.UserId, request.ReceiptId, false, request.Reason.Trim(), clock.GetUtcNow().UtcDateTime, cancellationToken);
         return new WardFinanceActionResultDto("Đã từ chối biên lai và báo cho hộ kinh doanh.");
-    }
-}
-
-/// <summary>
-/// The sanction decision was annulled or amended after the fine was paid. The money is the State
-/// Treasury's to return, so the payment is only marked as owed back; the officer then records when
-/// the Treasury has refunded it, as for any other refund.
-/// </summary>
-public sealed record AnnulPaidPenaltyCommand(long PenaltyId, string Reason) : IRequest<WardFinanceActionResultDto>;
-
-public sealed class AnnulPaidPenaltyCommandValidator : AbstractValidator<AnnulPaidPenaltyCommand>
-{
-    public AnnulPaidPenaltyCommandValidator()
-    {
-        RuleFor(x => x.PenaltyId).GreaterThan(0);
-        RuleFor(x => x.Reason).NotEmpty().WithMessage("Nhập lý do huỷ quyết định xử phạt.").MaximumLength(500);
-    }
-}
-
-public sealed class AnnulPaidPenaltyCommandHandler(
-    IWardActorContext actorContext,
-    IPenaltyReceiptRepository receipts,
-    TimeProvider clock) : IRequestHandler<AnnulPaidPenaltyCommand, WardFinanceActionResultDto>
-{
-    public async Task<WardFinanceActionResultDto> Handle(AnnulPaidPenaltyCommand request, CancellationToken cancellationToken)
-    {
-        var actor = await actorContext.RequireAsync(cancellationToken);
-        var message = await receipts.AnnulPaidPenaltyAsync(
-            actor.WardId, actor.UserId, request.PenaltyId, request.Reason.Trim(), clock.GetUtcNow().UtcDateTime, cancellationToken);
-        return new WardFinanceActionResultDto(message);
     }
 }
 

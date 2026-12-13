@@ -16,9 +16,18 @@ public sealed class RentalContractDocumentTests
     {
         var ward = await f.Db.AdministrativeUnits.SingleAsync(u => u.unit_id == Ward);
         ward.contact_phone = "02363888888";
-        ward.treasury_account_number = "0041000123456";
-        ward.treasury_account_name = "UBND PHUONG MOT";
-        ward.treasury_bank_name = "Vietcombank Đà Nẵng";
+        // Fines go to the Treasury; the rent goes to the ward's own fee account, which the contract prints.
+        ward.treasury_account_number = "7111";
+        ward.treasury_account_name = "KHO BAC NHA NUOC KHU VUC XII";
+        f.Db.PayeeAccounts.Add(new PayeeAccount
+        {
+            owner_type = "WARD", ward_unit_id = Ward, client_id = "c", api_key_protected = "k", checksum_key_protected = "s",
+            webhook_token = "w", created_by = Officer, account_number = "0041000123456", account_name = "UBND PHUONG MOT",
+            bank_name = "Vietcombank Đà Nẵng",
+        });
+        var contract = await f.Db.RentalContracts.SingleAsync(c => c.contract_id == ContractA);
+        contract.revocation_threshold_count = 3;
+        contract.revocation_threshold_days = 365;
 
         var officer = await f.Db.UserAccounts.SingleAsync(u => u.user_id == Officer);
         officer.full_name = "Lê Văn Duyệt";
@@ -107,7 +116,7 @@ public sealed class RentalContractDocumentTests
             "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", "HỢP ĐỒNG THUÊ Ô KINH DOANH TRÊN VỈA HÈ", "Số: 1/HĐ-TVH",
             "Căn cứ Điều 21 Nghị định số 165/2024/NĐ-CP", "Căn cứ Quyết định số 12/QĐ-UBND về quản lý vỉa hè;",
             "1. Bên cho thuê (Bên A): ỦY BAN NHÂN DÂN PHƯỜNG MỘT", "Đại diện: Ông/bà Lê Văn Duyệt", "Chức vụ: Phó Chủ tịch UBND phường",
-            "Tài khoản thu phí số: 0041000123456",
+            "Tài khoản chuyên thu phí số: 0041000123456", "Tại: Vietcombank Đà Nẵng",
             "2. Bên thuê (Bên B): HỘ KINH DOANH QUÁN A", "Đại diện (chủ hộ): Ông/bà Trần Thị Ba", "Sinh ngày: 12/04/1985",
             "Giới tính: Nữ", "Số định danh cá nhân/CCCD: 048185000123", "Cấp ngày: 01/06/2021",
             "Nơi đăng ký thường trú: 12 Lê Duẩn, Hải Châu, Đà Nẵng",
@@ -119,14 +128,19 @@ public sealed class RentalContractDocumentTests
             "Phí vệ sinh", "Mỗi kỳ hợp đồng",
             "Tổng số tiền Bên B phải nộp theo hợp đồng: 3.250.000 đồng, trong đó tiền đặt cọc: 500.000 đồng.",
             "01/09/2026", "1.450.000", "01/10/2026", "31/10/2026",
+            "tài khoản chuyên thu phí đứng tên Bên A", "không nộp vào tài khoản cá nhân",
             "Tiền đặt cọc chỉ thu một lần ở hợp đồng đầu tiên",
             "Điều 4. Quyền và nghĩa vụ của Bên A", "1. Bên A có các quyền sau:", "2. Bên A có các nghĩa vụ sau:",
             "Điều 5. Quyền và nghĩa vụ của Bên B", "lúc 09:15 ngày 30/08/2026", "đ) Trực tiếp kinh doanh tại ô",
             "Điều 6. Vi phạm hợp đồng và xử lý vi phạm", "Bên A không tính lãi và không phạt tiền đối với việc chậm nộp.",
-            "Quá 30 ngày kể từ hạn nộp", "Quá 60 ngày kể từ hạn nộp", "02 ngày làm việc nếu giải trình trực tiếp",
+            "Quá 30 ngày kể từ hạn nộp", "Quá 60 ngày kể từ hạn nộp",
+            "có từ 03 quyết định xử phạt vi phạm hành chính đã có hiệu lực về các hành vi tại khoản này trong 365 ngày",
+            "bảng quyết toán tiền dự kiến", "02 ngày làm việc nếu giải trình trực tiếp", "không kèm tiền phạt",
             "Bên B không bị mất tiền đặt cọc.", "8. Trách nhiệm của Bên A khi vi phạm hợp đồng:",
-            "Điều 7. Chấm dứt hợp đồng và bàn giao lại ô", "Điều 8. Sự kiện bất khả kháng", "Điều 9. Thông báo giữa hai bên",
-            "Điều 10. Khiếu nại và giải quyết tranh chấp", "Điều 11. Điều khoản chung",
+            "mức trung bình của khung", "chỉ bị xử phạt một lần",
+            "Điều 7. Chấm dứt hợp đồng và bàn giao lại ô", "5. Quyết định thu hồi ô bị hủy",
+            "Điều 8. Sự kiện bất khả kháng", "Điều 9. Thông báo giữa hai bên",
+            "Điều 10. Khiếu nại và giải quyết tranh chấp", "trong thời hạn 90 ngày kể từ ngày nhận quyết định", "Lệnh hoàn trả", "Điều 11. Điều khoản chung",
             "ĐẠI DIỆN BÊN B", "Trần Thị Ba", "ĐẠI DIỆN BÊN A", "Lê Văn Duyệt",
             "Bản in từ hệ thống StreetBiz lúc 10:00 ngày 08/12/2026. Tình trạng hợp đồng: đang hiệu lực.",
         ];

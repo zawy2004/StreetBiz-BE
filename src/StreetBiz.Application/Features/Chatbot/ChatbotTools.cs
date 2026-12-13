@@ -1241,6 +1241,7 @@ public sealed class ChatbotTools(ISender mediator, IChatbotActorResolver actors,
         VendorReportResolutions.Mediated => "Đã hòa giải",
         VendorReportResolutions.ViolationRecorded => "Cán bộ đã lập biên bản",
         VendorReportResolutions.Dismissed => "Không đủ căn cứ",
+        VendorReportResolutions.NotConfirmed => "Đã kiểm tra, chưa xác lập được vi phạm",
         _ => resolution,
     };
 

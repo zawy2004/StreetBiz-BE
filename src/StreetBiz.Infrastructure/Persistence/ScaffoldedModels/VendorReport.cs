@@ -53,6 +53,8 @@ public partial class VendorReport
 
     public decimal? refund_amount { get; set; }
 
+    public DateOnly? follow_up_due_on { get; set; }
+
     public virtual UserAccount? UserAccount { get; set; }
 
     public virtual MenuItem? menu_item { get; set; }

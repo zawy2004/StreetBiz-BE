@@ -1040,6 +1040,9 @@ GO
 --   4: PENDING OVERCHARGE with full price evidence: 2 suất Bún chả Hà Nội posted at 45.000đ
 --      (price history row 7, in force at purchase) = 90.000đ, charged 120.000đ
 --   5: REVIEWED / MEDIATED OVERCHARGE: the vendor refunded the 20.000đ difference at the stall
+--   6: REVIEWED / NOT_CONFIRMED: the officer went but the stall was already back inside its
+--      slot, so nothing could be recorded; BD-01 stays on the unannounced follow-up inspection
+--      list until follow_up_due_on (WARD-19, a citizen's report is a lead, not a record)
 -- due_at is the end (UTC+7) of a Vietnamese day about 7 working days after the report: the API
 -- computes it from BusinessCalendar; here it is written as calendar days so the seed has no
 -- holiday table to consult. At most one PENDING report per reporter and vendor
@@ -1052,31 +1055,37 @@ BEGIN
         (report_id, reporter_user_id, vendor_id, slot_id, scanned_permit_id, report_reason,
          report_status, reviewed_by, reviewed_at, created_at,
          report_type, menu_item_id, price_history_id, quantity, posted_amount, charged_amount, purchased_at,
-         due_at, resolution, resolution_note, refund_amount)
+         due_at, resolution, resolution_note, refund_amount, follow_up_due_on)
     VALUES
         (1, 9,  1,  NULL, NULL, N'Ô bày hàng lấn ra lối đi bộ vào giờ cao điểm buổi sáng.',
             'PENDING', NULL, NULL, DATEADD(DAY, -12, SYSUTCDATETIME()),
             'GENERAL', NULL, NULL, NULL, NULL, NULL, NULL,
-            DATEADD(HOUR, 17, CAST(DATEADD(DAY, -3, @todayVn) AS DATETIME2)), NULL, NULL, NULL),
+            DATEADD(HOUR, 17, CAST(DATEADD(DAY, -3, @todayVn) AS DATETIME2)), NULL, NULL, NULL, NULL),
         (2, 10, NULL, 9, NULL, N'Có người bày bán tại ô BD-09 nhưng không thấy giấy phép.',
             'REVIEWED', 2, DATEADD(DAY, -3, SYSUTCDATETIME()), DATEADD(DAY, -4, SYSUTCDATETIME()),
             'GENERAL', NULL, NULL, NULL, NULL, NULL, NULL,
             DATEADD(HOUR, 17, CAST(DATEADD(DAY, 5, @todayVn) AS DATETIME2)),
-            'VIOLATION_RECORDED', N'Đã lập biên bản vi phạm số 4 tại ô BD-09.', NULL),
+            'VIOLATION_RECORDED', N'Đã lập biên bản vi phạm số 4 tại ô BD-09.', NULL, NULL),
         (3, 9,  1,  NULL, 2, N'Nghi ngờ giấy phép giả.',
             'DISMISSED', 2, DATEADD(DAY, -6, SYSUTCDATETIME()), DATEADD(DAY, -7, SYSUTCDATETIME()),
             'GENERAL', NULL, NULL, NULL, NULL, NULL, NULL,
             DATEADD(HOUR, 17, CAST(DATEADD(DAY, 2, @todayVn) AS DATETIME2)),
-            'DISMISSED', N'Cán bộ đã đối chiếu tại quầy: giấy phép còn hiệu lực và mã QR khớp với hệ thống, không có dấu hiệu giả mạo.', NULL),
+            'DISMISSED', N'Cán bộ đã đối chiếu tại quầy: giấy phép còn hiệu lực và mã QR khớp với hệ thống, không có dấu hiệu giả mạo.', NULL, NULL),
         (4, 10, 1,  8, 2, N'Gọi 2 suất bún chả Hà Nội, bảng giá ghi 45.000đ một suất nhưng bị tính 120.000đ.',
             'PENDING', NULL, NULL, DATEADD(HOUR, -25, SYSUTCDATETIME()),
             'OVERCHARGE', 7, 7, 2, 90000, 120000, DATEADD(HOUR, -26, SYSUTCDATETIME()),
-            DATEADD(HOUR, 17, CAST(DATEADD(DAY, 8, @todayVn) AS DATETIME2)), NULL, NULL, NULL),
+            DATEADD(HOUR, 17, CAST(DATEADD(DAY, 8, @todayVn) AS DATETIME2)), NULL, NULL, NULL, NULL),
         (5, 9,  1,  1, 1, N'Mua 2 ổ bánh mì thịt nướng, bảng giá 25.000đ một ổ nhưng bị lấy 70.000đ.',
             'REVIEWED', 2, DATEADD(DAY, -4, SYSUTCDATETIME()), DATEADD(DAY, -5, SYSUTCDATETIME()),
             'OVERCHARGE', 1, 1, 2, 50000, 70000, DATEADD(HOUR, -121, SYSUTCDATETIME()),
             DATEADD(HOUR, 17, CAST(DATEADD(DAY, 4, @todayVn) AS DATETIME2)),
-            'MEDIATED', N'Người bán xác nhận tính nhầm, đã hoàn lại 20.000đ cho khách tại quầy và cam kết treo bảng giá rõ ràng.', 20000);
+            'MEDIATED', N'Người bán xác nhận tính nhầm, đã hoàn lại 20.000đ cho khách tại quầy và cam kết treo bảng giá rõ ràng.', 20000, NULL),
+        (6, 9,  1,  1, NULL, N'Quầy bánh mì ô BD-01 kê thêm bàn ra sát lòng đường lúc 6 giờ sáng.',
+            'REVIEWED', 2, DATEADD(DAY, -2, SYSUTCDATETIME()), DATEADD(DAY, -3, SYSUTCDATETIME()),
+            'GENERAL', NULL, NULL, NULL, NULL, NULL, NULL,
+            DATEADD(HOUR, 17, CAST(DATEADD(DAY, 6, @todayVn) AS DATETIME2)),
+            'NOT_CONFIRMED', N'Cán bộ đến ô BD-01 lúc 7 giờ 40: bàn ghế đã thu vào trong ô, không xác lập được vi phạm. Đưa ô vào danh sách kiểm tra lại đột xuất 7 ngày.',
+            NULL, DATEADD(DAY, 5, @todayVn));
     SET IDENTITY_INSERT VendorReports OFF;
 END;
 GO
@@ -1160,21 +1169,26 @@ BEGIN
     SET IDENTITY_INSERT Violations ON;
     INSERT INTO Violations
         (violation_id, contract_id, slot_id, vendor_id, violation_type, description,
-         evidence_url, recorded_by, source, source_report_id, recorded_at)
+         evidence_url, recorded_by, source, source_report_id, recorded_at, verification_note)
     VALUES
         (1, 1, 1, 1, 'OUTSIDE_SLOT',
             N'Bày hàng lấn sang ô bên cạnh khoảng 0,8 m trong giờ cao điểm.',
-            NULL, 2, 'ON_SITE', NULL, DATEADD(DAY, -20, SYSUTCDATETIME())),
+            NULL, 2, 'ON_SITE', NULL, DATEADD(DAY, -20, SYSUTCDATETIME()), NULL),
         (2, 2, 8, 1, 'BLOCK_PEDESTRIAN',
             N'Kê bàn ghế chiếm hết lối đi bộ, không chừa đủ 1,5 m.',
-            NULL, 2, 'ON_SITE', NULL, DATEADD(DAY, -5, SYSUTCDATETIME())),
+            NULL, 2, 'ON_SITE', NULL, DATEADD(DAY, -5, SYSUTCDATETIME()), NULL),
+        -- A citizen's report is a lead, not the basis of a record (Điều 58 Luật XLVPHC): 3 and 4
+        -- rest on what the officer verified, written down as Điều 59 asks.
         (3, 1, 1, 1, 'WASTE_DISPOSAL',
             N'Người dân phản ánh đổ nước thải ra vỉa hè cuối buổi bán.',
-            NULL, 2, 'CUSTOMER_REPORT', NULL, DATEADD(DAY, -12, SYSUTCDATETIME())),
-        -- Raised from report 2 (WARD-19), which it closed as VIOLATION_RECORDED.
+            NULL, 2, 'CUSTOMER_REPORT', NULL, DATEADD(DAY, -12, SYSUTCDATETIME()),
+            N'Cán bộ đến ô BD-01 cuối buổi bán, thấy vệt nước thải từ quầy chảy ra vỉa hè; chủ hộ thừa nhận đổ nước rửa ra vỉa hè và ký biên bản làm việc.'),
+        -- Raised from report 2 (WARD-19), which it closed as VIOLATION_RECORDED. BD-09 has no
+        -- permit to scan, so the officer's own finding at the slot is the verification note.
         (4, NULL, 9, NULL, 'NO_PERMIT',
             N'Xe đẩy bán hàng tại ô BD-09 không xuất trình được giấy phép; chưa xác định được chủ.',
-            NULL, 2, 'CUSTOMER_REPORT', 2, DATEADD(DAY, -3, SYSUTCDATETIME()));
+            NULL, 2, 'CUSTOMER_REPORT', 2, DATEADD(DAY, -3, SYSUTCDATETIME()),
+            N'Cán bộ có mặt tại ô BD-09 sau khi nhận phản ánh: xe đẩy đang bán hàng, người bán không xuất trình được giấy phép, ô không có hợp đồng thuê trên hệ thống.');
     SET IDENTITY_INSERT Violations OFF;
 END;
 GO
@@ -4058,6 +4072,79 @@ BEGIN
 END;
 GO
 
+/* ============================================================
+   19. COMPLAINTS, TREASURY REFUNDS AND TWO-STEP REVOCATION (council scenario)
+   Phường Hải Châu (officer 0983000001) and household Phạm Thị Lan (vendor 1, 0905000101):
+     - Complaint 1: SUBMITTED yesterday against penalty 1 (500 000 đ, already paid). The
+       chairman accepts it (thụ lý) and resolves it; resolved as ANNULLED it creates the refund
+       the household then follows: its account -> the ward's Lệnh hoàn trả -> the State Treasury
+       -> the household's confirmation. StreetBiz never holds the money.
+       Penalty 2 (unpaid) is left for a complaint filed live from the vendor screens.
+     - Revocation 1: NOTICED today on contract 10 (BD-02) for lending the slot to someone else
+       (contract Điều 6 khoản 3 điểm a), explanation in writing: the household has 5 working days
+       to explain before the chairman decides or withdraws it. Contract 10's schedule (section
+       15) is still unpaid, so its settlement shows the periods already begun as owed and no
+       deposit to return. The preview on permit 1 (contract 1) shows a paid deposit with the
+       overdue fee taken off it; a fine never is. Permit 2 with kind PUBLIC_INTEREST shows the
+       unused days of the current period refunded.
+     - Report 6 (section 9) is the NOT_CONFIRMED one on the follow-up inspection list.
+   acceptance_due_on and explanation_due_on are written as calendar days (no holiday table
+   here), as VendorReports.due_at is in section 9. Ids are left to IDENTITY: this runs after
+   section 15, whose permits take ids from 3.
+   ============================================================ */
+
+-- Contract 10 is active but was seeded without a permit; a revocation names the permit it
+-- revokes. The SEED-PERMIT- placeholder is signed by setup-local-db.ps1 like the others.
+IF NOT EXISTS (SELECT 1 FROM DigitalPermits WHERE contract_id = 10)
+   AND EXISTS (SELECT 1 FROM RentalContracts WHERE contract_id = 10 AND contract_status = 'ACTIVE')
+    INSERT INTO DigitalPermits (contract_id, qr_payload, permit_status, issued_at)
+    VALUES (10, 'SEED-PERMIT-CONTRACT-10-DO-NOT-SCAN', 'ACTIVE', DATEADD(DAY, -90, SYSUTCDATETIME()));
+GO
+
+IF NOT EXISTS (SELECT 1 FROM SanctionComplaints)
+   AND EXISTS (SELECT 1 FROM Penalties WHERE penalty_id = 1 AND penalty_status = 'PAID')
+BEGIN
+    DECLARE @todayVn DATE = CAST(SWITCHOFFSET(SYSDATETIMEOFFSET(), '+07:00') AS DATE);
+    INSERT INTO SanctionComplaints
+        (target_type, penalty_id, vendor_id, filed_by, ward_unit_id, decision_date, content,
+         requested_outcome, complaint_status, submitted_at, acceptance_due_on)
+    SELECT 'PENALTY', p.penalty_id, 1, 5, 10, CAST(DATEADD(HOUR, 7, p.created_at) AS DATE),
+        N'Tôi không bày hàng lấn sang ô bên cạnh. Hôm đó ô BD-02 bên cạnh trống, xe chở hàng của chợ dừng sát ô của tôi '
+        + N'nên cán bộ nhìn nhầm. Đề nghị hủy quyết định xử phạt và hoàn lại 500.000đ tôi đã nộp.',
+        'ANNUL', 'SUBMITTED', DATEADD(DAY, -1, SYSUTCDATETIME()), DATEADD(DAY, 8, @todayVn)
+    FROM Penalties p WHERE p.penalty_id = 1;
+
+    INSERT INTO Notifications (user_id, notification_type, title, body, related_entity_type, related_entity_id, is_read, sent_at)
+    SELECT 2, 'SANCTION_COMPLAINT', N'Đơn khiếu nại mới',
+        N'Hộ kinh doanh Phạm Thị Lan khiếu nại quyết định xử phạt (lấn sang ô bên cạnh). Xem xét thụ lý trước hết ngày '
+        + FORMAT(c.acceptance_due_on, 'dd/MM/yyyy') + N' (7 ngày làm việc, Điều 27 Luật Khiếu nại).',
+        'SanctionComplaint', c.complaint_id, 0, c.submitted_at
+    FROM SanctionComplaints c WHERE c.penalty_id = 1;
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM PermitRevocations)
+   AND EXISTS (SELECT 1 FROM DigitalPermits WHERE contract_id = 10 AND permit_status = 'ACTIVE')
+BEGIN
+    DECLARE @todayVn DATE = CAST(SWITCHOFFSET(SYSDATETIMEOFFSET(), '+07:00') AS DATE);
+    INSERT INTO PermitRevocations
+        (contract_id, permit_id, ward_unit_id, revocation_kind, grounds, legal_basis, based_on_threshold,
+         revocation_status, noticed_by, noticed_at, explanation_method, explanation_due_on)
+    SELECT 10, d.permit_id, 10, 'VIOLATION',
+        N'Biên bản kiểm tra ngày ' + FORMAT(DATEADD(DAY, -2, @todayVn), 'dd/MM/yyyy') + N' ghi nhận người khác (không phải chủ hộ) '
+        + N'bán hàng tại ô BD-02 và cho biết được chủ hộ cho mượn ô, khi chưa được phường chấp thuận.',
+        N'Điều 6 khoản 3 điểm a và khoản 4 Hợp đồng thuê ô vỉa hè', 0,
+        'NOTICED', 2, SYSUTCDATETIME(), 'WRITTEN', DATEADD(DAY, 7, @todayVn)
+    FROM DigitalPermits d WHERE d.contract_id = 10 AND d.permit_status = 'ACTIVE';
+
+    INSERT INTO Notifications (user_id, notification_type, title, body, related_entity_type, related_entity_id, is_read, sent_at)
+    SELECT 5, 'PERMIT_REVOCATION', N'Thông báo dự kiến thu hồi ô',
+        N'UBND phường dự kiến thu hồi giấy phép ô BD-02 (do vi phạm điều kiện sử dụng ô). Bạn có quyền giải trình bằng văn bản '
+        + N'đến hết ngày ' + FORMAT(r.explanation_due_on, 'dd/MM/yyyy') + N' ở mục Thu hồi ô.',
+        'PermitRevocation', r.revocation_id, 0, r.noticed_at
+    FROM PermitRevocations r WHERE r.contract_id = 10;
+END;
+GO
 
 /* ============================================================
    Summary
@@ -4088,6 +4175,8 @@ SELECT
     (SELECT COUNT(*) FROM MenuItems)              AS [menu_items],
     (SELECT COUNT(*) FROM MenuItemPriceHistory)   AS [price_history],
     (SELECT COUNT(*) FROM VendorReports)          AS [vendor_reports],
+    (SELECT COUNT(*) FROM SanctionComplaints)     AS [complaints],
+    (SELECT COUNT(*) FROM PermitRevocations)      AS [revocations],
     (SELECT COUNT(*) FROM Orders)                 AS [orders],
     (SELECT COUNT(*) FROM SlotTransferRequests)   AS [transfers],
     (SELECT COUNT(*) FROM Notifications)          AS [notifications],

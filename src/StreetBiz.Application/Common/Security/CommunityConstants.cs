@@ -47,11 +47,15 @@ public static class VendorReportResolutions
 {
     public const string Dismissed = "DISMISSED";
     public const string Mediated = "MEDIATED";
+    /// <summary>The officer went and could not establish a violation then (the act was over). A
+    /// reminder, not a sanction: it never counts toward the revocation threshold, and the slot goes
+    /// on the unannounced-inspection list for <see cref="VendorReportRules.FollowUpDays"/> days.</summary>
+    public const string NotConfirmed = "NOT_CONFIRMED";
     /// <summary>Set only by recording a violation from the report, never through the resolve endpoint.</summary>
     public const string ViolationRecorded = "VIOLATION_RECORDED";
 
     /// <summary>What POST /api/ward/vendor-reports/{id}/resolve accepts.</summary>
-    public static bool IsResolveOutcome(string? value) => value is Dismissed or Mediated;
+    public static bool IsResolveOutcome(string? value) => value is Dismissed or Mediated or NotConfirmed;
 
     public static string StatusFor(string resolution) =>
         resolution == Dismissed ? VendorReportStatuses.Dismissed : VendorReportStatuses.Reviewed;
@@ -73,6 +77,9 @@ public static class VendorReportNotificationTypes
 public static class VendorReportRules
 {
     public const int NoteMaxLength = 500;
+    /// <summary>NOT_CONFIRMED: how long the slot stays on the unannounced-inspection list, by default and at most.</summary>
+    public const int FollowUpDays = 7;
+    public const int MaxFollowUpDays = 30;
     /// <summary>A complaint about a purchase is taken within this many days of it.</summary>
     public const int PurchaseWindowDays = 7;
     /// <summary>A phone's clock may run a little ahead; a "now" within this is taken as now.</summary>
