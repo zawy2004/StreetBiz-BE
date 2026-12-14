@@ -39,6 +39,10 @@ public partial class RentalContract
 
     public decimal? slot_bearing_degrees { get; set; }
 
+    public int? revocation_threshold_count { get; set; }
+
+    public int? revocation_threshold_days { get; set; }
+
     public virtual ICollection<AddressChangeRequest> AddressChangeRequests { get; set; } = new List<AddressChangeRequest>();
 
     public virtual ICollection<SlotTransferRequest> SlotTransferRequests { get; set; } = new List<SlotTransferRequest>();

@@ -7,7 +7,7 @@ using static StreetBiz.Infrastructure.Tests.PayeeTestFixture;
 
 namespace StreetBiz.Infrastructure.Tests;
 
-/// <summary>Fines are paid to the State Treasury: the household's receipt, the ward's check of it, and an annulled decision.</summary>
+/// <summary>Fines are paid to the State Treasury: the household's receipt, the ward's check of it.</summary>
 public sealed class PenaltyReceiptRepositoryTests
 {
     private static readonly SubmitPenaltyReceipt Receipt =
@@ -125,46 +125,6 @@ public sealed class PenaltyReceiptRepositoryTests
         var notice = await f.Db.Notifications.AsNoTracking().SingleAsync();
         Assert.Equal(VendorUser, notice.user_id);
         Assert.Contains("đã ghi nhận", notice.body);
-    }
-
-    [Fact]
-    public async Task An_annulled_decision_cancels_the_fine_and_marks_its_payment_as_owed_back_by_the_Treasury()
-    {
-        using var f = await Create();
-        var penalty = await f.Db.Penalties.SingleAsync(p => p.penalty_id == Penalty);
-        penalty.penalty_status = "PAID";
-        penalty.paid_at = Now.UtcDateTime;
-        f.Db.PaymentTransactions.Add(new StreetBiz.Infrastructure.Persistence.ScaffoldedModels.PaymentTransaction
-        {
-            idempotency_key = "OFFLINE-1", payment_purpose = "PENALTY", penalty_id = Penalty, provider = "TREASURY",
-            provider_reference = "KB-2026-1", amount = 500_000m, transaction_status = "SUCCESS", created_at = Now.UtcDateTime,
-        });
-        await f.Db.SaveChangesAsync();
-        f.Db.ChangeTracker.Clear();
-
-        var message = await Repository(f).AnnulPaidPenaltyAsync(Ward, Officer, Penalty, "Quyết định bị huỷ sau khiếu nại", Now.UtcDateTime, default);
-
-        Assert.Contains("Kho bạc", message);
-        var after = await f.Db.Penalties.AsNoTracking().SingleAsync(p => p.penalty_id == Penalty);
-        Assert.Equal("CANCELLED", after.penalty_status);
-        Assert.Equal(Officer, after.waived_by);
-        Assert.Equal("Quyết định bị huỷ sau khiếu nại", after.waiver_reason);
-        Assert.Equal("REFUND_REQUIRED", (await f.Db.PaymentTransactions.AsNoTracking().SingleAsync()).transaction_status);
-        Assert.Equal("PENALTY_ANNULLED_AFTER_PAYMENT", (await f.Db.AuditLogs.AsNoTracking().SingleAsync()).action);
-        Assert.Contains("Kho bạc", (await f.Db.Notifications.AsNoTracking().SingleAsync()).body);
-    }
-
-    [Fact]
-    public async Task Only_a_paid_fine_of_the_ward_can_be_annulled_this_way()
-    {
-        using var f = await Create();
-
-        // Unpaid: that is a waiver, which has its own flow.
-        await Assert.ThrowsAsync<DomainRuleException>(() =>
-            Repository(f).AnnulPaidPenaltyAsync(Ward, Officer, Penalty, "x", Now.UtcDateTime, default));
-        // Another ward's fine is not found.
-        await Assert.ThrowsAsync<NotFoundException>(() =>
-            Repository(f).AnnulPaidPenaltyAsync(Ward, Officer, OtherWardPenalty, "x", Now.UtcDateTime, default));
     }
 
     [Fact]

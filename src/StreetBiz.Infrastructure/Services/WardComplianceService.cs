@@ -16,6 +16,7 @@ using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.AiAssistance;
 using StreetBiz.Application.Features.Finance;
 using StreetBiz.Application.Features.PenaltyReceipts;
+using StreetBiz.Application.Features.SanctionComplaints;
 using StreetBiz.Application.Features.SidewalkSlots.GetSlotQuote;
 using StreetBiz.Application.Features.VendorKyc;
 using StreetBiz.Application.Features.DataProtection;
@@ -1155,6 +1156,12 @@ public sealed partial class WardComplianceService(
                         (double)z.start_latitude, (double)z.start_longitude, (double)z.end_latitude, (double)z.end_longitude));
                 var bearing = SlotFootprint.EffectiveBearing(
                     (double?)app.slot.bearing_degrees, (double)app.slot.latitude, (double)app.slot.longitude, stretches);
+                // Điều 6 khoản 2 điểm c of the contract names the threshold as it stands today.
+                var threshold = await db.WardCompliancePolicies.AsNoTracking()
+                    .Where(p => p.ward_unit_id == actor.WardId
+                        && p.violation_threshold_count != null && p.violation_window_days != null)
+                    .Select(p => new { p.violation_threshold_count, p.violation_window_days })
+                    .SingleOrDefaultAsync(ct);
 
                 var contract = new RentalContract
                 {
@@ -1171,6 +1178,8 @@ public sealed partial class WardComplianceService(
                     slot_width_meters = app.slot.width_meters,
                     slot_length_meters = app.slot.length_meters,
                     slot_bearing_degrees = bearing is { } degrees ? SlotBearing.Normalize((decimal)degrees) : null,
+                    revocation_threshold_count = threshold?.violation_threshold_count,
+                    revocation_threshold_days = threshold?.violation_window_days,
                 };
                 db.RentalContracts.Add(contract);
                 // Flush within the same transaction to obtain contract_id for the
@@ -1984,7 +1993,8 @@ public sealed partial class WardComplianceService(
             LocationWarning: locationWarning,
             AiVisionResult: aiVision,
             IsOwnWard: isOwnWard,
-            Survey: isOwnWard ? await SlotSurveys.ForContractAsync(db, validity.contract_id, ct) : null);
+            Survey: isOwnWard ? await SlotSurveys.ForContractAsync(db, validity.contract_id, ct) : null,
+            ScanId: isOwnWard ? scanLog.scan_id : null);
     }
 
     public async Task<bool> ExecutePermitActionAsync(
@@ -2005,6 +2015,13 @@ public sealed partial class WardComplianceService(
         var isSuspend = string.Equals(request.Action, "SUSPEND", StringComparison.OrdinalIgnoreCase);
         var isReinstate = string.Equals(request.Action, "REINSTATE", StringComparison.OrdinalIgnoreCase);
 
+        // Revocation is a decision of its own: a notice, the vendor's explanation, then the
+        // decision and the settlement (PermitRevocationService). One click never ends a contract.
+        if (!isSuspend && !isReinstate)
+        {
+            throw new DomainRuleException(RevocationTerms.UseTwoStepRevocation);
+        }
+
         if (permit.permit_status == PermitStatuses.Revoked
             || permit.contract.contract_status is not (ContractStatuses.Active or ContractStatuses.Suspended)
             || permit.contract.end_date < TodayVn)
@@ -2022,7 +2039,7 @@ public sealed partial class WardComplianceService(
             throw new ConflictException("Giấy phép không bị đình chỉ nên không cần gỡ.");
         }
 
-        var newStatus = isSuspend ? PermitStatuses.Suspended : isReinstate ? PermitStatuses.Active : PermitStatuses.Revoked;
+        var newStatus = isSuspend ? PermitStatuses.Suspended : PermitStatuses.Active;
         var suspendedUntil = isSuspend && request.SuspensionMonths is { } months
             ? PermitSuspensionTerms.LastDay(TodayVn, months)
             : (DateOnly?)null;
@@ -2032,31 +2049,9 @@ public sealed partial class WardComplianceService(
             // Who suspended it, when and why stay in AuditLogs.
             LiftSuspension(permit);
         }
-        else if (isSuspend)
-        {
-            SuspendPermit(permit, request.Reason.Trim(), suspendedUntil);
-        }
         else
         {
-            permit.permit_status = newStatus;
-            permit.suspended_until = null;
-            permit.revoked_at = Now;
-            permit.revocation_reason = request.Reason.Trim();
-            // A prior version only ever wrote DigitalPermit.permit_status here, leaving
-            // RentalContract and SidewalkSlot permanently out of sync with a revoked permit --
-            // the slot would never be freed and the contract would stay ACTIVE forever.
-            permit.contract.contract_status = ContractStatuses.Revoked;
-
-            var stillOccupied = await db.RentalContracts.AsNoTracking()
-                .AnyAsync(c => c.slot_id == permit.contract.slot_id
-                    && c.contract_id != permit.contract.contract_id
-                    && (c.contract_status == ContractStatuses.Active || c.contract_status == ContractStatuses.Suspended)
-                    && c.end_date >= TodayVn, ct);
-
-            if (!stillOccupied)
-            {
-                permit.contract.slot.slot_status = SlotStatuses.Available;
-            }
+            SuspendPermit(permit, request.Reason.Trim(), suspendedUntil);
         }
 
         db.AuditLogs.Add(new AuditLog
@@ -2068,9 +2063,6 @@ public sealed partial class WardComplianceService(
             details = $"Cán bộ {actor.Name} quyết định {(isReinstate ? "gỡ đình chỉ" : newStatus)} giấy phép. Lý do: {request.Reason.Trim()}" +
                       (suspendedUntil is { } auditUntil
                           ? $"{EndOfSentence(request.Reason)} Thời hạn đình chỉ {request.SuspensionMonths} tháng, đến hết ngày {auditUntil:dd/MM/yyyy}."
-                          : "") +
-                      (request.BasedOnComplianceThreshold
-                          ? " Thu hồi theo điều kiện giấy phép do đạt ngưỡng vi phạm phường đã cấu hình."
                           : ""),
             created_at = Now
         });
@@ -2085,8 +2077,8 @@ public sealed partial class WardComplianceService(
             user_id = vendorUserId,
             notification_type = isReinstate ? "PERMIT_REINSTATED" : "PERMIT_STATUS_SUSPENDED",
             title = isReinstate ? "Giấy phép sử dụng hè phố đã được gỡ đình chỉ"
-                : isSuspend ? "Giấy phép sử dụng hè phố bị tạm đình chỉ" : "Giấy phép sử dụng hè phố đã bị thu hồi",
-            body = $"UBND Phường đã {(isReinstate ? "gỡ đình chỉ" : isSuspend ? "tạm đình chỉ" : "thu hồi")} giấy phép tại ô {permit.contract.slot.slot_code}. Lý do: {request.Reason.Trim()}" +
+                : "Giấy phép sử dụng hè phố bị tạm đình chỉ",
+            body = $"UBND Phường đã {(isReinstate ? "gỡ đình chỉ" : "tạm đình chỉ")} giấy phép tại ô {permit.contract.slot.slot_code}. Lý do: {request.Reason.Trim()}" +
                    (suspendedUntil is { } noticeUntil
                        ? $"{EndOfSentence(request.Reason)} Giấy phép có hiệu lực trở lại từ ngày {noticeUntil.AddDays(1):dd/MM/yyyy}."
                        : ""),
@@ -2324,7 +2316,8 @@ public sealed partial class WardComplianceService(
             suspendedUntil,
             exhibitDtos,
             v.Penalty?.permit_suspension_reason,
-            MinorWarningAge.Applies(v.violator_date_of_birth, ToVnDate(v.recorded_at)));
+            MinorWarningAge.Applies(v.violator_date_of_birth, ToVnDate(v.recorded_at)),
+            await ViolationEvidence.BuildAsync(db, v, decided: v.Penalty is not null, TodayVn, ct));
     }
 
     private ViolationExhibitDto ToExhibitDto(ViolationExhibit e) => new(
@@ -2345,27 +2338,37 @@ public sealed partial class WardComplianceService(
     {
         var policy = await db.WardCompliancePolicies.AsNoTracking()
             .SingleOrDefaultAsync(p => p.ward_unit_id == actor.WardId, ct);
-        if (policy is null || vendorId is not { } vid)
+        if (vendorId is not { } vid)
+        {
+            return new WardComplianceFlagDto(null, 0, false, null, false, null);
+        }
+
+        var binding = await RevocationThresholdAsync(actor.WardId, vid, policy, ct);
+        if (policy is null && binding is null)
         {
             return new WardComplianceFlagDto(null, 0, false, null, false, null);
         }
 
         var sanctionedCount = 0;
-        if (policy.violation_threshold_count is { } threshold && policy.violation_window_days is { } windowDays)
+        if (binding is { Count: var threshold, Days: var windowDays })
         {
             var windowStart = Now.AddDays(-windowDays);
             // Only a violation that has actually been SANCTIONED counts as "1 lần" -- a bare
             // biên bản still open or awaiting giải trình (Điều 61) must not count toward a
             // threshold that leads to losing the permit before any finding is final.
+            // Nor does a decision annulled, waived or still under complaint: one that may yet be
+            // annulled must not be the reason a slot is taken back.
             sanctionedCount = await db.Penalties.AsNoTracking()
+                .Where(SanctionRecords.CountsTowardThreshold(db))
                 .CountAsync(p => p.violation.vendor_id == vid && p.created_at >= windowStart, ct);
         }
 
         int? overdueDays = null;
-        if (policy.unpaid_penalty_grace_days is { } graceDays)
+        if (policy?.unpaid_penalty_grace_days is { } graceDays)
         {
+            // A fine whose execution is suspended while a complaint is resolved is not overdue.
             var oldestUnpaidCreatedAt = await db.Penalties.AsNoTracking()
-                .Where(p => p.violation.vendor_id == vid && p.penalty_status == "UNPAID")
+                .Where(p => p.violation.vendor_id == vid && p.penalty_status == "UNPAID" && p.execution_suspended_on == null)
                 .OrderBy(p => p.created_at)
                 .Select(p => (DateTime?)p.created_at)
                 .FirstOrDefaultAsync(ct);
@@ -2380,12 +2383,35 @@ public sealed partial class WardComplianceService(
         }
 
         return new WardComplianceFlagDto(
-            policy.violation_threshold_count,
+            binding?.Count,
             sanctionedCount,
-            policy.violation_threshold_count is { } t && sanctionedCount >= t,
-            policy.unpaid_penalty_grace_days,
+            binding is { Count: var t } && sanctionedCount >= t,
+            policy?.unpaid_penalty_grace_days,
             overdueDays is not null,
             overdueDays);
+    }
+
+    /// <summary>
+    /// The revocation threshold that binds this household (Điều 6 khoản 2 điểm c): the one written into
+    /// its current contract in this ward when it was signed, so a later change of the ward's policy does
+    /// not reach back; else, for a contract signed before thresholds were written down, the ward's own.
+    /// </summary>
+    private async Task<(int Count, int Days)?> RevocationThresholdAsync(
+        int wardId, long vendorId, WardCompliancePolicy? policy, CancellationToken ct)
+    {
+        var signed = await db.RentalContracts.AsNoTracking()
+            .Where(c => c.vendor_id == vendorId && c.slot.zone.ward_unit_id == wardId
+                && c.revocation_threshold_count != null && c.revocation_threshold_days != null
+                && (c.contract_status == ContractStatuses.Active || c.contract_status == ContractStatuses.Suspended))
+            .OrderByDescending(c => c.start_date)
+            .Select(c => new { c.revocation_threshold_count, c.revocation_threshold_days })
+            .FirstOrDefaultAsync(ct);
+        if (signed is not null)
+        {
+            return (signed.revocation_threshold_count!.Value, signed.revocation_threshold_days!.Value);
+        }
+
+        return policy is { violation_threshold_count: { } count, violation_window_days: { } days } ? (count, days) : null;
     }
 
     public async Task<WardViolationDetailDto> RecordViolationAsync(
@@ -2461,6 +2487,22 @@ public sealed partial class WardComplianceService(
             _ => (DateTime?)null,
         };
 
+        // Điều 6: the limitation runs from when the violation happened. A time a little ahead is a
+        // phone's clock; further ahead is a mistake.
+        var occurredAt = request.OccurredAt is { } declared ? AsUtc(declared) : Now;
+        if (occurredAt > Now + EvidenceRules.ClockSkew)
+        {
+            throw new WardException(400, "occurred_in_future", "Thời điểm vi phạm không được ở sau thời điểm lập biên bản.");
+        }
+
+        occurredAt = occurredAt > Now ? Now : occurredAt;
+        if (TodayVn > EvidenceRules.LimitationEndsOn(BusinessCalendar.DateOf(occurredAt)))
+        {
+            throw new WardException(400, "limitation_passed", EvidenceRules.LimitationPassed);
+        }
+
+        var verificationNote = NullIfBlank(request.VerificationNote);
+
         // WARD-19: raised from a citizen report, the record and the report's closing are one
         // transaction, so a report is never left open beside its biên bản nor closed without one.
         long violationId = 0;
@@ -2469,6 +2511,15 @@ public sealed partial class WardComplianceService(
             var source = request.SourceReportId is { } reportId
                 ? await RequireReportForViolationAsync(actor, reportId, request, ct)
                 : null;
+            var inspectionScanId = request.InspectionScanId is { } scanId
+                ? await RequireInspectionScanAsync(actor, scanId, slotIdForRecord, source, ct)
+                : (long?)null;
+            // A citizen's report is a lead: the ward proves the violation itself (Điều 3), so the
+            // officer found it on the spot or verified it in writing.
+            if (source is not null && inspectionScanId is null && verificationNote is null)
+            {
+                throw new WardException(400, "report_needs_inspection", EvidenceRules.ReportNeedsInspection);
+            }
             // The photo is opened by the vendor and other officers: it must be a file the officer
             // uploaded, or the citizen report's own photo when the record is raised from it --
             // never a planted link (javascript:, another host, someone else's file).
@@ -2492,6 +2543,9 @@ public sealed partial class WardComplianceService(
                 source = source is null ? "ON_SITE" : "CUSTOMER_REPORT",
                 source_report_id = source?.report_id,
                 recorded_at = Now,
+                occurred_at = occurredAt,
+                inspection_scan_id = inspectionScanId,
+                verification_note = verificationNote,
                 prepared_location = NullIfBlank(request.PreparedLocation) ?? slotLocation,
                 witness_name = NullIfBlank(request.WitnessName),
                 witness_role = request.WitnessName is not null ? request.WitnessRole : null,
@@ -2618,6 +2672,73 @@ public sealed partial class WardComplianceService(
         return report;
     }
 
+    /// <summary>
+    /// The QR scan a record rests on (Điều 58: made where the officer finds the violation): an
+    /// inspection of this ward's slot by one of its officers, of the slot the record names, made with
+    /// a GPS position within the drift tolerance of the slot, in the last 12 hours, and after the
+    /// citizen's report when the record is raised from one.
+    /// </summary>
+    private async Task<long> RequireInspectionScanAsync(
+        WardActor actor, long scanId, long? slotId, VendorReport? source, CancellationToken ct)
+    {
+        var scan = await db.PermitScanLogs.AsNoTracking()
+            .Where(s => s.scan_id == scanId && s.scan_context == "WARD_INSPECTION"
+                && s.permit != null && s.permit.contract.slot.zone.ward_unit_id == actor.WardId)
+            .Select(s => new
+            {
+                s.scanned_at,
+                s.latitude,
+                s.longitude,
+                ScannerWard = s.UserAccount != null ? s.UserAccount.ward_unit_id : null,
+                SlotId = s.permit!.contract.slot_id,
+                s.permit.contract.slot.slot_code,
+                SlotLat = s.permit.contract.slot.latitude,
+                SlotLng = s.permit.contract.slot.longitude,
+            })
+            .SingleOrDefaultAsync(ct)
+            ?? throw new WardException(400, "inspection_not_found", "Không tìm thấy lượt quét QR kiểm tra tại địa bàn phường của bạn.");
+
+        string? problem = null;
+        if (scan.ScannerWard != actor.WardId)
+        {
+            problem = "Lượt quét phải do cán bộ của phường thực hiện.";
+        }
+        else if (slotId is null || scan.SlotId != slotId)
+        {
+            problem = $"Lượt quét là của ô {scan.slot_code}, không phải ô ghi trong biên bản.";
+        }
+        else if (scan.scanned_at < Now.AddHours(-EvidenceRules.InspectionWindowHours))
+        {
+            problem = $"Lượt quét đã quá {EvidenceRules.InspectionWindowHours} giờ. Biên bản lập ngay khi phát hiện vi phạm (Điều 58); hãy kiểm tra lại tại hiện trường.";
+        }
+        else if (source is not null && scan.scanned_at < source.created_at)
+        {
+            problem = "Lượt quét phải sau thời điểm người dân gửi phản ánh.";
+        }
+        else if (scan.latitude is null || scan.longitude is null)
+        {
+            problem = "Lượt quét không có vị trí GPS nên không chứng minh được cán bộ có mặt tại ô. Bật định vị rồi quét lại.";
+        }
+        else
+        {
+            var distance = CalculateDistanceMeters((double)scan.latitude, (double)scan.longitude, (double)scan.SlotLat, (double)scan.SlotLng);
+            if (distance > GeofenceDriftDefaults.ToleranceMeters)
+            {
+                problem = $"Lượt quét cách ô {Math.Round(distance):0}m, vượt dung sai {GeofenceDriftDefaults.ToleranceMeters:0}m.";
+            }
+        }
+
+        return problem is null ? scanId : throw new WardException(400, "inspection_invalid", problem);
+    }
+
+    /// <summary>A time from a request: UTC as given, local converted, unspecified taken as UTC.</summary>
+    private static DateTime AsUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Local => value.ToUniversalTime(),
+        DateTimeKind.Unspecified => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+        _ => value,
+    };
+
     /// <summary>UQ_Violations_OnePerSourceReport is the last word when two officers record from one report at once.</summary>
     private async Task SaveViolationAsync(long? sourceReportId, CancellationToken ct)
     {
@@ -2721,6 +2842,12 @@ public sealed partial class WardComplianceService(
         if (violation.Penalty is not null)
         {
             throw new ConflictException("Biên bản này đã có quyết định xử phạt.");
+        }
+
+        // Điều 65 khoản 1 điểm c: no decision once the limitation has run.
+        if (TodayVn > EvidenceRules.LimitationEndsOn(BusinessCalendar.DateOf(violation.occurred_at ?? violation.recorded_at)))
+        {
+            throw new WardException(400, "limitation_passed", EvidenceRules.LimitationPassed);
         }
 
         var isWarning = request.SanctionForm == SanctionForms.Warning;
@@ -2965,10 +3092,11 @@ public sealed partial class WardComplianceService(
         {
             var policy = await db.WardCompliancePolicies.AsNoTracking()
                 .SingleOrDefaultAsync(p => p.ward_unit_id == actor.WardId, ct);
-            if (policy is { violation_threshold_count: { } threshold, violation_window_days: { } windowDays })
+            if (await RevocationThresholdAsync(actor.WardId, sanctionedVendorId, policy, ct) is { Count: var threshold, Days: var windowDays })
             {
                 var windowStart = Now.AddDays(-windowDays);
                 var priorSanctionedCount = await db.Penalties.AsNoTracking()
+                    .Where(SanctionRecords.CountsTowardThreshold(db))
                     .CountAsync(p => p.violation.vendor_id == sanctionedVendorId
                         && p.violation_id != violation.violation_id && p.created_at >= windowStart, ct);
                 var ordinal = priorSanctionedCount + 1;
@@ -3297,13 +3425,19 @@ public sealed partial class WardComplianceService(
             await WardNameAsync(actor.WardId, ct),
             ViolatorName(v),
             await OfficerAsync(v.recorded_by, ct),
-            await LegalBasisAsync(actor.WardId, v, ct));
+            await LegalBasisAsync(actor.WardId, v, ct),
+            await ViolationEvidence.PhotoShortHashAsync(db, v.evidence_url, ct),
+            v.inspection_scan_id is { } scanId
+                ? await db.PermitScanLogs.AsNoTracking().Where(s => s.scan_id == scanId).Select(s => (DateTime?)s.scanned_at).SingleOrDefaultAsync(ct)
+                : null);
         var content = BuildBienBanDocx(form, v.violation_typeNavigation?.description ?? v.violation_type, v);
         return new WardViolationDocumentDto(content, $"BienBan_{(v.bien_ban_so ?? v.violation_id.ToString()).Replace('/', '-')}.docx");
     }
 
     /// <summary>What both biên bản forms print besides the record itself.</summary>
-    private sealed record RecordFormData(string WardName, string ViolatorName, (string? Name, string? Title) Officer, string? LegalBasis);
+    private sealed record RecordFormData(
+        string WardName, string ViolatorName, (string? Name, string? Title) Officer, string? LegalBasis,
+        string? PhotoHash = null, DateTime? InspectedAt = null);
 
     private async Task<string> WardNameAsync(int wardId, CancellationToken ct) =>
         await db.AdministrativeUnits.AsNoTracking()
@@ -3421,7 +3555,7 @@ public sealed partial class WardComplianceService(
 
             body.AppendChild(P(
                 $"Hôm nay, hồi {recordedVn:HH} giờ {recordedVn:mm} phút, ngày {recordedVn:dd/MM/yyyy}, tại {Or(v.prepared_location)}"));
-            body.AppendChild(P($"Căn cứ: {RecordGrounds(v)}"));
+            body.AppendChild(P($"Căn cứ: {RecordGrounds(v, f.PhotoHash, f.InspectedAt)}"));
             body.AppendChild(P("Chúng tôi gồm:"));
             body.AppendChild(P("1. Người có thẩm quyền lập biên bản:"));
             body.AppendChild(P($"Họ và tên: {Or(f.Officer.Name)}\tChức vụ: {Or(f.Officer.Title)}"));
@@ -3530,13 +3664,19 @@ public sealed partial class WardComplianceService(
         return stream.ToArray();
     }
 
-    /// <summary>"Căn cứ" of the record (footnote 4 of Mẫu 01): what the violation was found from.</summary>
-    private static string RecordGrounds(Violation v)
+    /// <summary>"Căn cứ" of the record (footnote 4 of Mẫu 01): what the violation was found from. The photo's
+    /// short hash lets the household check that the file it is shown is the one the record names.</summary>
+    private static string RecordGrounds(Violation v, string? photoHash, DateTime? inspectedAt)
     {
+        var scanned = inspectedAt is { } at ? $" (quét mã QR của ô lúc {ToVnTime(at):HH:mm dd/MM/yyyy})" : "";
         var found = v.source == ViolationSources.CustomerReport && v.source_report_id is { } reportId
-            ? $"Phản ánh của người dân số {reportId} trên hệ thống StreetBiz và kết quả kiểm tra thực tế tại hiện trường"
-            : "Kết quả tuần tra, kiểm tra thực tế tại hiện trường";
-        return string.IsNullOrWhiteSpace(v.evidence_url) ? $"{found}." : $"{found}; hình ảnh ghi nhận hành vi vi phạm.";
+            ? v.verification_note is not null && v.inspection_scan_id is null
+                ? $"Phản ánh của người dân số {reportId} trên hệ thống StreetBiz và biên bản xác minh tình tiết của vụ việc (Điều 59 Luật Xử lý vi phạm hành chính)"
+                : $"Phản ánh của người dân số {reportId} trên hệ thống StreetBiz và kết quả kiểm tra thực tế tại hiện trường{scanned}"
+            : $"Kết quả tuần tra, kiểm tra thực tế tại hiện trường{scanned}";
+        return string.IsNullOrWhiteSpace(v.evidence_url) ? $"{found}."
+            : photoHash is null ? $"{found}; hình ảnh ghi nhận hành vi vi phạm."
+            : $"{found}; hình ảnh ghi nhận hành vi vi phạm (mã đối chiếu {photoHash}).";
     }
 
     /// <summary>"2 cái Bàn nhựa; tình trạng: ...; căn cứ: ...; đã niêm phong" -- one line of a hold record.</summary>

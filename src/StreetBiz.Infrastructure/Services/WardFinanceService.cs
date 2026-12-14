@@ -237,6 +237,7 @@ public sealed class WardFinanceService(
                 p.decision_number,
                 p.created_at,
                 p.payment_due_date,
+                p.execution_suspended_on,
                 p.violation.vendor_id,
                 p.violation.contract_id,
                 p.violation.slot_id,
@@ -275,7 +276,9 @@ public sealed class WardFinanceService(
                         .ThenByDescending(c => c.start_date)
                         .FirstOrDefault()
                     ?? theirs.OrderByDescending(c => c.end_date).FirstOrDefault();
-                var late = PenaltyPaymentTerms.Late(f.amount, f.payment_due_date, today);
+                // A suspended execution (complaint) stops the late days at the day it was suspended.
+                var late = PenaltyPaymentTerms.Late(f.amount, f.payment_due_date,
+                    f.execution_suspended_on is { } suspendedOn && suspendedOn < today ? suspendedOn : today);
                 return new WardUnpaidPenaltyDto(
                     f.penalty_id, f.violation_id, f.ViolationType, f.amount, f.decision_number, f.created_at,
                     f.payment_due_date, late.DaysLate, late.Amount,
@@ -598,7 +601,8 @@ public sealed class WardFinanceService(
             if (request.Amount < depositPaid && string.IsNullOrWhiteSpace(request.DeductionReason))
             {
                 throw new WardException(400, "deduction_reason_required",
-                    "Hoàn thấp hơn tiền cọc đã thu: nhập lý do khấu trừ (nợ phí, hư hại, vi phạm...).");
+                    "Hoàn thấp hơn tiền cọc đã thu: nhập lý do khấu trừ (phí thuê còn nợ, chi phí khôi phục mặt bằng có biên bản). "
+                    + "Không trừ tiền phạt vào tiền cọc: tiền phạt nộp vào Kho bạc theo quyết định xử phạt.");
             }
 
             db.DepositRefunds.Add(new DepositRefund

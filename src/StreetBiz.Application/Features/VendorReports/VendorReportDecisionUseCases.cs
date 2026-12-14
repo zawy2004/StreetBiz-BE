@@ -8,15 +8,17 @@ namespace StreetBiz.Application.Features.VendorReports;
 
 /// <summary>
 /// WARD-19 body. <paramref name="Outcome"/> is DISMISSED ("bác", the note is the reason the reporter
-/// reads) or MEDIATED ("đã hòa giải", optionally with the amount the vendor refunded, at most what was
-/// charged). Recording a violation is the third way to close a report and goes through
-/// POST /api/ward/violations with SourceReportId.
+/// reads), MEDIATED ("đã hòa giải", optionally with the amount the vendor refunded, at most what was
+/// charged) or NOT_CONFIRMED (the officer went and the act was over: a reminder, never a sanction, and
+/// the slot is inspected unannounced for <paramref name="FollowUpDays"/> days, 7 by default). Recording a violation is the
+/// fourth way to close a report and goes through POST /api/ward/violations with SourceReportId.
 /// </summary>
 public sealed record ResolveVendorReportRequest(
     string ExpectedStatus,
     string Outcome,
     string Note,
-    decimal? RefundAmount = null);
+    decimal? RefundAmount = null,
+    int? FollowUpDays = null);
 
 public interface IVendorReportDecisions
 {
@@ -27,6 +29,34 @@ public interface IVendorReportDecisions
     /// <see cref="ResolveVendorReportRequest.ExpectedStatus"/> is a conflict (409).
     /// </summary>
     Task ResolveAsync(WardActor actor, long reportId, ResolveVendorReportRequest request, CancellationToken cancellationToken);
+
+    /// <summary>The slots to inspect unannounced: reports closed as NOT_CONFIRMED whose follow-up day has not passed.</summary>
+    Task<IReadOnlyList<FollowUpInspectionDto>> ListFollowUpsAsync(WardActor actor, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// One slot on the unannounced-inspection list. <paramref name="LastInspectedAt"/> is the latest QR scan of
+/// the slot by an officer since the report was closed; none yet means it is still to be done.
+/// </summary>
+public sealed record FollowUpInspectionDto(
+    long ReportId,
+    string ReportType,
+    long? SlotId,
+    string? SlotCode,
+    long? VendorId,
+    string? VendorName,
+    DateTime ClosedAt,
+    DateOnly FollowUpDueOn,
+    int DaysLeft,
+    DateTime? LastInspectedAt);
+
+public sealed record ListWardFollowUpInspectionsQuery : IRequest<IReadOnlyList<FollowUpInspectionDto>>;
+
+public sealed class ListWardFollowUpInspectionsQueryHandler(IWardActorContext actorContext, IVendorReportDecisions decisions)
+    : IRequestHandler<ListWardFollowUpInspectionsQuery, IReadOnlyList<FollowUpInspectionDto>>
+{
+    public async Task<IReadOnlyList<FollowUpInspectionDto>> Handle(ListWardFollowUpInspectionsQuery request, CancellationToken cancellationToken) =>
+        await decisions.ListFollowUpsAsync(await actorContext.RequireAsync(cancellationToken), cancellationToken);
 }
 
 public sealed record ResolveWardVendorReportCommand(long ReportId, ResolveVendorReportRequest Request)
@@ -39,7 +69,7 @@ public sealed class ResolveWardVendorReportCommandValidator : AbstractValidator<
         RuleFor(x => x.ReportId).GreaterThan(0);
         RuleFor(x => x.Request.ExpectedStatus).NotEmpty().WithMessage("Thiếu trạng thái phản ánh đang xem.");
         RuleFor(x => x.Request.Outcome).Must(VendorReportResolutions.IsResolveOutcome)
-            .WithMessage("Kết quả chỉ được là DISMISSED (bác) hoặc MEDIATED (đã hòa giải). Lập biên bản qua màn biên bản.");
+            .WithMessage("Kết quả chỉ được là DISMISSED (bác), MEDIATED (đã hòa giải) hoặc NOT_CONFIRMED (đến kiểm tra nhưng chưa xác lập được vi phạm). Lập biên bản qua màn biên bản.");
         RuleFor(x => x.Request.Note)
             .Must(note => !string.IsNullOrWhiteSpace(note) && note.Trim().Length <= VendorReportRules.NoteMaxLength)
             .WithMessage($"Nhập lý do hoặc ghi chú, tối đa {VendorReportRules.NoteMaxLength} ký tự.");
@@ -51,6 +81,13 @@ public sealed class ResolveWardVendorReportCommandValidator : AbstractValidator<
                 || (amount.Value >= 0 && amount.Value <= VendorReportRules.MaxChargedAmount
                     && decimal.Truncate(amount.Value) == amount.Value))
             .WithMessage("Số tiền hoàn phải là số nguyên VND không âm.");
+        RuleFor(x => x.Request.FollowUpDays)
+            .Null().When(x => x.Request.Outcome != VendorReportResolutions.NotConfirmed)
+            .WithMessage("Chỉ đặt hạn kiểm tra lại khi chưa xác lập được vi phạm.");
+        RuleFor(x => x.Request.FollowUpDays)
+            .InclusiveBetween(1, VendorReportRules.MaxFollowUpDays)
+            .When(x => x.Request.FollowUpDays is not null)
+            .WithMessage($"Hạn kiểm tra lại từ 1 đến {VendorReportRules.MaxFollowUpDays} ngày.");
     }
 }
 

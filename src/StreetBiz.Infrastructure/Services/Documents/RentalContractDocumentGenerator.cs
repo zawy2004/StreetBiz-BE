@@ -42,7 +42,7 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
             PaymentArticle(body, d);
             LessorArticle(body);
             LesseeArticle(body, d);
-            BreachArticle(body);
+            BreachArticle(body, d);
             EndingArticle(body);
             ForceMajeureArticle(body);
             NoticesArticle(body);
@@ -104,7 +104,7 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
         body.AppendChild(P($"1. Bên cho thuê (Bên A): {WardAuthority(a.WardName).ToUpper(Vi)}", bold: true));
         body.AppendChild(P($"Đại diện: Ông/bà {Or(a.RepresentativeName)}\tChức vụ: {Or(a.RepresentativeTitle)}"));
         body.AppendChild(P($"Số điện thoại: {Or(a.ContactPhone)}"));
-        body.AppendChild(P($"Tài khoản thu phí số: {Or(a.AccountNumber)}\tTại: {Or(a.BankName)}"));
+        body.AppendChild(P($"Tài khoản chuyên thu phí số: {Or(a.AccountNumber)}\tTại: {Or(a.BankName)}"));
         body.AppendChild(P($"Tên tài khoản: {Or(a.AccountName)}"));
 
         var b = d.Lessee;
@@ -226,8 +226,10 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
         }
 
         body.AppendChild(P(
-            "4. Phương thức thanh toán: chuyển khoản vào tài khoản thu phí của Bên A nêu trên (quét mã VietQR trên hệ thống " +
-            "StreetBiz), chậm nhất vào hạn nộp của từng kỳ. Khi tiền về tài khoản, hệ thống xác nhận và xuất biên nhận cho Bên B."));
+            "4. Phương thức thanh toán: chuyển khoản vào tài khoản chuyên thu phí đứng tên Bên A nêu trên (quét mã VietQR trên " +
+            "hệ thống StreetBiz), không nộp vào tài khoản cá nhân, chậm nhất vào hạn nộp của từng kỳ. Khoản thu là phí sử dụng " +
+            "tạm thời lòng đường, hè phố theo nghị quyết của Hội đồng nhân dân thành phố; Bên A nộp toàn bộ số đã thu vào ngân " +
+            "sách nhà nước theo quy định. Khi tiền về tài khoản, hệ thống xác nhận và xuất biên nhận cho Bên B."));
         body.AppendChild(P(
             "5. Các kỳ được nộp theo thứ tự: kỳ đến hạn trước phải nộp trước. Hệ thống nhắc Bên B trước hạn nộp 03 ngày. " +
             "Ngoài các khoản nêu tại Điều này, Bên A không thu của Bên B khoản tiền nào khác theo hợp đồng."));
@@ -313,7 +315,7 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
         ]);
     }
 
-    private static void BreachArticle(Body body)
+    private static void BreachArticle(Body body, RentalContractDocumentData d)
     {
         Article(body, "Điều 6. Vi phạm hợp đồng và xử lý vi phạm");
         body.AppendChild(P("1. Bên B chậm nộp tiền:"));
@@ -334,12 +336,15 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
         [
             "Lần đầu: Bên A nhắc nhở hoặc lập biên bản, ghi rõ hành vi và thời hạn khắc phục.",
             "Không khắc phục trong thời hạn ghi trong biên bản hoặc tái phạm: Bên A có quyền tạm ngưng hợp đồng.",
-            "Tiếp tục vi phạm sau khi đã bị tạm ngưng, hoặc số lần vi phạm trong kỳ theo dõi đạt ngưỡng xem xét thu hồi do " +
-            "Bên A công bố: Bên A có quyền đơn phương chấm dứt hợp đồng và thu hồi ô.",
+            d.RevocationThresholdCount is { } count && d.RevocationThresholdDays is { } days
+                ? $"Tiếp tục vi phạm sau khi đã bị tạm ngưng, hoặc có từ {count:00} quyết định xử phạt vi phạm hành chính đã có " +
+                  $"hiệu lực về các hành vi tại khoản này trong {days} ngày (không tính quyết định đã bị hủy, được miễn hoặc đang " +
+                  "bị tạm đình chỉ thi hành do khiếu nại): Bên A có quyền đơn phương chấm dứt hợp đồng và thu hồi ô theo khoản 4."
+                : "Tiếp tục vi phạm sau khi đã bị tạm ngưng: Bên A có quyền đơn phương chấm dứt hợp đồng và thu hồi ô theo khoản 4.",
         ]);
         body.AppendChild(P(
-            "3. Bên A có quyền đơn phương chấm dứt hợp đồng và thu hồi ô ngay sau khi lập biên bản, không phải qua các bước " +
-            "tại khoản 2, nếu Bên B có một trong các vi phạm nghiêm trọng sau:"));
+            "3. Bên A có quyền đơn phương chấm dứt hợp đồng và thu hồi ô sau khi lập biên bản, không phải qua các bước tại " +
+            "khoản 2 (nhưng vẫn theo thủ tục tại khoản 4), nếu Bên B có một trong các vi phạm nghiêm trọng sau:"));
         Lettered(body,
         [
             "Cho thuê lại, cho mượn hoặc chuyển nhượng ô khi chưa được Bên A chấp thuận.",
@@ -351,14 +356,17 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
             "Giấy phép kinh doanh tại ô bị thu hồi theo quyết định của cơ quan có thẩm quyền.",
         ]);
         body.AppendChild(P(
-            "4. Trước khi tạm ngưng hoặc chấm dứt hợp đồng do vi phạm, Bên A lập biên bản hoặc thông báo nêu rõ hành vi, căn " +
-            "cứ và biện pháp dự kiến. Bên B có quyền giải trình trong thời hạn 02 ngày làm việc nếu giải trình trực tiếp, 05 ngày " +
-            "làm việc nếu giải trình bằng văn bản, kể từ ngày nhận; Bên A xem xét giải trình rồi mới quyết định, trừ trường " +
-            "hợp phải ngăn chặn ngay hành vi gây nguy hiểm."));
+            "4. Trước khi tạm ngưng hoặc chấm dứt hợp đồng do vi phạm, Bên A gửi thông báo dự kiến nêu rõ hành vi, căn cứ, biện " +
+            "pháp dự kiến và, khi chấm dứt, bảng quyết toán tiền dự kiến (tiền thuê được hoàn, tiền đặt cọc, khoản còn nợ). Bên B " +
+            "có quyền giải trình trong thời hạn 02 ngày làm việc nếu giải trình trực tiếp, 05 ngày làm việc nếu giải trình bằng " +
+            "văn bản, kể từ ngày nhận. Bên A xem xét giải trình rồi mới ra quyết định bằng văn bản có số, nêu căn cứ, bảng quyết " +
+            "toán tiền và quyền khiếu nại của Bên B theo Điều 10, trừ trường hợp phải ngăn chặn ngay hành vi gây nguy hiểm."));
         body.AppendChild(P(
             "5. Trong thời gian hợp đồng bị tạm ngưng, giấy phép QR không có hiệu lực và Bên B không được kinh doanh tại ô. " +
             "Thời gian tạm ngưng do lỗi của Bên B vẫn tính vào thời hạn thuê và Bên B vẫn phải nộp tiền thuê, trừ khi Bên A " +
-            "quyết định khác. Hợp đồng được tiếp tục khi Bên B đã khắc phục xong vi phạm."));
+            "quyết định khác. Hợp đồng được tiếp tục khi Bên B đã khắc phục xong vi phạm." +
+            " Tạm ngưng theo hợp đồng là biện pháp quản lý của Bên A, không kèm tiền phạt; khác với hình thức tước quyền sử dụng " +
+            "giấy phép có thời hạn, chỉ áp dụng bằng quyết định xử phạt vi phạm hành chính khi nghị định quy định cho hành vi đó."));
         body.AppendChild(P(
             "6. Tiền đặt cọc khi hợp đồng chấm dứt: Bên A chỉ được khấu trừ vào tiền đặt cọc (a) tiền thuê và các khoản thu " +
             "theo Điều 3 còn nợ; (b) chi phí khôi phục mặt bằng, bồi thường thiệt hại đã được lập biên bản. Phần còn lại " +
@@ -382,10 +390,13 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
             "luật Dân sự.",
         ]);
         body.AppendChild(P(
-            "9. Hành vi vi phạm đồng thời là vi phạm hành chính thì còn bị xử lý theo pháp luật về xử lý vi phạm hành chính " +
-            "(cảnh cáo, phạt tiền theo biểu mức phạt do Bên A công bố, đình chỉ giấy phép có thời hạn, tạm giữ hoặc tịch thu " +
-            "tang vật). Tiền phạt được nộp vào Kho bạc Nhà nước. Việc xử lý theo hợp đồng này không thay thế việc xử phạt " +
-            "vi phạm hành chính và ngược lại."));
+            "9. Hành vi vi phạm đồng thời là vi phạm hành chính thì còn bị xử lý theo pháp luật về xử lý vi phạm hành chính: " +
+            "cảnh cáo hoặc phạt tiền theo nghị định của Chính phủ quy định xử phạt vi phạm hành chính trong lĩnh vực tương ứng " +
+            "(mức phạt cụ thể là mức trung bình của khung, giảm hoặc tăng khi có tình tiết giảm nhẹ, tăng nặng theo Điều 23 Luật " +
+            "Xử lý vi phạm hành chính; Bên A chỉ công khai bảng tra cứu các mức này), tước quyền sử dụng giấy phép có thời hạn, " +
+            "tạm giữ hoặc tịch thu tang vật khi nghị định quy định. Tiền phạt được nộp vào Kho bạc Nhà nước. Việc xử lý theo hợp " +
+            "đồng này không thay thế việc xử phạt vi phạm hành chính và ngược lại; mỗi hành vi vi phạm hành chính chỉ bị xử phạt " +
+            "một lần."));
     }
 
     private static void EndingArticle(Body body)
@@ -415,6 +426,11 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
             "vật dụng và trả lại mặt bằng sạch sẽ, nguyên trạng. Quá thời hạn này, Bên A có quyền tổ chức tháo dỡ, di dời, " +
             "lập biên bản kiểm kê tài sản; chi phí do Bên B chịu. Tài sản Bên B không nhận lại trong 30 ngày kể từ ngày được " +
             "thông báo được xử lý theo quy định của pháp luật."));
+        body.AppendChild(P(
+            "5. Quyết định thu hồi ô bị hủy sau khi Bên B khiếu nại: nếu ô chưa giao cho người khác và hợp đồng còn thời hạn, " +
+            "Bên B được tiếp tục sử dụng ô, giấy phép QR có hiệu lực trở lại và lịch nộp tiền các kỳ còn lại được lập lại; nếu " +
+            "không, Bên A hoàn lại tiền thuê đã nộp cho thời gian chưa sử dụng và bồi thường thiệt hại thực tế theo điểm c khoản " +
+            "8 Điều 6."));
     }
 
     private static void ForceMajeureArticle(Body body)
@@ -453,9 +469,14 @@ public sealed class RentalContractDocumentGenerator : IRentalContractDocumentGen
         Article(body, "Điều 10. Khiếu nại và giải quyết tranh chấp");
         Numbered(body,
         [
-            "Bên B có quyền giải trình, khiếu nại, tố cáo, khởi kiện đối với quyết định xử phạt vi phạm hành chính và quyết " +
-            "định hành chính khác của Bên A theo quy định của pháp luật. Quyết định xử phạt bị hủy sau khi Bên B đã nộp " +
-            "phạt thì tiền phạt được hoàn trả theo quy định.",
+            "Bên B có quyền khiếu nại quyết định xử phạt vi phạm hành chính, quyết định thu hồi ô và quyết định hành chính khác " +
+            "của Bên A trong thời hạn 90 ngày kể từ ngày nhận quyết định: lần đầu đến Chủ tịch Ủy ban nhân dân phường, lần hai " +
+            "đến Chủ tịch Ủy ban nhân dân thành phố; hoặc khởi kiện vụ án hành chính tại Tòa án theo quy định của pháp luật. " +
+            "Đơn khiếu nại gửi trên hệ thống StreetBiz (mục Khiếu nại) hoặc tại trụ sở Bên A. Việc khiếu nại không làm đình chỉ " +
+            "thi hành quyết định, trừ khi người giải quyết khiếu nại quyết định tạm đình chỉ.",
+            "Quyết định xử phạt bị hủy hoặc sửa sau khi Bên B đã nộp phạt: Bên A lập Lệnh hoàn trả gửi Kho bạc Nhà nước trong " +
+            "05 ngày làm việc kể từ khi Bên B cung cấp tài khoản nhận tiền trên hệ thống; Kho bạc Nhà nước hoàn trả số tiền phạt " +
+            "(và tiền chậm nộp tương ứng nếu có) vào tài khoản đó theo quy định.",
             "Tranh chấp về việc thực hiện hợp đồng được giải quyết trước hết bằng thương lượng, hòa giải; không thương lượng " +
             "được thì mỗi bên có quyền yêu cầu Tòa án có thẩm quyền giải quyết.",
             "Trong thời gian giải quyết tranh chấp, hai bên tiếp tục thực hiện các nghĩa vụ không có tranh chấp.",

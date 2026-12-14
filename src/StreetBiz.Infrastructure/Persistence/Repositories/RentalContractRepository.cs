@@ -68,6 +68,7 @@ public sealed class RentalContractRepository(StreetBizDbContext dbContext) : IRe
             .Select(x => new
             {
                 x.contract_id, x.vendor_id, x.contract_status, x.start_date, x.end_date, x.created_at,
+                x.revocation_threshold_count, x.revocation_threshold_days,
                 x.application.reviewed_by, x.application.commitments_accepted_at,
                 ApplicationRegistrationId = x.application.registration_id,
                 ApplicationRegistrationVendorId = x.application.registration.vendor_id,
@@ -87,6 +88,12 @@ public sealed class RentalContractRepository(StreetBizDbContext dbContext) : IRe
 
         var ward = await dbContext.AdministrativeUnits.AsNoTracking()
             .FirstOrDefaultAsync(u => u.unit_id == c.Zone.ward_unit_id, cancellationToken);
+
+        // Rent is paid into the ward's own fee account (PayeeAccounts), never the Treasury account of fines.
+        var feeAccount = await dbContext.PayeeAccounts.AsNoTracking()
+            .Where(p => p.ward_unit_id == c.Zone.ward_unit_id)
+            .Select(p => new { p.account_number, p.account_name, p.bank_name })
+            .FirstOrDefaultAsync(cancellationToken);
 
         // The ward officer who approved the application signs for Bên A.
         var approver = c.reviewed_by is { } reviewerId
@@ -134,9 +141,9 @@ public sealed class RentalContractRepository(StreetBizDbContext dbContext) : IRe
                 approver?.full_name ?? ward?.contact_name,
                 approver?.sanction_authority_title,
                 ward?.contact_phone,
-                ward?.treasury_account_number,
-                ward?.treasury_account_name,
-                ward?.treasury_bank_name),
+                feeAccount?.account_number,
+                feeAccount?.account_name,
+                feeAccount?.bank_name),
             new RentalContractLessee(
                 registration?.display_name ?? owner?.full_name ?? $"Hộ kinh doanh #{c.vendor_id}",
                 owner?.full_name,
@@ -173,7 +180,9 @@ public sealed class RentalContractRepository(StreetBizDbContext dbContext) : IRe
             c.Slot.price_override is not null,
             c.Components,
             instalments,
-            c.commitments_accepted_at);
+            c.commitments_accepted_at,
+            c.revocation_threshold_count,
+            c.revocation_threshold_days);
     }
 
     public async Task<bool> HasOutstandingDebtAsync(long contractId, CancellationToken cancellationToken)

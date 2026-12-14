@@ -88,6 +88,11 @@ public sealed class WardVendorReportsController(ISender sender) : ControllerBase
         CancellationToken cancellationToken) =>
         Ok(await sender.Send(new ListWardVendorReportsQuery(status, page < 1 ? 1 : page, type, overdue), cancellationToken));
 
+    /// <summary>Slots to inspect unannounced after a report the officer could not confirm on the spot.</summary>
+    [HttpGet("follow-ups")]
+    public async Task<ActionResult<IReadOnlyList<FollowUpInspectionDto>>> FollowUps(CancellationToken cancellationToken) =>
+        Ok(await sender.Send(new ListWardFollowUpInspectionsQuery(), cancellationToken));
+
     [HttpGet("{reportId:long}")]
     public async Task<ActionResult<WardVendorReportDto>> Get(long reportId, CancellationToken cancellationToken) =>
         Ok(await sender.Send(new GetWardVendorReportQuery(reportId), cancellationToken));
@@ -99,8 +104,8 @@ public sealed class WardVendorReportsController(ISender sender) : ControllerBase
         Ok(await sender.Send(new RunVendorReportAssistCommand(reportId), cancellationToken));
 
     /// <summary>
-    /// WARD-19: close a pending report as DISMISSED (reason required) or MEDIATED (note required, refund
-    /// optional and at most the amount charged). 409 when the report is no longer in ExpectedStatus.
+    /// WARD-19: close a pending report as DISMISSED (reason required), MEDIATED (note required, refund
+    /// optional and at most the amount charged) or NOT_CONFIRMED (note required; FollowUpDays, default 7). 409 when the report is no longer in ExpectedStatus.
     /// </summary>
     [HttpPost("{reportId:long}/resolve")]
     public async Task<ActionResult<WardVendorReportDto>> Resolve(

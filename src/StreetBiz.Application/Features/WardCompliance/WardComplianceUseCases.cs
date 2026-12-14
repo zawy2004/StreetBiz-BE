@@ -509,8 +509,8 @@ public sealed class ExecuteWardPermitActionCommandValidator : AbstractValidator<
     public ExecuteWardPermitActionCommandValidator()
     {
         RuleFor(x => x.PermitId).GreaterThan(0);
-        RuleFor(x => x.Request.Action).Must(a => a is "SUSPEND" or "REVOKE" or "REINSTATE")
-            .WithMessage("Hành động phải là SUSPEND, REVOKE hoặc REINSTATE.");
+        RuleFor(x => x.Request.Action).Must(a => a is "SUSPEND" or "REINSTATE")
+            .WithMessage(StreetBiz.Application.Features.SanctionComplaints.RevocationTerms.UseTwoStepRevocation);
         RuleFor(x => x.Request.Reason).NotEmpty().WithMessage("Lý do xử lý giấy phép không được để trống.")
             .MaximumLength(500).WithMessage("Lý do không quá 500 ký tự.");
         RuleFor(x => x.Request.SuspensionMonths)
@@ -655,6 +655,12 @@ public sealed class RecordWardViolationCommandValidator : AbstractValidator<Reco
             .Must(e => e!.Count <= ViolationExhibitRules.MaxPerRecord)
             .When(x => x.Request.Exhibits is not null)
             .WithMessage($"Mỗi biên bản ghi tối đa {ViolationExhibitRules.MaxPerRecord} tang vật.");
+        RuleFor(x => x.Request.InspectionScanId).GreaterThan(0).When(x => x.Request.InspectionScanId.HasValue);
+        RuleFor(x => x.Request.VerificationNote)
+            .Must(note => note!.Trim().Length is >= StreetBiz.Application.Features.SanctionComplaints.EvidenceRules.VerificationNoteMinLength
+                and <= StreetBiz.Application.Features.SanctionComplaints.EvidenceRules.VerificationNoteMaxLength)
+            .When(x => !string.IsNullOrWhiteSpace(x.Request.VerificationNote))
+            .WithMessage($"Biên bản xác minh ghi rõ từng nguồn đối chứng, từ {StreetBiz.Application.Features.SanctionComplaints.EvidenceRules.VerificationNoteMinLength} đến {StreetBiz.Application.Features.SanctionComplaints.EvidenceRules.VerificationNoteMaxLength} ký tự.");
         RuleForEach(x => x.Request.Exhibits).SetValidator(new ViolationExhibitInputValidator());
     }
 }

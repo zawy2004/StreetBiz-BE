@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using StreetBiz.Application.Features.PenaltyReceipts;
+using StreetBiz.Application.Features.SanctionComplaints;
 using StreetBiz.Application.Features.WardFinance;
 
 namespace StreetBiz.API.Controllers;
@@ -104,11 +105,12 @@ public sealed class WardFinanceController(ISender sender) : ControllerBase
         long receiptId, ReasonRequest request, CancellationToken ct) =>
         Ok(await sender.Send(new RejectPenaltyReceiptCommand(receiptId, request.Reason), ct));
 
-    /// <summary>The sanction decision of a paid fine was annulled: the payment becomes owed back (the Treasury refunds it).</summary>
-    [HttpPost("penalties/{penaltyId:long}/annul")]
-    public async Task<ActionResult<WardFinanceActionResultDto>> AnnulPaidPenalty(
-        long penaltyId, ReasonRequest request, CancellationToken ct) =>
-        Ok(await sender.Send(new AnnulPaidPenaltyCommand(penaltyId, request.Reason), ct));
+    /// <summary>The decider annuls or amends its own sanction decision (Điều 13 NĐ 118/2021). A fine already
+    /// paid is refunded by the Treasury on the decider's refund order (mục Hoàn tiền phạt).</summary>
+    [HttpPost("penalties/{penaltyId:long}/correct")]
+    public async Task<ActionResult<ComplaintActionResultDto>> CorrectPenalty(
+        long penaltyId, CorrectPenaltyRequest request, CancellationToken ct) =>
+        Ok(await sender.Send(new CorrectPenaltyDecisionCommand(penaltyId, request), ct));
 
     /// <summary>Điều 77: waives a fine by a decision of the person who imposed it (sanction authority only).</summary>
     [HttpPost("penalties/{penaltyId:long}/waive")]

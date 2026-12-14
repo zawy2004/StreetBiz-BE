@@ -1275,7 +1275,8 @@ public sealed class FinanceRepository(
                 var unpaid = await db.Penalties
                     .Include(p => p.penalty_schedule)
                     .Include(p => p.violation)
-                    .Where(p => p.penalty_status == PenaltyStatuses.Unpaid)
+                    // A decision whose execution is suspended while a complaint runs gets no reminder.
+                    .Where(p => p.penalty_status == PenaltyStatuses.Unpaid && p.execution_suspended_on == null)
                     .ToListAsync(cancellationToken);
 
                 var remindedPenaltyIdsToday = (await db.Notifications.AsNoTracking()

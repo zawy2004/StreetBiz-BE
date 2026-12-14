@@ -161,6 +161,7 @@ public sealed class AiMarketplaceRepository(StreetBizDbContext db, CommerceRepos
             report.resolution,
             report.resolution_note,
             report.refund_amount,
+            report.follow_up_due_on,
             report.reviewed_at,
             ReviewerName = report.UserAccount != null ? report.UserAccount.full_name : null,
             report.menu_item_id,
@@ -251,7 +252,7 @@ public sealed class AiMarketplaceRepository(StreetBizDbContext db, CommerceRepos
                 head.report_type,
                 head.due_at,
                 head.resolution is { } resolution
-                    ? new VendorReportOutcomeRow(resolution, head.resolution_note, head.refund_amount, head.reviewed_at, head.ReviewerName)
+                    ? new VendorReportOutcomeRow(resolution, head.resolution_note, head.refund_amount, head.reviewed_at, head.ReviewerName, head.follow_up_due_on)
                     : null,
                 evidence,
                 head.vendor_id is { } vendor && recent.TryGetValue(vendor, out var count) ? count : 0,

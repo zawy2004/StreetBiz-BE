@@ -208,7 +208,7 @@ public sealed partial class WardComplianceServiceTests
         await f.NewService().ExecutePermitActionAsync(f.Actor, 955,
             new WardPermitActionRequest("SUSPEND", "Tái phạm", SuspensionMonths: 2), default);
 
-        await f.NewService().ExecutePermitActionAsync(f.Actor, 955, new WardPermitActionRequest("REVOKE", "Tái phạm nhiều lần"), default);
+        await RevokeInTwoSteps(f, 955, "Tái phạm nhiều lần");
 
         using var read = f.NewDb();
         var permit = await read.DigitalPermits.SingleAsync(p => p.permit_id == 955);

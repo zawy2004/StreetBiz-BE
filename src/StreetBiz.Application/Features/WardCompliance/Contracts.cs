@@ -274,15 +274,13 @@ public sealed record InspectWardPermitResult(
     bool IsOwnWard = true,
     /// <summary>Size, orientation, neighbours and landmarks to check the stall with a tape;
     /// only for a slot of the officer's own ward.</summary>
-    SlotSurveyDto? Survey = null);
+    SlotSurveyDto? Survey = null,
+    /// <summary>This scan, for a record made from it (RecordWardViolationRequest.InspectionScanId); own ward only.</summary>
+    long? ScanId = null);
 
 public sealed record WardPermitActionRequest(
     string Action,
     string Reason,
-    /// <summary>Phase A: true when the officer is acting on the advisory revoke-threshold
-    /// banner -- recorded in the AuditLog detail so there is a clear trail distinguishing a
-    /// policy-driven revoke from one based on the officer's own independent judgement.</summary>
-    bool BasedOnComplianceThreshold = false,
     /// <summary>SUSPEND only: how long the ward, as the issuer of the permit, suspends it,
     /// 1-24 months. The permit is back in force the day after the last day. Null suspends it
     /// until the ward lifts it. This is a management measure of the issuing authority under the
@@ -338,7 +336,18 @@ public sealed record RecordWardViolationRequest(
     long? SourceReportId = null,
     /// <summary>Điều 125 Luật XLVPHC: things held at the scene as exhibits, listed on the record.
     /// Each stays HELD until the sanction decision confiscates it or gives it back.</summary>
-    IReadOnlyList<ViolationExhibitInput>? Exhibits = null);
+    IReadOnlyList<ViolationExhibitInput>? Exhibits = null,
+    /// <summary>When the violation happened, if not now (the limitation of Điều 6 runs from it). Never
+    /// in the future, never more than a year back.</summary>
+    DateTime? OccurredAt = null,
+    /// <summary>The officer's own QR scan at the slot that found the violation (Điều 58). A record raised
+    /// from a citizen's report needs it -- made after the report, near the slot, within 12 hours -- or
+    /// a <see cref="VerificationNote"/>.</summary>
+    long? InspectionScanId = null,
+    /// <summary>Điều 59: the written verification that took the place of finding the violation on the
+    /// spot, naming each source it checked (two independent reports, the household's admission, a
+    /// public camera).</summary>
+    string? VerificationNote = null);
 
 /// <summary>
 /// One exhibit as held (Điều 125 Luật XLVPHC): what it is, how many, of what unit, its condition
@@ -525,7 +534,10 @@ public sealed record WardViolationDetailDto(
     string? PermitSuspensionReason = null,
     /// <summary>Điều 22: the violator was 14 to under 16 on the day of the violation, so a
     /// warning may be given whatever the rate row allows.</summary>
-    bool ViolatorIsMinorForWarning = false);
+    bool ViolatorIsMinorForWarning = false,
+    /// <summary>The evidence chain: the scan, the photos and what the server can vouch for, the
+    /// limitation and the time to decide.</summary>
+    StreetBiz.Application.Features.SanctionComplaints.ViolationEvidenceDto? Evidence = null);
 
 /// <summary>Advisory only -- never blocks or auto-triggers anything (BR-41). Null thresholds
 /// mean the ward has not configured that part of the policy, so that half of the flag never
