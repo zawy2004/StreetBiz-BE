@@ -123,11 +123,12 @@ public sealed class WardComplianceValidatorTests
 
     [Theory]
     [InlineData(9, "SUSPEND", "Vi phạm nhiều lần", true)]
-    [InlineData(9, "REVOKE", "Nợ phạt quá hạn", true)]
+    [InlineData(9, "REINSTATE", "Đã khắc phục", true)]
+    [InlineData(9, "REVOKE", "Nợ phạt quá hạn", false)]
     [InlineData(9, "DELETE", "x", false)]
     [InlineData(9, "SUSPEND", "", false)]
     [InlineData(0, "SUSPEND", "x", false)]
-    public void A_permit_action_is_suspend_or_revoke_with_a_reason(long permitId, string action, string reason, bool valid) =>
+    public void A_permit_action_is_suspend_or_reinstate_with_a_reason_never_a_one_step_revoke(long permitId, string action, string reason, bool valid) =>
         Valid(new ExecuteWardPermitActionCommandValidator(), new ExecuteWardPermitActionCommand(permitId, new WardPermitActionRequest(action, reason))).Should().Be(valid);
 
     [Theory]
@@ -297,7 +298,7 @@ public sealed class WardComplianceHandlerTests
             () => new GetWardEnrollmentDetailQueryHandler(actor.Object, service.Object).Handle(new GetWardEnrollmentDetailQuery(1), ct),
             () => new DecideWardEnrollmentCommandHandler(actor.Object, service.Object).Handle(new DecideWardEnrollmentCommand(1, new WardEnrollmentDecision("APPROVE", "x", "SUBMITTED")), ct),
             () => new DecideWardRentalApplicationCommandHandler(actor.Object, service.Object).Handle(new DecideWardRentalApplicationCommand(1, new WardRentalApplicationDecision("APPROVE", "x", "PENDING")), ct),
-            () => new ExecuteWardPermitActionCommandHandler(actor.Object, service.Object).Handle(new ExecuteWardPermitActionCommand(1, new WardPermitActionRequest("REVOKE", "x")), ct),
+            () => new ExecuteWardPermitActionCommandHandler(actor.Object, service.Object).Handle(new ExecuteWardPermitActionCommand(1, new WardPermitActionRequest("SUSPEND", "x")), ct),
             () => new SanctionWardViolationCommandHandler(actor.Object, service.Object).Handle(new SanctionWardViolationCommand(1, new SanctionWardViolationRequest(1, "QĐ", null)), ct),
             () => new GetWardRiskQueueQueryHandler(actor.Object, service.Object).Handle(new GetWardRiskQueueQuery(), ct),
         };

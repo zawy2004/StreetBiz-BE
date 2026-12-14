@@ -611,6 +611,62 @@ public sealed class PriceQrComplaintTests
 
     #endregion
 
+    #region A report the officer could not confirm
+
+    [Fact]
+    public async Task A_report_the_officer_could_not_confirm_puts_the_slot_on_the_follow_up_list_until_its_date()
+    {
+        using var f = await Fixture.Create();
+        var reportId = await f.SeedReport(customerId: 2, VendorReportTypes.General);
+
+        await f.Decisions().ResolveAsync(f.Officer1, reportId, new ResolveVendorReportRequest(
+            VendorReportStatuses.Pending, VendorReportResolutions.NotConfirmed, "Đến lúc 10 giờ, quầy đã dọn vào trong ô.", FollowUpDays: 3), default);
+
+        var report = await f.Db.VendorReports.AsNoTracking().SingleAsync();
+        Assert.Equal((VendorReportStatuses.Reviewed, VendorReportResolutions.NotConfirmed, new DateOnly(2026, 10, 23)),
+            (report.report_status, report.resolution, report.follow_up_due_on!.Value));
+        // A reminder, not a sanction: no record, no penalty.
+        Assert.Empty(await f.Db.Violations.AsNoTracking().ToListAsync());
+
+        var item = Assert.Single(await f.Decisions().ListFollowUpsAsync(f.Officer1, default));
+        Assert.Equal((reportId, "A-01", "Quầy A", 3), (item.ReportId, item.SlotCode, item.VendorName, item.DaysLeft));
+        Assert.Null(item.LastInspectedAt);
+        Assert.Empty(await f.Decisions().ListFollowUpsAsync(new WardActor(4, 2, "Cán bộ Hai"), default));
+
+        // An officer's scan of the slot's permit after closing is the inspection the list asks for.
+        var scannedAt = T0.AddHours(26);
+        f.Db.PermitScanLogs.Add(new PermitScanLog
+        {
+            permit_id = 1, qr_payload = f.Token1, scanned_by = 3, scan_context = "WARD_INSPECTION", scan_result = "VALID", scanned_at = scannedAt,
+        });
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(scannedAt, Assert.Single(await f.Decisions().ListFollowUpsAsync(f.Officer1, default)).LastInspectedAt);
+
+        f.Clock.Advance(TimeSpan.FromDays(4));
+        Assert.Empty(await f.Decisions().ListFollowUpsAsync(f.Officer1, default));
+    }
+
+    [Fact]
+    public async Task Without_a_number_of_days_a_follow_up_runs_a_week_and_other_outcomes_have_none()
+    {
+        using var f = await Fixture.Create();
+        var unconfirmed = await f.SeedReport(customerId: 2, VendorReportTypes.General);
+        var mediated = await f.SeedReport(customerId: 7, VendorReportTypes.General);
+
+        await f.Decisions().ResolveAsync(f.Officer1, unconfirmed, new ResolveVendorReportRequest(
+            VendorReportStatuses.Pending, VendorReportResolutions.NotConfirmed, "Không thấy vi phạm khi đến kiểm tra."), default);
+        await f.Decisions().ResolveAsync(f.Officer1, mediated, new ResolveVendorReportRequest(
+            VendorReportStatuses.Pending, VendorReportResolutions.Mediated, "Hai bên đã thống nhất."), default);
+
+        var reports = await f.Db.VendorReports.AsNoTracking().ToDictionaryAsync(r => r.report_id);
+        Assert.Equal(new DateOnly(2026, 10, 20).AddDays(VendorReportRules.FollowUpDays), reports[unconfirmed].follow_up_due_on);
+        Assert.Null(reports[mediated].follow_up_due_on);
+        Assert.Equal(unconfirmed, Assert.Single(await f.Decisions().ListFollowUpsAsync(f.Officer1, default)).ReportId);
+    }
+
+    #endregion
+
     private static SellerMenuInput Input(
         string name, decimal price, string? unit, string? nameEn = null, string? description = null, string status = "AVAILABLE") =>
         new(1, name, description, price, status, null, unit, nameEn);

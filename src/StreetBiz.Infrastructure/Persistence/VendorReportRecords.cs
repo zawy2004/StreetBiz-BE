@@ -116,13 +116,15 @@ internal static class VendorReportRecords
         WardActor actor,
         DateTime nowUtc,
         long? violationId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DateOnly? followUpDueOn = null)
     {
         var expectedStatus = report.report_status;
         report.report_status = VendorReportResolutions.StatusFor(resolution);
         report.resolution = resolution;
         report.resolution_note = note;
         report.refund_amount = refundAmount;
+        report.follow_up_due_on = followUpDueOn;
         report.reviewed_by = actor.UserId;
         report.reviewer_role = RoleCodes.WardAuthority;
         report.reviewed_at = nowUtc;
@@ -133,7 +135,7 @@ internal static class VendorReportRecords
             action = "VENDOR_REPORT_RESOLVED",
             entity_type = VendorReportNotificationTypes.EntityType,
             entity_id = report.report_id,
-            details = JsonSerializer.Serialize(new { expectedStatus, resolution, refundAmount, violationId }),
+            details = JsonSerializer.Serialize(new { expectedStatus, resolution, refundAmount, violationId, followUpDueOn }),
             created_at = nowUtc,
         });
 

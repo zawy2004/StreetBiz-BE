@@ -115,6 +115,14 @@ public static class DependencyInjection
         services.AddScoped<Services.PostAuditSampler>();
         services.AddHostedService<Services.PostAuditJob>();
         services.AddHostedService<Services.TaxRegistrationWorker>();
+        services.AddScoped<Services.SanctionComplaintService>();
+        services.AddScoped<StreetBiz.Application.Features.SanctionComplaints.ISanctionComplaintService>(provider => provider.GetRequiredService<Services.SanctionComplaintService>());
+        services.AddScoped<StreetBiz.Application.Features.SanctionComplaints.ISanctionEvidenceAccess>(provider => provider.GetRequiredService<Services.SanctionComplaintService>());
+        services.AddScoped<StreetBiz.Application.Features.SanctionComplaints.IPermitRevocationService, Services.PermitRevocationService>();
+        services.AddScoped<StreetBiz.Application.Features.SanctionComplaints.IEvidenceCaptureLog, Services.EvidenceCaptureLog>();
+        services.Configure<Services.SanctionDeadlineOptions>(configuration.GetSection(Services.SanctionDeadlineOptions.SectionName));
+        services.AddScoped<StreetBiz.Application.Features.SanctionComplaints.ISanctionDeadlineSweeper, Services.SanctionDeadlineSweeper>();
+        services.AddHostedService<Services.SanctionDeadlineService>();
         services.AddSingleton<Notifications.Push.NotificationPushInterceptor>();
         services.AddHttpClient<Notifications.Push.ExpoPushSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
         services.AddHostedService<Notifications.Push.PushDispatcherService>();

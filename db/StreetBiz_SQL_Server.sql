@@ -1328,9 +1328,17 @@ CREATE TABLE RentalContracts (
     slot_width_meters     DECIMAL(5,2)          NULL,
     slot_length_meters    DECIMAL(5,2)          NULL,
     slot_bearing_degrees  DECIMAL(5,2)          NULL,
+    -- The revocation threshold of Điều 6 khoản 2 điểm c as it stood at signing: so many sanction
+    -- decisions in force within so many days. A later change of the ward's policy does not reach
+    -- back into a signed contract. NULL = the ward had none (or signed before these columns).
+    revocation_threshold_count INT              NULL,
+    revocation_threshold_days  INT              NULL,
     CONSTRAINT CK_RentalContracts_SlotSnapshot
         CHECK ((slot_latitude IS NULL AND slot_longitude IS NULL)
             OR (slot_latitude IS NOT NULL AND slot_longitude IS NOT NULL)),
+    CONSTRAINT CK_RentalContracts_RevocationThreshold
+        CHECK ((revocation_threshold_count IS NULL AND revocation_threshold_days IS NULL)
+            OR (revocation_threshold_count > 0 AND revocation_threshold_days > 0)),
     CONSTRAINT CK_RentalContracts_Status
         CHECK (contract_status IN ('ACTIVE','EXPIRED','CANCELLED','SUSPENDED','REVOKED')),
     CONSTRAINT CK_RentalContracts_DateOrder
@@ -1693,6 +1701,9 @@ CREATE TABLE VendorReports (
     resolution                   NVARCHAR(20)          NULL,
     resolution_note              NVARCHAR(500)         NULL,
     refund_amount                DECIMAL(18,0)         NULL,
+    -- NOT_CONFIRMED: the officer went and could not establish a violation then (the act was over).
+    -- The slot is put on the ward's unannounced-inspection list until this day.
+    follow_up_due_on             DATE                  NULL,
     CONSTRAINT CK_VendorReports_Status
         CHECK (report_status IN ('PENDING','REVIEWED','DISMISSED')),
     -- BR-40: a report must reference at least one of vendor / slot / scanned permit.
@@ -1709,7 +1720,7 @@ CREATE TABLE VendorReports (
     CONSTRAINT CK_VendorReports_Amounts
         CHECK ((posted_amount IS NULL OR posted_amount >= 0) AND (charged_amount IS NULL OR charged_amount >= 0)),
     CONSTRAINT CK_VendorReports_Resolution
-        CHECK (resolution IS NULL OR resolution IN ('DISMISSED','MEDIATED','VIOLATION_RECORDED')),
+        CHECK (resolution IS NULL OR resolution IN ('DISMISSED','MEDIATED','VIOLATION_RECORDED','NOT_CONFIRMED')),
     -- The status and the outcome say the same thing, so neither can drift from the other. Each
     -- branch tests resolution IS NOT NULL first: a CHECK that evaluates to UNKNOWN passes.
     CONSTRAINT CK_VendorReports_StatusOutcome
@@ -1717,9 +1728,11 @@ CREATE TABLE VendorReports (
             OR (report_status = 'DISMISSED' AND resolution IS NOT NULL AND resolution = 'DISMISSED'
                 AND resolution_note IS NOT NULL)
             OR (report_status = 'REVIEWED' AND resolution IS NOT NULL
-                AND resolution IN ('MEDIATED','VIOLATION_RECORDED'))),
+                AND resolution IN ('MEDIATED','VIOLATION_RECORDED','NOT_CONFIRMED'))),
     CONSTRAINT CK_VendorReports_MediatedNote
-        CHECK (resolution IS NULL OR resolution <> 'MEDIATED' OR resolution_note IS NOT NULL),
+        CHECK (resolution IS NULL OR resolution NOT IN ('MEDIATED','NOT_CONFIRMED') OR resolution_note IS NOT NULL),
+    CONSTRAINT CK_VendorReports_FollowUp
+        CHECK (follow_up_due_on IS NULL OR (resolution IS NOT NULL AND resolution = 'NOT_CONFIRMED')),
     -- BR-46: a closed report names who closed it and when.
     CONSTRAINT CK_VendorReports_ReviewEvidence
         CHECK (report_status = 'PENDING' OR (reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL)),
@@ -1903,6 +1916,14 @@ CREATE TABLE Violations (
     delivered_to_name         NVARCHAR(150)   NULL,
     delivery_refused          BIT             NOT NULL DEFAULT 0,
     delivery_refusal_reason   NVARCHAR(500)   NULL,
+    -- When the act happened, which may be before the record (Điều 6: 1-year limitation counts
+    -- from it). NULL: at recorded_at.
+    occurred_at               DATETIME2       NULL,
+    -- The officer's own QR scan at the slot that found it (Điều 58: the record is made where the
+    -- violation is found). Required for a record raised from a citizen's report unless the case
+    -- went through a written verification (Điều 59), whose findings are verification_note.
+    inspection_scan_id        BIGINT          NULL,
+    verification_note         NVARCHAR(2000)  NULL,
     CONSTRAINT CK_Violations_Source
         CHECK (source IN ('ON_SITE','CUSTOMER_REPORT')),
     -- A record raised from a citizen's report is a customer-report record. The reverse does not
@@ -1922,6 +1943,8 @@ CREATE TABLE Violations (
     -- refusing to receive the record has to leave a reason behind, same as a waived penalty does
     CONSTRAINT CK_Violations_DeliveryRefusalReason
         CHECK (delivery_refused = 0 OR delivery_refusal_reason IS NOT NULL),
+    CONSTRAINT CK_Violations_OccurredBeforeRecord
+        CHECK (occurred_at IS NULL OR occurred_at <= recorded_at),
     CONSTRAINT FK_Violations_Type
         FOREIGN KEY (violation_type) REFERENCES ViolationTypes(violation_type_code),
     CONSTRAINT FK_Violations_Contract
@@ -1934,7 +1957,9 @@ CREATE TABLE Violations (
         FOREIGN KEY (recorded_by, recorder_role)
         REFERENCES UserAccounts(user_id, role_code),
     CONSTRAINT FK_Violations_SourceReport
-        FOREIGN KEY (source_report_id) REFERENCES VendorReports(report_id)
+        FOREIGN KEY (source_report_id) REFERENCES VendorReports(report_id),
+    CONSTRAINT FK_Violations_InspectionScan
+        FOREIGN KEY (inspection_scan_id) REFERENCES PermitScanLogs(scan_id)
 );
 CREATE INDEX IX_Violations_Contract ON Violations(contract_id);
 CREATE INDEX IX_Violations_Slot     ON Violations(slot_id);
@@ -1985,6 +2010,10 @@ CREATE TABLE Penalties (
     -- Điều 25 khoản 2: the term is the middle of the row's frame unless mitigating or
     -- aggravating circumstances move it; any other term says why.
     permit_suspension_reason NVARCHAR(500)      NULL,
+    -- Điều 15 khoản 3 Luật XLVPHC, Điều 35 Luật Khiếu nại: the day the decision's execution was
+    -- suspended while a complaint against it runs. NULL: in force. The late-payment amount stops at
+    -- this day, no reminder is sent, and on resumption the payment term moves by the days suspended.
+    execution_suspended_on   DATE               NULL,
     CONSTRAINT CK_Penalties_Relief
         CHECK (amount_before_relief IS NULL
             OR (relief_decision_number IS NOT NULL AND amount_before_relief > amount)),
@@ -2486,6 +2515,352 @@ CREATE UNIQUE INDEX UX_PenaltyPaymentReceipts_OnePending
     ON PenaltyPaymentReceipts(penalty_id) WHERE status = 'SUBMITTED';
 CREATE INDEX IX_PenaltyPaymentReceipts_Reference
     ON PenaltyPaymentReceipts(reference) WHERE reference IS NOT NULL;
+GO
+
+-- How each evidence file came in, kept apart from the file so the privacy stripping of EXIF/GPS
+-- from the stored copy does not lose the trail (Luật XLVPHC Điều 58 khoản 7, Điều 64). One row
+-- per upload; never changed or removed (TR_EvidenceCaptures_AppendOnly). original_sha256 is the
+-- hash of the bytes as the device sent them, sha256 that of the stored copy anyone can download
+-- and check. CAMERA is the in-app camera of the ward app; LIBRARY a picked file; WEB the web
+-- form. The device's own time and position are what it reported: received_at is the server's.
+CREATE TABLE EvidenceCaptures (
+    capture_id          BIGINT IDENTITY(1,1)  PRIMARY KEY,
+    file_url            NVARCHAR(500)         NOT NULL,
+    original_sha256     CHAR(64)              NOT NULL,
+    sha256              CHAR(64)              NOT NULL,
+    uploaded_by         BIGINT                NOT NULL,
+    uploader_role       NVARCHAR(30)          NOT NULL,
+    capture_method      NVARCHAR(20)          NOT NULL,
+    latitude            DECIMAL(9,6)          NULL,
+    longitude           DECIMAL(9,6)          NULL,
+    accuracy_meters     DECIMAL(9,2)          NULL,
+    device_captured_at  DATETIME2             NULL,
+    received_at         DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT UQ_EvidenceCaptures_File UNIQUE (file_url),
+    CONSTRAINT CK_EvidenceCaptures_Method
+        CHECK (capture_method IN ('CAMERA','LIBRARY','WEB')),
+    CONSTRAINT CK_EvidenceCaptures_Position
+        CHECK ((latitude IS NULL AND longitude IS NULL)
+            OR (latitude IS NOT NULL AND longitude IS NOT NULL
+                AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)),
+    CONSTRAINT FK_EvidenceCaptures_UploadedBy
+        FOREIGN KEY (uploaded_by) REFERENCES UserAccounts(user_id)
+);
+CREATE INDEX IX_EvidenceCaptures_Uploader ON EvidenceCaptures(uploaded_by, received_at);
+GO
+CREATE TRIGGER TR_EvidenceCaptures_AppendOnly
+ON EvidenceCaptures
+INSTEAD OF UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    THROW 51020, N'EvidenceCaptures is append-only: how a piece of evidence came in is never rewritten or removed.', 1;
+END;
+GO
+
+-- Thu hồi ô in two steps, as the contract promises (Điều 6 khoản 4): a notice of the intended
+-- revocation with its grounds and the money it would settle, the household's explanation within
+-- 2 (in person) or 5 (in writing) working days, then a numbered decision signed by the person with
+-- authority. VIOLATION follows the contract's ladder; PUBLIC_INTEREST and FORCE_MAJEURE end the use
+-- of the slot for reasons not of the household's making, so the unused days of the period it paid
+-- for are refunded (Điều 7 khoản 2). The settlement figures are frozen in the decision.
+--   NOTICED -> DECIDED | WITHDRAWN;  DECIDED -> ANNULLED (by a complaint decision, SanctionComplaints)
+-- An annulled revocation either gives the slot back (restored = 1) or, when the slot has since been
+-- let to someone else, refunds the unused days and the whole deposit (restored = 0).
+CREATE TABLE PermitRevocations (
+    revocation_id          BIGINT IDENTITY(1,1)  PRIMARY KEY,
+    contract_id            BIGINT                NOT NULL,
+    permit_id              BIGINT                NOT NULL,
+    ward_unit_id           INT                   NOT NULL,
+    ward_unit_type         AS CAST(N'WARD' AS NVARCHAR(20)) PERSISTED,
+    revocation_kind        NVARCHAR(20)          NOT NULL,
+    grounds                NVARCHAR(1000)        NOT NULL,
+    legal_basis            NVARCHAR(500)         NOT NULL,
+    based_on_threshold     BIT                   NOT NULL DEFAULT 0,
+    revocation_status      NVARCHAR(20)          NOT NULL DEFAULT 'NOTICED',
+    noticed_by             BIGINT                NOT NULL,
+    noticer_role           AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
+    noticed_at             DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
+    explanation_method     NVARCHAR(20)          NOT NULL DEFAULT 'WRITTEN',
+    explanation_due_on     DATE                  NOT NULL,
+    explanation_text       NVARCHAR(2000)        NULL,
+    explained_at           DATETIME2             NULL,
+    decision_number        NVARCHAR(50)          NULL,
+    decided_by             BIGINT                NULL,
+    decider_role           AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
+    decided_at             DATETIME2             NULL,
+    signer_name            NVARCHAR(150)         NULL,
+    signer_title           NVARCHAR(100)         NULL,
+    decision_reasoning     NVARCHAR(2000)        NULL,
+    effective_on           DATE                  NULL,
+    handover_due_on        DATE                  NULL,
+    -- PUBLIC_INTEREST is noticed 30 days ahead (contract Điều 7); an earlier decision says why.
+    urgent_reason          NVARCHAR(500)         NULL,
+    -- Settlement as decided. unused_days counts the days of the current paid period after the
+    -- last day of use; rent_refund_amount is what of the rent paid comes back.
+    unused_days            INT                   NULL,
+    rent_refund_amount     DECIMAL(18,0)         NULL,
+    deposit_paid           DECIMAL(18,0)         NULL,
+    outstanding_fees       DECIMAL(18,0)         NULL,
+    deposit_refund_due_on  DATE                  NULL,
+    rent_refunded_at       DATETIME2             NULL,
+    rent_refund_reference  NVARCHAR(100)         NULL,
+    rent_refunded_by       BIGINT                NULL,
+    closed_by              BIGINT                NULL,
+    closed_at              DATETIME2             NULL,
+    close_reason           NVARCHAR(1000)        NULL,
+    restored               BIT                   NULL,
+    last_reminded_on       DATE                  NULL,
+    CONSTRAINT CK_PermitRevocations_Kind
+        CHECK (revocation_kind IN ('VIOLATION','PUBLIC_INTEREST','FORCE_MAJEURE')),
+    CONSTRAINT CK_PermitRevocations_Status
+        CHECK (revocation_status IN ('NOTICED','DECIDED','WITHDRAWN','ANNULLED')),
+    CONSTRAINT CK_PermitRevocations_ExplanationMethod
+        CHECK (explanation_method IN ('DIRECT','WRITTEN')),
+    CONSTRAINT CK_PermitRevocations_Explanation
+        CHECK ((explanation_text IS NULL AND explained_at IS NULL)
+            OR (explanation_text IS NOT NULL AND explained_at IS NOT NULL)),
+    -- A decision names its number, signer, day and settlement; an annulled one keeps them.
+    CONSTRAINT CK_PermitRevocations_Decision
+        CHECK (revocation_status IN ('NOTICED','WITHDRAWN')
+            OR (decision_number IS NOT NULL AND decided_by IS NOT NULL AND decided_at IS NOT NULL
+                AND signer_name IS NOT NULL AND signer_title IS NOT NULL AND effective_on IS NOT NULL
+                AND handover_due_on IS NOT NULL AND unused_days IS NOT NULL AND rent_refund_amount IS NOT NULL
+                AND deposit_paid IS NOT NULL AND outstanding_fees IS NOT NULL)),
+    CONSTRAINT CK_PermitRevocations_Closed
+        CHECK (revocation_status NOT IN ('WITHDRAWN','ANNULLED')
+            OR (closed_by IS NOT NULL AND closed_at IS NOT NULL AND close_reason IS NOT NULL)),
+    CONSTRAINT CK_PermitRevocations_Restored
+        CHECK ((revocation_status = 'ANNULLED' AND restored IS NOT NULL)
+            OR (revocation_status <> 'ANNULLED' AND restored IS NULL)),
+    CONSTRAINT CK_PermitRevocations_Amounts
+        CHECK ((unused_days IS NULL OR unused_days >= 0)
+           AND (rent_refund_amount IS NULL OR rent_refund_amount >= 0)
+           AND (deposit_paid IS NULL OR deposit_paid >= 0)
+           AND (outstanding_fees IS NULL OR outstanding_fees >= 0)),
+    CONSTRAINT CK_PermitRevocations_RentRefund
+        CHECK ((rent_refunded_at IS NULL AND rent_refund_reference IS NULL AND rent_refunded_by IS NULL)
+            OR (rent_refunded_at IS NOT NULL AND rent_refund_reference IS NOT NULL AND rent_refunded_by IS NOT NULL
+                AND rent_refund_amount > 0)),
+    CONSTRAINT FK_PermitRevocations_Contract
+        FOREIGN KEY (contract_id) REFERENCES RentalContracts(contract_id),
+    CONSTRAINT FK_PermitRevocations_Permit
+        FOREIGN KEY (permit_id) REFERENCES DigitalPermits(permit_id),
+    CONSTRAINT FK_PermitRevocations_Ward
+        FOREIGN KEY (ward_unit_id, ward_unit_type)
+        REFERENCES AdministrativeUnits(unit_id, unit_type),
+    CONSTRAINT FK_PermitRevocations_NoticedBy
+        FOREIGN KEY (noticed_by, noticer_role)
+        REFERENCES UserAccounts(user_id, role_code),
+    CONSTRAINT FK_PermitRevocations_DecidedBy
+        FOREIGN KEY (decided_by, decider_role)
+        REFERENCES UserAccounts(user_id, role_code),
+    CONSTRAINT FK_PermitRevocations_RentRefundedBy
+        FOREIGN KEY (rent_refunded_by) REFERENCES UserAccounts(user_id),
+    CONSTRAINT FK_PermitRevocations_ClosedBy
+        FOREIGN KEY (closed_by) REFERENCES UserAccounts(user_id)
+);
+-- A contract is noticed or revoked once at a time; a withdrawn notice or an annulled decision
+-- leaves room for a new one.
+CREATE UNIQUE INDEX UQ_PermitRevocations_OneOpenPerContract
+    ON PermitRevocations(contract_id) WHERE revocation_status IN ('NOTICED','DECIDED');
+CREATE INDEX IX_PermitRevocations_WardStatus ON PermitRevocations(ward_unit_id, revocation_status);
+
+-- Khiếu nại lần đầu (Luật Khiếu nại 2011, sửa đổi 2025) against a sanction decision (a penalty)
+-- or a revocation decision, sent to the person who made it. Received in the app, which is the
+-- household's signed application (Điều 8: the account that files is the signature).
+--   SUBMITTED -> ACCEPTED (thụ lý, Điều 27: within 7 working days) | NOT_ACCEPTED (with the reason,
+--                Điều 11) | WITHDRAWN (by the household, any time before the decision)
+--   ACCEPTED  -> RESOLVED (Điều 28, 31: within 30 days, 45 when complex) | WITHDRAWN
+-- The second complaint goes to the provincial chairman (Điều 21 khoản 2) outside StreetBiz.
+-- attachment_urls are the household's own files: kept, shown, and never treated as verified.
+-- Execution may be suspended while the complaint runs (Điều 35; Luật XLVPHC Điều 15 khoản 3):
+-- no reminders, no late-payment amount, and the days do not count against the payment term.
+CREATE TABLE SanctionComplaints (
+    complaint_id                BIGINT IDENTITY(1,1)  PRIMARY KEY,
+    target_type                 NVARCHAR(20)          NOT NULL,
+    penalty_id                  BIGINT                NULL,
+    revocation_id               BIGINT                NULL,
+    vendor_id                   BIGINT                NOT NULL,
+    filed_by                    BIGINT                NOT NULL,
+    ward_unit_id                INT                   NOT NULL,
+    ward_unit_type              AS CAST(N'WARD' AS NVARCHAR(20)) PERSISTED,
+    decision_date               DATE                  NOT NULL,
+    content                     NVARCHAR(2000)        NOT NULL,
+    requested_outcome           NVARCHAR(20)          NOT NULL,
+    requested_amount            DECIMAL(18,0)         NULL,
+    attachment_urls             NVARCHAR(2000)        NULL,
+    complaint_status            NVARCHAR(20)          NOT NULL DEFAULT 'SUBMITTED',
+    submitted_at                DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
+    acceptance_due_on           DATE                  NOT NULL,
+    accepted_by                 BIGINT                NULL,
+    acceptor_role               AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
+    accepted_at                 DATETIME2             NULL,
+    acceptance_note             NVARCHAR(1000)        NULL,
+    is_complex                  BIT                   NOT NULL DEFAULT 0,
+    resolution_due_on           DATE                  NULL,
+    dialogue_at                 DATETIME2             NULL,
+    dialogue_minutes            NVARCHAR(2000)        NULL,
+    execution_suspended_at      DATETIME2             NULL,
+    suspension_decision_number  NVARCHAR(50)          NULL,
+    outcome                     NVARCHAR(20)          NULL,
+    resolution_decision_number  NVARCHAR(50)          NULL,
+    resolution_summary          NVARCHAR(2000)        NULL,
+    amended_amount              DECIMAL(18,0)         NULL,
+    resolved_by                 BIGINT                NULL,
+    resolver_role               AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
+    resolved_at                 DATETIME2             NULL,
+    resolver_name               NVARCHAR(150)         NULL,
+    resolver_title              NVARCHAR(100)         NULL,
+    withdrawn_at                DATETIME2             NULL,
+    last_reminded_on            DATE                  NULL,
+    CONSTRAINT CK_SanctionComplaints_Target
+        CHECK ((target_type = 'PENALTY' AND penalty_id IS NOT NULL AND revocation_id IS NULL)
+            OR (target_type = 'REVOCATION' AND revocation_id IS NOT NULL AND penalty_id IS NULL)),
+    CONSTRAINT CK_SanctionComplaints_Requested
+        CHECK (requested_outcome IN ('ANNUL','AMEND')
+           AND (requested_amount IS NULL OR (requested_outcome = 'AMEND' AND requested_amount >= 0))),
+    CONSTRAINT CK_SanctionComplaints_Status
+        CHECK (complaint_status IN ('SUBMITTED','ACCEPTED','NOT_ACCEPTED','WITHDRAWN','RESOLVED')),
+    -- Who received it and when, for every status past SUBMITTED but a withdrawal before that.
+    CONSTRAINT CK_SanctionComplaints_Acceptance
+        CHECK (complaint_status IN ('SUBMITTED','WITHDRAWN')
+            OR (accepted_by IS NOT NULL AND accepted_at IS NOT NULL)),
+    CONSTRAINT CK_SanctionComplaints_NotAcceptedReason
+        CHECK (complaint_status <> 'NOT_ACCEPTED' OR acceptance_note IS NOT NULL),
+    CONSTRAINT CK_SanctionComplaints_ResolutionDue
+        CHECK (complaint_status NOT IN ('ACCEPTED','RESOLVED') OR resolution_due_on IS NOT NULL),
+    CONSTRAINT CK_SanctionComplaints_Dialogue
+        CHECK ((dialogue_at IS NULL AND dialogue_minutes IS NULL)
+            OR (dialogue_at IS NOT NULL AND dialogue_minutes IS NOT NULL)),
+    CONSTRAINT CK_SanctionComplaints_Suspension
+        CHECK ((execution_suspended_at IS NULL AND suspension_decision_number IS NULL)
+            OR (execution_suspended_at IS NOT NULL AND suspension_decision_number IS NOT NULL)),
+    CONSTRAINT CK_SanctionComplaints_Outcome
+        CHECK (outcome IS NULL OR outcome IN ('UPHELD','AMENDED','ANNULLED')),
+    -- Điều 31: a resolution is a numbered decision, signed, with its findings and conclusion.
+    CONSTRAINT CK_SanctionComplaints_Resolution
+        CHECK ((complaint_status = 'RESOLVED'
+                AND outcome IS NOT NULL AND resolution_decision_number IS NOT NULL
+                AND resolution_summary IS NOT NULL AND resolved_by IS NOT NULL AND resolved_at IS NOT NULL
+                AND resolver_name IS NOT NULL AND resolver_title IS NOT NULL)
+            OR (complaint_status <> 'RESOLVED' AND outcome IS NULL)),
+    -- Only a fine is amended to a lower amount; a revocation is upheld or annulled.
+    CONSTRAINT CK_SanctionComplaints_Amended
+        CHECK ((outcome IS NULL OR outcome <> 'AMENDED' OR (target_type = 'PENALTY' AND amended_amount IS NOT NULL AND amended_amount > 0))
+           AND (amended_amount IS NULL OR outcome = 'AMENDED')),
+    CONSTRAINT CK_SanctionComplaints_Withdrawn
+        CHECK (complaint_status <> 'WITHDRAWN' OR withdrawn_at IS NOT NULL),
+    CONSTRAINT FK_SanctionComplaints_Penalty
+        FOREIGN KEY (penalty_id) REFERENCES Penalties(penalty_id),
+    CONSTRAINT FK_SanctionComplaints_Revocation
+        FOREIGN KEY (revocation_id) REFERENCES PermitRevocations(revocation_id),
+    CONSTRAINT FK_SanctionComplaints_Vendor
+        FOREIGN KEY (vendor_id) REFERENCES Vendors(vendor_id),
+    CONSTRAINT FK_SanctionComplaints_FiledBy
+        FOREIGN KEY (filed_by) REFERENCES UserAccounts(user_id),
+    CONSTRAINT FK_SanctionComplaints_Ward
+        FOREIGN KEY (ward_unit_id, ward_unit_type)
+        REFERENCES AdministrativeUnits(unit_id, unit_type),
+    CONSTRAINT FK_SanctionComplaints_AcceptedBy
+        FOREIGN KEY (accepted_by, acceptor_role)
+        REFERENCES UserAccounts(user_id, role_code),
+    CONSTRAINT FK_SanctionComplaints_ResolvedBy
+        FOREIGN KEY (resolved_by, resolver_role)
+        REFERENCES UserAccounts(user_id, role_code)
+);
+-- One open complaint per decision. A NOT_ACCEPTED or WITHDRAWN one leaves room for another;
+-- the code refuses a new one once a first complaint was RESOLVED (the next step is lần hai).
+CREATE UNIQUE INDEX UQ_SanctionComplaints_OpenPerPenalty
+    ON SanctionComplaints(penalty_id)
+    WHERE penalty_id IS NOT NULL AND complaint_status IN ('SUBMITTED','ACCEPTED');
+CREATE UNIQUE INDEX UQ_SanctionComplaints_OpenPerRevocation
+    ON SanctionComplaints(revocation_id)
+    WHERE revocation_id IS NOT NULL AND complaint_status IN ('SUBMITTED','ACCEPTED');
+CREATE INDEX IX_SanctionComplaints_WardStatus ON SanctionComplaints(ward_unit_id, complaint_status);
+CREATE INDEX IX_SanctionComplaints_Vendor ON SanctionComplaints(vendor_id, submitted_at);
+
+-- A fine given back after its decision was annulled or lowered (by a complaint decision or by
+-- the decider's own correction). The money is in the State budget, so the ward issues a Lệnh
+-- hoàn trả to the State Treasury, which pays it back within 1 working day of receiving the order
+-- (NĐ 347/2025). StreetBiz never touches the money: it keeps the household's account, the order's
+-- number, the Treasury's reference and the household's acknowledgement.
+--   AWAITING_ACCOUNT -> AWAITING_ORDER -> ORDER_SENT -> REFUNDED -> CONFIRMED | DISPUTED
+--   DISPUTED -> REFUNDED (the ward records the Treasury's answer again)
+-- late_amount is the late-payment money paid on the part refunded (Điều 78 khoản 3), returned with it.
+CREATE TABLE PenaltyRefunds (
+    refund_id               BIGINT IDENTITY(1,1)  PRIMARY KEY,
+    penalty_id              BIGINT                NOT NULL,
+    complaint_id            BIGINT                NULL,
+    payment_transaction_id  BIGINT                NULL,
+    vendor_id               BIGINT                NOT NULL,
+    ward_unit_id            INT                   NOT NULL,
+    ward_unit_type          AS CAST(N'WARD' AS NVARCHAR(20)) PERSISTED,
+    basis_decision_number   NVARCHAR(50)          NOT NULL,
+    basis_decided_at        DATETIME2             NOT NULL,
+    fine_amount             DECIMAL(18,0)         NOT NULL,
+    late_amount             DECIMAL(18,0)         NOT NULL DEFAULT 0,
+    refund_status           NVARCHAR(20)          NOT NULL DEFAULT 'AWAITING_ACCOUNT',
+    account_holder          NVARCHAR(150)         NULL,
+    account_number          NVARCHAR(50)          NULL,
+    bank_name               NVARCHAR(150)         NULL,
+    account_submitted_at    DATETIME2             NULL,
+    order_due_on            DATE                  NULL,
+    order_number            NVARCHAR(50)          NULL,
+    order_issued_on         DATE                  NULL,
+    order_recorded_by       BIGINT                NULL,
+    order_recorder_role     AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
+    treasury_reference      NVARCHAR(100)         NULL,
+    treasury_refunded_on    DATE                  NULL,
+    treasury_recorded_by    BIGINT                NULL,
+    treasury_recorder_role  AS CAST(N'WARD_AUTHORITY' AS NVARCHAR(30)) PERSISTED,
+    vendor_confirmed_at     DATETIME2             NULL,
+    disputed_at             DATETIME2             NULL,
+    dispute_note            NVARCHAR(500)         NULL,
+    created_at              DATETIME2             NOT NULL DEFAULT SYSUTCDATETIME(),
+    last_reminded_on        DATE                  NULL,
+    CONSTRAINT CK_PenaltyRefunds_Amounts
+        CHECK (fine_amount > 0 AND late_amount >= 0),
+    CONSTRAINT CK_PenaltyRefunds_Status
+        CHECK (refund_status IN ('AWAITING_ACCOUNT','AWAITING_ORDER','ORDER_SENT','REFUNDED','CONFIRMED','DISPUTED')),
+    CONSTRAINT CK_PenaltyRefunds_Account
+        CHECK (refund_status = 'AWAITING_ACCOUNT'
+            OR (account_holder IS NOT NULL AND account_number IS NOT NULL AND bank_name IS NOT NULL
+                AND account_submitted_at IS NOT NULL AND order_due_on IS NOT NULL)),
+    CONSTRAINT CK_PenaltyRefunds_Order
+        CHECK (refund_status IN ('AWAITING_ACCOUNT','AWAITING_ORDER')
+            OR (order_number IS NOT NULL AND order_issued_on IS NOT NULL AND order_recorded_by IS NOT NULL)),
+    CONSTRAINT CK_PenaltyRefunds_Treasury
+        CHECK (refund_status IN ('AWAITING_ACCOUNT','AWAITING_ORDER','ORDER_SENT')
+            OR (treasury_reference IS NOT NULL AND treasury_refunded_on IS NOT NULL AND treasury_recorded_by IS NOT NULL)),
+    CONSTRAINT CK_PenaltyRefunds_Confirmed
+        CHECK (refund_status <> 'CONFIRMED' OR vendor_confirmed_at IS NOT NULL),
+    CONSTRAINT CK_PenaltyRefunds_Disputed
+        CHECK (refund_status <> 'DISPUTED' OR (disputed_at IS NOT NULL AND dispute_note IS NOT NULL)),
+    CONSTRAINT FK_PenaltyRefunds_Penalty
+        FOREIGN KEY (penalty_id) REFERENCES Penalties(penalty_id),
+    CONSTRAINT FK_PenaltyRefunds_Complaint
+        FOREIGN KEY (complaint_id) REFERENCES SanctionComplaints(complaint_id),
+    CONSTRAINT FK_PenaltyRefunds_Payment
+        FOREIGN KEY (payment_transaction_id) REFERENCES PaymentTransactions(transaction_id),
+    CONSTRAINT FK_PenaltyRefunds_Vendor
+        FOREIGN KEY (vendor_id) REFERENCES Vendors(vendor_id),
+    CONSTRAINT FK_PenaltyRefunds_Ward
+        FOREIGN KEY (ward_unit_id, ward_unit_type)
+        REFERENCES AdministrativeUnits(unit_id, unit_type),
+    CONSTRAINT FK_PenaltyRefunds_OrderRecordedBy
+        FOREIGN KEY (order_recorded_by, order_recorder_role)
+        REFERENCES UserAccounts(user_id, role_code),
+    CONSTRAINT FK_PenaltyRefunds_TreasuryRecordedBy
+        FOREIGN KEY (treasury_recorded_by, treasury_recorder_role)
+        REFERENCES UserAccounts(user_id, role_code)
+);
+-- One refund in progress per fine (a disputed one is still in progress); a fine lowered and later
+-- annulled gets a second one once the first is confirmed.
+CREATE UNIQUE INDEX UQ_PenaltyRefunds_OpenPerPenalty
+    ON PenaltyRefunds(penalty_id) WHERE refund_status <> 'CONFIRMED';
+CREATE INDEX IX_PenaltyRefunds_WardStatus ON PenaltyRefunds(ward_unit_id, refund_status);
+CREATE INDEX IX_PenaltyRefunds_Vendor ON PenaltyRefunds(vendor_id, created_at);
 
 
 /* ============================================================
@@ -3925,7 +4300,7 @@ GO
                                       SlotTransferRequests, PermitScanLogs,
                                       RenewalRequests, AddressChangeRequests)
    4  Buyer Trust & Verification . 2  (VendorComments, VendorReports)
-   5  Fee, Penalty & Invoicing ... 17 (ViolationTypes, PenaltyFeeSchedules,
+   5  Fee, Penalty & Invoicing ... 21 (ViolationTypes, PenaltyFeeSchedules,
                                       WardCompliancePolicies, Violations,
                                       Penalties, ViolationExhibits, FeeSchedules,
                                       FeeScheduleItems, DepositRefunds,
@@ -3935,7 +4310,9 @@ GO
                                       PenaltyPaymentReceipts,
                                       PayeeAccountChangeRequests,
                                       TreasuryStatementImports,
-                                      TreasuryStatementLines)
+                                      TreasuryStatementLines, EvidenceCaptures,
+                                      PermitRevocations, SanctionComplaints,
+                                      PenaltyRefunds)
    6  Platform Admin & System .... 7  (FoodCategories, Notifications,
                                       AuditLogs, AIAssistanceLogs,
                                       ReportExports, PersonalDataAccessLogs,
@@ -3958,8 +4335,8 @@ GO
                                       TaxDeclarations, TaxReferrals,
                                       TaxAnnouncements)
    ------------------------------------------------------------
-   TOTAL: 101 tables (plus __EFMigrationsHistory), 9 triggers, 2 views
-   (counted on a database built from this file, 2026-12-11)
+   TOTAL: 105 tables (plus __EFMigrationsHistory), 10 triggers, 2 views
+   (counted on a database built from this file, 2026-12-13)
 
    Use-case coverage: the 70 Core and 31 Phase 2 use cases of the actor
    specification. AIAssistanceLogs backs AIC-01 (document check), AIC-02

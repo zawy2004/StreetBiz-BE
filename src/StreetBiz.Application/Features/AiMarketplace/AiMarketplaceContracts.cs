@@ -48,7 +48,8 @@ public sealed record VendorReportOutcomeRow(
     string? Note,
     decimal? RefundAmount,
     DateTime? ReviewedAt,
-    string? ReviewedByName);
+    string? ReviewedByName,
+    DateOnly? FollowUpDueOn = null);
 
 /// <param name="Overdue">true: only pending reports past their due time; false: all others.</param>
 public sealed record VendorReportListFilter(
@@ -198,7 +199,9 @@ public sealed record VendorReportOutcomeDto(
     string? Note,
     decimal? RefundAmount,
     DateTime? ReviewedAt,
-    string? ReviewedByName);
+    string? ReviewedByName,
+    /// <summary>NOT_CONFIRMED: the slot stays on the unannounced-inspection list until this day.</summary>
+    DateOnly? FollowUpDueOn = null);
 
 #endregion
 

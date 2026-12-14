@@ -383,19 +383,6 @@ public sealed class PayoutAccountAndReceiptTests
 
         receipts.Verify(x => x.DecideAsync(10, 3, 31, false, "Ảnh mờ", Now, It.IsAny<CancellationToken>()), Times.Once);
         new RejectPenaltyReceiptCommandValidator().Validate(new RejectPenaltyReceiptCommand(31, " ")).IsValid.Should().BeFalse();
-        new AnnulPaidPenaltyCommandValidator().Validate(new AnnulPaidPenaltyCommand(8, "")).IsValid.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task Annulling_a_paid_fine_hands_the_refund_to_the_Treasury()
-    {
-        var receipts = new Mock<IPenaltyReceiptRepository>();
-        receipts.Setup(x => x.AnnulPaidPenaltyAsync(10, 3, 8, "Huỷ sau khiếu nại", Now, It.IsAny<CancellationToken>())).ReturnsAsync("Kho bạc hoàn trả");
-
-        var result = await new AnnulPaidPenaltyCommandHandler(Officer(), receipts.Object, new FixedClock(Now))
-            .Handle(new AnnulPaidPenaltyCommand(8, " Huỷ sau khiếu nại "), default);
-
-        result.Message.Should().Be("Kho bạc hoàn trả");
     }
 
     [Fact]

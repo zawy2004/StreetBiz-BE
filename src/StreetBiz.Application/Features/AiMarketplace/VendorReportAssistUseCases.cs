@@ -366,7 +366,7 @@ internal static class WardVendorReportAccess
         report.PriceEvidence?.ToDto(),
         report.Outcome is { } outcome
             ? new VendorReportOutcomeDto(outcome.Resolution, outcome.Note, outcome.RefundAmount,
-                Utc(outcome.ReviewedAt), outcome.ReviewedByName)
+                Utc(outcome.ReviewedAt), outcome.ReviewedByName, outcome.FollowUpDueOn)
             : null,
         report.ReportsAgainstVendor90Days,
         VendorReportTypes.SuggestedViolationType(report.ReportType),

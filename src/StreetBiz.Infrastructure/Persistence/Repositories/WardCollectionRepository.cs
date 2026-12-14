@@ -205,8 +205,11 @@ public sealed class WardCollectionRepository(StreetBizDbContext db) : IWardColle
             {
                 user_id = row.VendorUserId,
                 notification_type = row.Kind == "FEE" ? FinanceNotificationTypes.Fee : FinanceNotificationTypes.Penalty,
-                title = "Đã hoàn tiền thanh toán trùng",
-                body = $"UBND phường đã hoàn lại {row.Amount.ToString("#,##0", Vietnamese)} đ bạn thanh toán trùng cho {row.Label}.",
+                // A fine is refunded by the State Treasury, a fee by the ward's own collection account.
+                title = row.Kind == "FEE" ? "Đã hoàn tiền phí" : "Kho bạc đã hoàn tiền phạt",
+                body = row.Kind == "FEE"
+                    ? $"UBND phường đã hoàn lại {row.Amount.ToString("#,##0", Vietnamese)} đ bạn đã thanh toán cho {row.Label}."
+                    : $"Kho bạc Nhà nước đã hoàn lại {row.Amount.ToString("#,##0", Vietnamese)} đ tiền phạt bạn đã nộp cho {row.Label}.",
                 related_entity_type = "PaymentTransaction",
                 related_entity_id = transactionId,
                 sent_at = now,
@@ -225,14 +228,18 @@ public sealed class WardCollectionRepository(StreetBizDbContext db) : IWardColle
 
     private static readonly CultureInfo Vietnamese = CultureInfo.GetCultureInfo("vi-VN");
 
-    /// <summary>Owed-back and refunded fee/penalty payments of this ward, scoped by the slot's zone like every ward figure.</summary>
+    /// <summary>
+    /// Owed-back and refunded fee/penalty payments of this ward, scoped by the slot's zone like every ward figure.
+    /// A fine returned through a Treasury refund order (PenaltyRefunds) is followed there, not here.
+    /// </summary>
     private IQueryable<PaymentTransaction> WardRefundPayments(int wardUnitId) =>
         db.PaymentTransactions.AsNoTracking()
             .Where(payment => (payment.transaction_status == PaymentStatuses.RefundRequired
                     || payment.transaction_status == PaymentStatuses.Refunded)
                 && ((payment.fee_item != null && payment.fee_item.fee_schedule.contract.slot.zone.ward_unit_id == wardUnitId)
                     || (payment.penalty != null && payment.penalty.violation.slot != null
-                        && payment.penalty.violation.slot.zone.ward_unit_id == wardUnitId)));
+                        && payment.penalty.violation.slot.zone.ward_unit_id == wardUnitId))
+                && !db.PenaltyRefunds.Any(refund => refund.payment_transaction_id == payment.transaction_id));
 
     /// <summary>
     /// Two simple projections, fee then penalty, rather than one spanning both navigation chains:

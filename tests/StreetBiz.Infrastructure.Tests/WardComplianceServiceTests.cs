@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using StreetBiz.Application.Common.Exceptions;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.AiAssistance;
+using StreetBiz.Application.Features.SanctionComplaints;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Features.WardCompliance;
 using StreetBiz.Application.Features.WardSlots;
@@ -446,14 +447,64 @@ public sealed partial class WardComplianceServiceTests
             permitId = await read.DigitalPermits.Select(p => p.permit_id).SingleAsync();
         }
 
-        await service.ExecutePermitActionAsync(f.Actor, permitId,
-            new WardPermitActionRequest("REVOKE", "Đủ 3 lần vi phạm", BasedOnComplianceThreshold: true), default);
+        var revocationId = await RevokeInTwoSteps(f, permitId, "Đủ 3 lần vi phạm", basedOnThreshold: true);
 
         using var verify = f.NewDb();
         var auditDetails = await verify.AuditLogs
-            .Where(a => a.entity_type == "DigitalPermit" && a.entity_id == permitId)
+            .Where(a => a.entity_type == "PermitRevocation" && a.entity_id == revocationId && a.action == "PERMIT_REVOKED")
             .Select(a => a.details).SingleAsync();
         Assert.Contains("đạt ngưỡng vi phạm", auditDetails);
+    }
+
+    [Theory]
+    [InlineData("REVOKE")]
+    [InlineData("revoke")]
+    public async Task A_permit_is_never_revoked_in_one_step(string action)
+    {
+        using var f = await Fixture.Create();
+        await f.NewService().DecideRentalApplicationAsync(
+            f.Actor, 1, new WardRentalApplicationDecision("APPROVE", "Đạt yêu cầu", "PENDING"), default);
+        long permitId;
+        using (var read = f.NewDb())
+        {
+            permitId = await read.DigitalPermits.Select(p => p.permit_id).SingleAsync();
+        }
+
+        var refused = await Assert.ThrowsAsync<DomainRuleException>(() => f.NewService().ExecutePermitActionAsync(
+            f.Actor, permitId, new WardPermitActionRequest(action, "Vi phạm nghiêm trọng"), default));
+
+        Assert.Contains("giải trình", refused.Message);
+        using var verify = f.NewDb();
+        Assert.Equal(PermitStatuses.Active, (await verify.DigitalPermits.SingleAsync()).permit_status);
+    }
+
+    /// <summary>Revokes a permit the only way it can be: a notice, the vendor's explanation, then the decision.</summary>
+    private static async Task<long> RevokeInTwoSteps(Fixture f, long permitId, string grounds, bool basedOnThreshold = false)
+    {
+        long revocationId;
+        using (var db = f.NewDb())
+        {
+            var notice = await new PermitRevocationService(db, TimeProvider.System).NoticeAsync(f.Actor,
+                new NoticeRevocationRequest(permitId, RevocationKinds.Violation, grounds, "Điều 6.2 hợp đồng thuê ô",
+                    RevocationTerms.Written, basedOnThreshold), default);
+            revocationId = notice.Id!.Value;
+        }
+
+        using (var db = f.NewDb())
+        {
+            var vendor = await db.DigitalPermits.Where(p => p.permit_id == permitId)
+                .Select(p => new { p.contract.vendor_id, p.contract.vendor.user_id }).SingleAsync();
+            await new PermitRevocationService(db, TimeProvider.System).ExplainAsync(
+                vendor.vendor_id, vendor.user_id, revocationId, "Tôi đã khắc phục, xin không thu hồi.", default);
+        }
+
+        using (var db = f.NewDb())
+        {
+            await new PermitRevocationService(db, TimeProvider.System).DecideAsync(f.Actor, revocationId,
+                new DecideRevocationRequest("QĐ-TH/01", "Giải trình không có căn cứ để giữ giấy phép.", null), default);
+        }
+
+        return revocationId;
     }
 
     [Fact]
@@ -1547,9 +1598,8 @@ public sealed partial class WardComplianceServiceTests
     [Fact]
     public async Task Revoking_a_permit_frees_the_slot_and_marks_the_contract_revoked()
     {
-        // Regression: ExecutePermitActionAsync used to only write DigitalPermit.permit_status,
-        // leaving RentalContract stuck at ACTIVE and the slot permanently occupied even after
-        // the permit backing it was revoked.
+        // Regression: revoking once wrote only DigitalPermit.permit_status, leaving RentalContract
+        // stuck at ACTIVE and the slot permanently occupied. The revocation decision does all three.
         using var f = await Fixture.Create();
 
         long permitId;
@@ -1574,9 +1624,7 @@ public sealed partial class WardComplianceServiceTests
             permitId = 950;
         }
 
-        var service = f.NewService();
-        await service.ExecutePermitActionAsync(f.Actor, permitId,
-            new WardPermitActionRequest("REVOKE", "Vi phạm nghiêm trọng"), default);
+        await RevokeInTwoSteps(f, permitId, "Vi phạm nghiêm trọng");
 
         using var verify = f.NewDb();
         var contract = await verify.RentalContracts.SingleAsync(c => c.contract_id == 901);
@@ -1667,8 +1715,8 @@ public sealed partial class WardComplianceServiceTests
             Assert.Equal(1, await read.Notifications.CountAsync(n => n.notification_type == "PERMIT_REINSTATED"));
         }
 
-        await Act("REVOKE");
-        foreach (var action in new[] { "SUSPEND", "REINSTATE", "REVOKE" })
+        await RevokeInTwoSteps(f, 952, "Tái phạm sau khi gỡ đình chỉ");
+        foreach (var action in new[] { "SUSPEND", "REINSTATE" })
         {
             await Assert.ThrowsAsync<ConflictException>(() => Act(action));
         }
@@ -2472,7 +2520,8 @@ public sealed partial class WardComplianceServiceTests
         }
 
         await f.NewService().RecordViolationAsync(f.Actor, new RecordWardViolationRequest(
-            null, 100, 10, "UNAUTHORIZED_BUSINESS_USE", "Lấn vỉa hè", reporterPhoto, SourceReportId: reportId), default);
+            null, 100, 10, "UNAUTHORIZED_BUSINESS_USE", "Lấn vỉa hè", reporterPhoto, SourceReportId: reportId,
+            VerificationNote: VerifiedInWriting), default);
 
         using var read = f.NewDb();
         Assert.Equal(reporterPhoto, (await read.Violations.SingleAsync()).evidence_url);
@@ -2486,7 +2535,8 @@ public sealed partial class WardComplianceServiceTests
 
         var detail = await f.NewService().RecordViolationAsync(f.Actor, new RecordWardViolationRequest(
             ContractId: null, SlotId: 100, VendorId: 10, ViolationType: "UNAUTHORIZED_BUSINESS_USE",
-            Description: "Bày bán lấn vỉa hè theo phản ánh", EvidenceUrl: null, SourceReportId: reportId), default);
+            Description: "Bày bán lấn vỉa hè theo phản ánh", EvidenceUrl: null, SourceReportId: reportId,
+            VerificationNote: VerifiedInWriting), default);
 
         using var verify = f.NewDb();
         var violation = await verify.Violations.SingleAsync();
@@ -2509,7 +2559,8 @@ public sealed partial class WardComplianceServiceTests
         var reportId = await SeedCitizenReport(f, vendorId: 10, slotId: 100);
         var request = new RecordWardViolationRequest(
             ContractId: null, SlotId: 100, VendorId: 10, ViolationType: "UNAUTHORIZED_BUSINESS_USE",
-            Description: "Lấn vỉa hè", EvidenceUrl: null, SourceReportId: reportId);
+            Description: "Lấn vỉa hè", EvidenceUrl: null, SourceReportId: reportId,
+            VerificationNote: VerifiedInWriting);
         await f.NewService().RecordViolationAsync(f.Actor, request, default);
 
         var second = await Assert.ThrowsAsync<WardException>(() => f.NewService().RecordViolationAsync(f.Actor, request, default));

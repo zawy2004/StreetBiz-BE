@@ -77,6 +77,14 @@ public partial class Violation
 
     public string? delivery_refusal_reason { get; set; }
 
+    public DateTime? occurred_at { get; set; }
+
+    public long? inspection_scan_id { get; set; }
+
+    public string? verification_note { get; set; }
+
+    public virtual PermitScanLog? inspection_scan { get; set; }
+
     public virtual Penalty? Penalty { get; set; }
 
     public virtual UserAccount? UserAccount { get; set; }
