@@ -478,6 +478,74 @@ public sealed class WardConfigurationServiceTests
     }
 
     [Fact]
+    public async Task A_redrawn_stretch_may_not_lie_along_another_stretch_of_its_own_zone()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(NorthAxis, one.VersionToken), default);
+        var second = two.StreetSegments![1].SegmentId;
+
+        // Stretch 2 laid beside stretch 1, running the same way: two plans over one sidewalk.
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().UpdateZoneStreetSegmentAsync(
+            f.Actor, 1, second, new UpdateZoneStreetSegmentRequest(AcrossAxis, null, null, two.VersionToken), default));
+        Assert.Equal("street_axis_overlap", ex.Code);
+        Assert.Contains("đoạn 1", ex.Message);
+
+        // A stretch redrawn over its own old line is no clash with itself.
+        var nudged = new ZoneStreetAxisDto(16.060200m, 108.219950m, 16.060800m, 108.219950m);
+        var redrawn = await f.Service().UpdateZoneStreetSegmentAsync(
+            f.Actor, 1, second, new UpdateZoneStreetSegmentRequest(nudged, null, null, two.VersionToken), default);
+        Assert.Equal(nudged, redrawn.StreetSegments![1].Axis);
+    }
+
+    [Fact]
+    public async Task A_zone_s_square_may_not_be_narrowed_past_one_of_its_stretches()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().CreateZoneAsync(
+            f.Actor, ZoneRequest("Đường Bạch Đằng", "HC1-BD", 40_000) with { AreaAxis = OwnArea }, default);
+        // About 10.7 m east of the zone's centre line.
+        var side = new ZoneStreetAxisDto(16.070500m, 108.220050m, 16.071000m, 108.220050m);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, zone.ZoneId, new AddZoneStreetSegmentRequest(side, zone.VersionToken), default);
+
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().UpdateZoneAsync(
+            f.Actor, zone.ZoneId, Edit(one, price: 40_000) with { AreaHalfWidthMeters = 5m }, default));
+        Assert.Equal("zone_area_too_narrow", ex.Code);
+        Assert.Contains("đoạn 1", ex.Message);
+
+        var wide = await f.Service().UpdateZoneAsync(
+            f.Actor, zone.ZoneId, Edit(one, price: 40_000) with { AreaHalfWidthMeters = 12m }, default);
+        Assert.Equal(12m, wide.AreaHalfWidthMeters);
+    }
+
+    [Fact]
+    public async Task A_zone_may_not_be_narrowed_past_a_slot_that_stood_inside_it()
+    {
+        using var f = await Fixture.Create(zoneArea: true);
+        using (var db = f.NewDb())
+        {
+            db.SidewalkSlots.AddRange(
+                // About 10.7 m east of the line along lng 108.22: inside the default 15 m.
+                new SidewalkSlot { slot_id = 110, zone_id = 1, slot_code = "SIDE-110", source = "WARD_DEFINED", slot_status = "AVAILABLE", latitude = 16.050000m, longitude = 108.220100m, width_meters = 2, length_meters = 2 },
+                // About 32 m east: already outside before any change, not held against it.
+                new SidewalkSlot { slot_id = 111, zone_id = 1, slot_code = "FAR-111", source = "WARD_DEFINED", slot_status = "AVAILABLE", latitude = 16.050000m, longitude = 108.220300m, width_meters = 2, length_meters = 2 });
+            await db.SaveChangesAsync();
+        }
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().UpdateZoneAsync(
+            f.Actor, 1, Edit(zone, price: (long)zone.PricePerDay) with { AreaHalfWidthMeters = 8m }, default));
+        Assert.Equal("zone_area_too_narrow", ex.Code);
+        Assert.Contains("SIDE-110", ex.Message);
+        Assert.DoesNotContain("FAR-111", ex.Message);
+
+        var narrower = await f.Service().UpdateZoneAsync(
+            f.Actor, 1, Edit(zone, price: (long)zone.PricePerDay) with { AreaHalfWidthMeters = 12m }, default);
+        Assert.Equal(12m, narrower.AreaHalfWidthMeters);
+    }
+
+    [Fact]
     public async Task A_redrawn_stretch_with_both_ends_in_the_area_but_cutting_across_outside_it_is_rejected()
     {
         // The fixture's zone: north-south along lng 108.22 from 16.045, and an east-west arm at 16.051.
@@ -655,8 +723,9 @@ public sealed class WardConfigurationServiceTests
             f.Actor, 1, acrossId, new UpdateZoneStreetSegmentRequest(far, null, null, two.VersionToken), default));
         Assert.Equal("street_axis_outside_zone_area", ex.Code);
 
-        // Moved within the area: accepted.
-        var shorter = new ZoneStreetAxisDto(16.057500m, 108.219980m, 16.058500m, 108.219980m);
+        // Moved within the area, over its own old line: accepted. (Onto stretch 1's line would be an
+        // overlap with it.)
+        var shorter = new ZoneStreetAxisDto(16.059500m, 108.219980m, 16.060500m, 108.219980m);
         var moved = await f.Service().UpdateZoneStreetSegmentAsync(
             f.Actor, 1, acrossId, new UpdateZoneStreetSegmentRequest(shorter, null, null, two.VersionToken), default);
         Assert.Equal(shorter, moved.StreetSegments![1].Axis);
@@ -898,6 +967,27 @@ public sealed class WardConfigurationServiceTests
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
         var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().DeleteZoneAsync(f.Actor, 1, zone.VersionToken, default));
         Assert.Equal("zone_has_slots", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_zone_held_only_by_a_turned_down_proposal_says_so_when_it_cannot_be_deleted()
+    {
+        using var f = await Fixture.Create();
+        var created = await f.Service().CreateZoneAsync(f.Actor, ZoneRequest("Khu trống", "HC1-KT", 20_000), default);
+        using (var db = f.NewDb())
+        {
+            // Not on the grid (so the grid counts no slot), but it still stands in the zone.
+            db.SidewalkSlots.Add(new SidewalkSlot { slot_id = 120, zone_id = created.ZoneId, slot_code = "PROP-120", source = "VENDOR_PROPOSED", slot_status = "AVAILABLE", proposed_by_registration_id = 1, proposal_review_status = "REJECTED", proposal_photo_url = "p.jpg", latitude = 16.050000m, longitude = 108.220000m, width_meters = 2, length_meters = 2 });
+            await db.SaveChangesAsync();
+        }
+        var zone = await f.Service().GetZoneAsync(f.Actor, created.ZoneId, default);
+        Assert.Equal(0, zone.SlotCount);
+
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().DeleteZoneAsync(f.Actor, created.ZoneId, zone.VersionToken, default));
+
+        Assert.Equal("zone_has_slots", ex.Code);
+        Assert.Contains("1 đề xuất ô của hộ kinh doanh", ex.Message);
+        Assert.DoesNotContain("ô sạp", ex.Message);
     }
 
     [Fact]

@@ -320,7 +320,10 @@ public sealed class WardConfigurationService(
                 .Select(c => (c.ComponentName, c.CalcBasis, c.UnitAmount))
                 .SequenceEqual(request.FeeComponents.Select(c => (c.ComponentName.Trim(), c.CalcBasis, c.UnitAmount)));
 
+            var oldHalfWidth = (double)zone.area_half_width_meters;
             ApplyZoneFields(zone, request);
+            if ((double)zone.area_half_width_meters < oldHalfWidth)
+                await EnsureNarrowerAreaHoldsAsync(zone, oldHalfWidth, ct);
             if (request.RegulationNumber is not null)
                 zone.regulation_ref = ZoneRegulationText.Compose(request.RegulationNumber, request.RegulationIssuedOn!.Value, request.RegulationIssuer!);
 
@@ -340,6 +343,52 @@ public sealed class WardConfigurationService(
         return await GetZoneAsync(actor, zoneId, ct);
     }
 
+    /// <summary>
+    /// A narrower area may not leave behind what the wider one held: every stretch of a zone with a
+    /// centre line of its own stays inside its square, and every slot that stood inside the area
+    /// stays inside it. A slot that was already outside (placed before areas existed) is not held
+    /// against the change.
+    /// </summary>
+    private async Task EnsureNarrowerAreaHoldsAsync(PricingZone zone, double oldHalfWidth, CancellationToken ct)
+    {
+        var halfWidth = (double)zone.area_half_width_meters;
+        var stretches = zone.ZoneStreetSegments.OrderBy(s => s.sort_order).ThenBy(s => s.segment_id).ToList();
+        if (ZoneAreaAxis(zone) is { } own)
+        {
+            for (var n = 0; n < stretches.Count; n++)
+            {
+                var s = stretches[n];
+                foreach (var (lat, lng) in new[] { (s.start_latitude, s.start_longitude), (s.end_latitude, s.end_longitude) })
+                {
+                    var at = GeoMath.StretchOffset((double)own.StartLatitude, (double)own.StartLongitude,
+                        (double)own.EndLatitude, (double)own.EndLongitude, (double)lat, (double)lng);
+                    if (!at.Within(halfWidth))
+                        throw new WardException(400, "zone_area_too_narrow",
+                            $"Không thu hẹp được: đoạn {n + 1} sẽ nằm ngoài vùng khu khi chỉ còn {halfWidth:0.#} m mỗi bên tim. " +
+                            "Vẽ lại hoặc xóa đoạn đó trước.");
+                }
+            }
+        }
+
+        if (stretches.Count == 0) return;
+        bool Inside(double lat, double lng, double width) => stretches.Any(s => GeoMath.StretchOffset(
+            (double)s.start_latitude, (double)s.start_longitude, (double)s.end_latitude, (double)s.end_longitude, lat, lng).Within(width));
+        var slots = await db.SidewalkSlots.AsNoTracking()
+            .Where(s => s.zone_id == zone.zone_id)
+            .Select(s => new { s.slot_code, s.latitude, s.longitude })
+            .ToListAsync(ct);
+        var leftOut = slots
+            .Where(s => Inside((double)s.latitude, (double)s.longitude, oldHalfWidth)
+                        && !Inside((double)s.latitude, (double)s.longitude, halfWidth))
+            .Select(s => s.slot_code)
+            .OrderBy(c => c, StringComparer.Ordinal)
+            .ToList();
+        if (leftOut.Count > 0)
+            throw new WardException(400, "zone_area_too_narrow",
+                $"Không thu hẹp được: {leftOut.Count} ô sẽ nằm ngoài vùng khu khi chỉ còn {halfWidth:0.#} m mỗi bên tim " +
+                $"({string.Join(", ", leftOut.Take(5))}{(leftOut.Count > 5 ? ", …" : "")}). Dời các ô đó vào trước.");
+    }
+
     public async Task DeleteZoneAsync(WardActor actor, int zoneId, string versionToken, CancellationToken ct)
     {
         await Write(async () =>
@@ -348,8 +397,23 @@ public sealed class WardConfigurationService(
                 .SingleOrDefaultAsync(z => z.zone_id == zoneId && z.ward_unit_id == actor.WardId, ct)
                 ?? throw ZoneNotFound();
             EnsureToken(ZoneToken(zone, zone.ZoneFeeComponents), versionToken);
-            if (await db.SidewalkSlots.AnyAsync(s => s.zone_id == zoneId, ct))
-                throw new WardException(400, "zone_has_slots", "Khu vực còn ô sạp, không thể xóa.");
+            // The grid lists only the ward's own slots and approved proposals; a proposal still waiting
+            // or turned down also stands in the zone, so the refusal says how many of each there are.
+            var standing = await db.SidewalkSlots.AsNoTracking()
+                .Where(s => s.zone_id == zoneId)
+                .Select(s => new { Listed = s.source == SlotSources.WardDefined || s.proposal_review_status == ProposalReviewStatuses.Approved })
+                .ToListAsync(ct);
+            if (standing.Count > 0)
+            {
+                var listed = standing.Count(s => s.Listed);
+                var proposals = standing.Count - listed;
+                var parts = new List<string>();
+                if (listed > 0) parts.Add($"{listed} ô sạp");
+                if (proposals > 0) parts.Add($"{proposals} đề xuất ô của hộ kinh doanh đang chờ duyệt hoặc đã bị từ chối");
+                throw new WardException(400, "zone_has_slots",
+                    $"Khu vực còn {string.Join(" và ", parts)}, không thể xóa." +
+                    (proposals > 0 ? " Xem các đề xuất ở mục Hồ sơ vị trí." : ""));
+            }
             if (await db.StreetFeatures.AnyAsync(f => f.zone_id == zoneId, ct))
                 throw new WardException(400, "zone_has_features", "Khu vực còn chướng ngại vật đã khai báo, hãy xóa chúng trước.");
 
@@ -378,7 +442,7 @@ public sealed class WardConfigurationService(
             ZoneStreetAxisDto[] axes = [request.Axis];
             EnsureInsideOwnArea(zone, axes);
             var atHead = zone.ZoneStreetSegments.Count > 0 && JoinsHeadOfZone(zone, axes);
-            EnsureNoOverlap(axes, await WardStretchesAsync(actor, ct), exceptZoneId: null);
+            EnsureNoOverlap(axes, await WardStretchesAsync(actor, ct), exceptSegmentId: null);
 
             var segment = new ZoneStreetSegment
             {
@@ -414,7 +478,7 @@ public sealed class WardConfigurationService(
             EnsureOneLine(request.Axes);
             EnsureInsideOwnArea(zone, request.Axes);
             var atHead = zone.ZoneStreetSegments.Count > 0 && JoinsHeadOfZone(zone, request.Axes);
-            EnsureNoOverlap(request.Axes, await WardStretchesAsync(actor, ct), exceptZoneId: null);
+            EnsureNoOverlap(request.Axes, await WardStretchesAsync(actor, ct), exceptSegmentId: null);
 
             var order = MakeRoomForStretches(zone, request.Axes.Count, atHead);
             var added = request.Axes.Select(axis => new ZoneStreetSegment
@@ -464,7 +528,7 @@ public sealed class WardConfigurationService(
             {
                 EnsureStreetAxis(actor, request.Axis);
                 EnsureInsideZone(zone, request.Axis, segmentId);
-                EnsureNoOverlap([request.Axis], await WardStretchesAsync(actor, ct), exceptZoneId: zone.zone_id);
+                EnsureNoOverlap([request.Axis], await WardStretchesAsync(actor, ct), exceptSegmentId: segmentId);
             }
 
             segment.start_latitude = request.Axis.StartLatitude;
@@ -633,7 +697,7 @@ public sealed class WardConfigurationService(
                     startLat + (endLat - startLat) * t, startLng + (endLng - startLng) * t).Within(halfWidth);
                 if (!inside)
                     throw new WardException(400, "street_axis_outside_zone_area",
-                        $"Đoạn phải nằm trọn trong hình vuông của khu {zone.zone_name} " +
+                        $"Đoạn phải nằm trọn trong hình chữ nhật của khu {zone.zone_name} " +
                         $"(cách tim khu tối đa {halfWidth:0.#} m, trong khoảng giữa hai đầu khu).");
             }
         }
@@ -707,7 +771,7 @@ public sealed class WardConfigurationService(
 
     /// <summary>One stretch of one of the ward's zones, numbered as the zone lists it (from 1).</summary>
     private sealed record WardStretch(
-        int ZoneId, string ZoneName, int Number,
+        int ZoneId, int SegmentId, string ZoneName, int Number,
         double StartLat, double StartLng, double EndLat, double EndLng, double HalfWidthMeters);
 
     private async Task<List<WardStretch>> WardStretchesAsync(WardActor actor, CancellationToken ct)
@@ -724,7 +788,7 @@ public sealed class WardConfigurationService(
             .GroupBy(r => r.zone_id)
             .SelectMany(zone => zone.OrderBy(r => r.sort_order).ThenBy(r => r.segment_id)
                 .Select((r, i) => new WardStretch(
-                    r.zone_id, r.zone_name, i + 1,
+                    r.zone_id, r.segment_id, r.zone_name, i + 1,
                     (double)r.start_latitude, (double)r.start_longitude, (double)r.end_latitude, (double)r.end_longitude,
                     (double)r.area_half_width_meters)))
             .ToList();
@@ -739,18 +803,19 @@ public sealed class WardConfigurationService(
     /// <summary>
     /// A new line may not lie along a stretch of the ward: some point of one of its pieces (every few
     /// metres) falls between the ends of a stretch, within its zone's half width, while the piece runs
-    /// the same way. A piece that crosses a stretch, or runs on from its end, is fine. Stretches of
-    /// <paramref name="exceptZoneId"/> are left out (the zone being redrawn).
+    /// the same way. A piece that crosses a stretch, or runs on from its end, is fine. Only the
+    /// stretch being redrawn (<paramref name="exceptSegmentId"/>) is left out: the zone's other
+    /// stretches count, so a redraw cannot lay one stretch over another of the same zone.
     /// </summary>
     private static void EnsureNoOverlap(
-        IReadOnlyList<ZoneStreetAxisDto> axes, IReadOnlyList<WardStretch> stretches, int? exceptZoneId)
+        IReadOnlyList<ZoneStreetAxisDto> axes, IReadOnlyList<WardStretch> stretches, int? exceptSegmentId)
     {
         foreach (var axis in axes)
         {
             double aLat = (double)axis.StartLatitude, aLng = (double)axis.StartLongitude;
             double bLat = (double)axis.EndLatitude, bLng = (double)axis.EndLongitude;
             var steps = Math.Max(1, (int)Math.Ceiling(GeoMath.DistanceMeters(aLat, aLng, bLat, bLng) / InsideStepMeters));
-            foreach (var s in stretches.Where(s => s.ZoneId != exceptZoneId))
+            foreach (var s in stretches.Where(s => s.SegmentId != exceptSegmentId))
             {
                 var from = GeoMath.StretchOffset(s.StartLat, s.StartLng, s.EndLat, s.EndLng, aLat, aLng);
                 var to = GeoMath.StretchOffset(s.StartLat, s.StartLng, s.EndLat, s.EndLng, bLat, bLng);
