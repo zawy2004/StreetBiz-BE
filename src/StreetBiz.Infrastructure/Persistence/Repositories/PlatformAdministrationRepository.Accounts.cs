@@ -183,7 +183,9 @@ public sealed partial class PlatformAdministrationRepository
             user.UserSessions.Count(session => session.revoked_at == null),
             user.Vendor == null
                 ? 0
-                : user.Vendor.BusinessRegistrations.Sum(registration => registration.Storefronts.Count));
+                // A flat count: Sum(r => r.Storefronts.Count) nests an aggregate in an aggregate,
+                // which SQL Server rejects (error 130) though SQLite accepts it.
+                : user.Vendor.BusinessRegistrations.SelectMany(registration => registration.Storefronts).Count());
 
     private static string EscapeLike(string value) =>
         value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[");

@@ -97,7 +97,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
                     Type = "bad_request",
                     Detail = badRequest.StatusCode == StatusCodes.Status413PayloadTooLarge
                         ? EvidenceFiles.TooLarge
-                        : "The request could not be read.",
+                        : "Không đọc được yêu cầu. Vui lòng thử lại.",
                 });
                 return true;
 
@@ -107,7 +107,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
                 {
                     Status = StatusCodes.Status500InternalServerError,
                     Title = "server_error",
-                    Detail = "An unexpected error occurred.",
+                    Detail = "Hệ thống đang bận. Vui lòng thử lại sau.",
                 });
                 return true;
         }
