@@ -51,6 +51,17 @@ public partial class PricingZone
 
     public decimal area_half_width_meters { get; set; }
 
+    /// <summary>The zone's own centre line (start to end). Its area is this line plus or minus
+    /// area_half_width_meters; every stretch added later lies inside it. Null on a zone made before
+    /// it existed: that zone's area is drawn from its stretches.</summary>
+    public decimal? area_start_latitude { get; set; }
+
+    public decimal? area_start_longitude { get; set; }
+
+    public decimal? area_end_latitude { get; set; }
+
+    public decimal? area_end_longitude { get; set; }
+
     public virtual AdministrativeUnit? AdministrativeUnit { get; set; }
 
     public virtual ICollection<SidewalkSlot> SidewalkSlots { get; set; } = new List<SidewalkSlot>();

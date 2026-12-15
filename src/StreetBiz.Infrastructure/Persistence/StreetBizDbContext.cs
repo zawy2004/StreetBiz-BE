@@ -919,6 +919,10 @@ public partial class StreetBizDbContext : DbContext
             entity.Property(e => e.price_per_month).HasColumnType("decimal(18, 0)");
             entity.Property(e => e.quarter_discount_percent).HasColumnType("decimal(5, 2)");
             entity.Property(e => e.area_half_width_meters).HasColumnType("decimal(4, 1)").HasDefaultValue(15m);
+            entity.Property(e => e.area_start_latitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.area_start_longitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.area_end_latitude).HasColumnType("decimal(9, 6)");
+            entity.Property(e => e.area_end_longitude).HasColumnType("decimal(9, 6)");
             entity.Property(e => e.price_display_unit).HasMaxLength(10).HasDefaultValue("DAY");
             entity.Property(e => e.rental_mode).HasMaxLength(10).HasDefaultValue("STANDARD");
             entity.Property(e => e.regulation_ref).HasMaxLength(120);

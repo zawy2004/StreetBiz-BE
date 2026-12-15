@@ -1066,6 +1066,18 @@ CREATE TABLE PricingZones (
     -- How far either side of a street centre line (ZoneStreetSegments) the zone's area reaches:
     -- a slot may only be placed inside it. Wide boulevards need more than a narrow street.
     area_half_width_meters DECIMAL(4,1) NOT NULL DEFAULT 15,
+    -- The zone's own centre line (start -> end): its area is this line +/- area_half_width_meters and
+    -- every stretch added later lies inside it. NULL (all four) on a zone made before it existed:
+    -- that zone's area is drawn from its stretches.
+    area_start_latitude  DECIMAL(9,6)   NULL,
+    area_start_longitude DECIMAL(9,6)   NULL,
+    area_end_latitude    DECIMAL(9,6)   NULL,
+    area_end_longitude   DECIMAL(9,6)   NULL,
+    CONSTRAINT CK_PricingZones_AreaAxisAllOrNone CHECK (
+        (area_start_latitude IS NULL AND area_start_longitude IS NULL
+            AND area_end_latitude IS NULL AND area_end_longitude IS NULL)
+        OR (area_start_latitude IS NOT NULL AND area_start_longitude IS NOT NULL
+            AND area_end_latitude IS NOT NULL AND area_end_longitude IS NOT NULL)),
     CONSTRAINT CK_PricingZones_AreaHalfWidth
         CHECK (area_half_width_meters BETWEEN 5 AND 40),
     CONSTRAINT UQ_PricingZones_NamePerWard
