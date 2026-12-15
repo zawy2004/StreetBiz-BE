@@ -272,6 +272,9 @@ public sealed class WardConfigurationServiceTests
     private static readonly ZoneStreetAxisDto NorthAxis = new(16.060000m, 108.219950m, 16.061000m, 108.219950m);
     // The other side of StreetAxis's street, about 3 m across: inside its area.
     private static readonly ZoneStreetAxisDto AcrossAxis = new(16.057200m, 108.219980m, 16.058800m, 108.219980m);
+    // Run on from StreetAxis: OnFromEnd starts where it ends, OnFromStart finishes where it starts.
+    private static readonly ZoneStreetAxisDto OnFromEnd = new(16.059000m, 108.219950m, 16.061000m, 108.219950m);
+    private static readonly ZoneStreetAxisDto OnFromStart = new(16.055000m, 108.219950m, 16.057000m, 108.219950m);
 
     [Fact]
     public async Task A_street_stretch_is_added_returned_and_audited()
@@ -295,13 +298,13 @@ public sealed class WardConfigurationServiceTests
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
         var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
-        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(AcrossAxis, one.VersionToken), default);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(OnFromEnd, one.VersionToken), default);
 
-        Assert.Equal([StreetAxis, AcrossAxis], two.StreetSegments!.Select(s => s.Axis));
+        Assert.Equal([StreetAxis, OnFromEnd], two.StreetSegments!.Select(s => s.Axis));
 
         var removed = await f.Service().DeleteZoneStreetSegmentAsync(f.Actor, 1, two.StreetSegments![0].SegmentId, two.VersionToken, default);
 
-        Assert.Equal(AcrossAxis, Assert.Single(removed.StreetSegments!).Axis);
+        Assert.Equal(OnFromEnd, Assert.Single(removed.StreetSegments!).Axis);
         Assert.Equal(1, await f.AuditCount("ZONE_STREET_SEGMENT_DELETED"));
     }
 
@@ -350,47 +353,143 @@ public sealed class WardConfigurationServiceTests
         Assert.Equal("street_axis_outside_boundary", ex.Code);
     }
 
+    // A zone made with a centre line of its own: its area exists before it has a stretch.
+    private static readonly ZoneStreetAxisDto OwnArea = new(16.070000m, 108.219950m, 16.072000m, 108.219950m);
+
     [Fact]
-    public async Task A_new_stretch_must_lie_inside_the_zone_s_area()
+    public async Task A_zone_made_with_a_centre_line_has_its_area_at_once_and_no_stretch()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().CreateZoneAsync(
+            f.Actor, ZoneRequest("Đường Bạch Đằng", "HC1-BD", 40_000) with { AreaAxis = OwnArea }, default);
+
+        Assert.Equal(OwnArea, zone.AreaAxis);
+        Assert.Empty(zone.StreetSegments!);
+        // Zones made without one keep none.
+        var old = await f.Service().CreateZoneAsync(f.Actor, ZoneRequest("Đường Lê Duẩn", "HC1-LD", 40_000), default);
+        Assert.Null(old.AreaAxis);
+    }
+
+    [Fact]
+    public async Task A_zone_s_centre_line_must_be_a_real_line_inside_the_ward()
+    {
+        using var f = await Fixture.Create();
+        var tooShort = new ZoneStreetAxisDto(16.070000m, 108.219950m, 16.070020m, 108.219950m);
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().CreateZoneAsync(
+            f.Actor, ZoneRequest("Đường Bạch Đằng", "HC1-BD", 40_000) with { AreaAxis = tooShort }, default));
+        Assert.Equal("street_axis_length", ex.Code);
+    }
+
+    [Fact]
+    public async Task Stretches_of_a_zone_with_its_own_area_go_only_inside_it()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().CreateZoneAsync(
+            f.Actor, ZoneRequest("Đường Bạch Đằng", "HC1-BD", 40_000) with { AreaAxis = OwnArea }, default);
+        async Task<string> Code(ZoneStreetAxisDto axis) =>
+            (await Assert.ThrowsAsync<WardException>(() => f.Service().AddZoneStreetSegmentAsync(
+                f.Actor, zone.ZoneId, new AddZoneStreetSegmentRequest(axis, zone.VersionToken), default))).Code;
+
+        // Past the zone's end, and off to the side beyond its half width.
+        Assert.Equal("street_axis_outside_zone_area", await Code(new ZoneStreetAxisDto(16.071500m, 108.219950m, 16.074000m, 108.219950m)));
+        Assert.Equal("street_axis_outside_zone_area", await Code(new ZoneStreetAxisDto(16.070200m, 108.220400m, 16.071000m, 108.220400m)));
+
+        // Anywhere inside it is taken, whether or not it touches an end of the zone, and a line of
+        // several pieces too.
+        var inside = new ZoneStreetAxisDto(16.070500m, 108.219950m, 16.071000m, 108.219950m);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, zone.ZoneId, new AddZoneStreetSegmentRequest(inside, zone.VersionToken), default);
+        Assert.Equal([inside], one.StreetSegments!.Select(s => s.Axis));
+        var more = await f.Service().AddZoneStreetSegmentsAsync(f.Actor, zone.ZoneId, new AddZoneStreetSegmentsRequest(
+            [new ZoneStreetAxisDto(16.071000m, 108.219950m, 16.071500m, 108.219950m)], one.VersionToken), default);
+        Assert.Equal(2, more.StreetSegments!.Count);
+        // The zone's area is unchanged by them.
+        Assert.Equal(OwnArea, more.AreaAxis);
+    }
+
+    [Fact]
+    public async Task A_new_stretch_goes_anywhere_on_the_street_but_not_along_a_stretch_of_the_zone()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        async Task<string> Code(ZoneStreetAxisDto axis) =>
+            (await Assert.ThrowsAsync<WardException>(() => f.Service().AddZoneStreetSegmentAsync(
+                f.Actor, 1, new AddZoneStreetSegmentRequest(axis, one.VersionToken), default))).Code;
+
+        // Beside the stretch, running the same way.
+        Assert.Equal("street_axis_overlap", await Code(AcrossAxis));
+        // Starting inside it and running on past its end.
+        Assert.Equal("street_axis_overlap", await Code(new ZoneStreetAxisDto(16.058500m, 108.219950m, 16.072000m, 108.219950m)));
+        // From its end, back along it.
+        Assert.Equal("street_axis_overlap", await Code(new ZoneStreetAxisDto(16.059000m, 108.219950m, 16.058000m, 108.219950m)));
+
+        // A gap of some 110 m from its end: a stretch of its own, behind the first.
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(NorthAxis, one.VersionToken), default);
+        Assert.Equal([StreetAxis, NorthAxis], two.StreetSegments!.Select(s => s.Axis));
+    }
+
+    [Fact]
+    public async Task A_stretch_that_starts_at_the_zone_s_end_follows_the_others()
     {
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
         var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
 
-        // About 1 km north of the first stretch: another street.
-        var far = new ZoneStreetAxisDto(16.070000m, 108.219950m, 16.072000m, 108.219950m);
-        var ex = await Assert.ThrowsAsync<WardException>(() =>
-            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(far, one.VersionToken), default));
-        Assert.Equal("street_axis_outside_zone_area", ex.Code);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(OnFromEnd, one.VersionToken), default);
 
-        // Starting inside the area is not enough: the rest of it runs out past the end.
-        var carriedOn = new ZoneStreetAxisDto(16.058500m, 108.219950m, 16.072000m, 108.219950m);
-        ex = await Assert.ThrowsAsync<WardException>(() =>
-            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(carriedOn, one.VersionToken), default));
-        Assert.Equal("street_axis_outside_zone_area", ex.Code);
-
-        // Just past the end, close by: still outside.
-        ex = await Assert.ThrowsAsync<WardException>(() =>
-            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(NorthAxis, one.VersionToken), default));
-        Assert.Equal("street_axis_outside_zone_area", ex.Code);
-
-        // Wholly inside: accepted.
-        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(AcrossAxis, one.VersionToken), default);
-        Assert.Equal(2, two.StreetSegments!.Count);
+        Assert.Equal([StreetAxis, OnFromEnd], two.StreetSegments!.Select(s => s.Axis));
     }
 
     [Fact]
-    public async Task A_stretch_with_both_ends_in_the_area_but_cutting_across_outside_it_is_rejected()
+    public async Task A_stretch_that_finishes_at_the_zone_s_start_goes_in_front_of_the_others()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(OnFromEnd, one.VersionToken), default);
+
+        var saved = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(OnFromStart, two.VersionToken), default);
+
+        Assert.Equal([OnFromStart, StreetAxis, OnFromEnd], saved.StreetSegments!.Select(s => s.Axis));
+    }
+
+    [Fact]
+    public async Task A_stretch_may_not_lie_along_a_stretch_of_another_zone_of_the_ward()
+    {
+        using var f = await Fixture.Create();
+        using (var db = f.NewDb())
+        {
+            db.PricingZones.Add(new PricingZone { zone_id = 3, ward_unit_id = 1, zone_name = "Khu bên cạnh", zone_code = "HC1-B", price_per_day = 20_000, regulation_ref = "QĐ 1/QĐ-UBND", created_by = 1 });
+            db.ZoneStreetSegments.Add(new ZoneStreetSegment { zone_id = 3, start_latitude = 16.057000m, start_longitude = 108.219950m, end_latitude = 16.059000m, end_longitude = 108.219950m, sort_order = 1 });
+            await db.SaveChangesAsync();
+        }
+        var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+
+        // A first stretch for zone 1 on the same street: it would lie along the other zone's.
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().AddZoneStreetSegmentAsync(
+            f.Actor, 1, new AddZoneStreetSegmentRequest(AcrossAxis, zone.VersionToken), default));
+        Assert.Equal("street_axis_overlap", ex.Code);
+        Assert.Contains("Khu bên cạnh", ex.Message);
+
+        // Crossing it is fine, and so is running on past its end.
+        var cross = new ZoneStreetAxisDto(16.058000m, 108.219500m, 16.058000m, 108.220400m);
+        var crossed = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(cross, zone.VersionToken), default);
+        Assert.Single(crossed.StreetSegments!);
+    }
+
+    [Fact]
+    public async Task A_redrawn_stretch_with_both_ends_in_the_area_but_cutting_across_outside_it_is_rejected()
     {
         // The fixture's zone: north-south along lng 108.22 from 16.045, and an east-west arm at 16.051.
         using var f = await Fixture.Create(zoneArea: true);
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
+        var armId = zone.StreetSegments![2].SegmentId;
 
         // From the south end of the street to the end of the arm: both ends inside, the middle
         // some 80 m off the street.
         var shortcut = new ZoneStreetAxisDto(16.045000m, 108.220000m, 16.051000m, 108.221500m);
         var ex = await Assert.ThrowsAsync<WardException>(() =>
-            f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(shortcut, zone.VersionToken), default));
+            f.Service().UpdateZoneStreetSegmentAsync(f.Actor, 1, armId, new UpdateZoneStreetSegmentRequest(shortcut, null, null, zone.VersionToken), default));
         Assert.Equal("street_axis_outside_zone_area", ex.Code);
     }
 
@@ -437,13 +536,13 @@ public sealed class WardConfigurationServiceTests
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
         var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
-        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(AcrossAxis, one.VersionToken), default);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(OnFromEnd, one.VersionToken), default);
         var firstId = two.StreetSegments![0].SegmentId;
 
         var saved = await f.Service().SplitZoneStreetSegmentAsync(f.Actor, 1, firstId,
             new SplitZoneStreetSegmentRequest([new ZoneStreetPieceDto(SouthHalf, 4, 5), new ZoneStreetPieceDto(NorthHalf, 6, null)], two.VersionToken), default);
 
-        Assert.Equal([SouthHalf, NorthHalf, AcrossAxis], saved.StreetSegments!.Select(s => s.Axis));
+        Assert.Equal([SouthHalf, NorthHalf, OnFromEnd], saved.StreetSegments!.Select(s => s.Axis));
         Assert.Equal(firstId, saved.StreetSegments![0].SegmentId);
         Assert.Equal([4, 6, null], saved.StreetSegments!.Select(s => s.PlannedSlotsA));
         Assert.Equal([5, null, null], saved.StreetSegments!.Select(s => s.PlannedSlotsB));
@@ -500,21 +599,31 @@ public sealed class WardConfigurationServiceTests
     }
 
     [Fact]
-    public async Task A_zone_with_an_area_takes_a_line_only_inside_it_and_saves_none_of_it_otherwise()
+    public async Task A_line_added_to_a_zone_must_run_on_from_it_and_saves_none_of_it_otherwise()
     {
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
         var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
-        var outward = new ZoneStreetAxisDto(16.058800m, 108.219980m, 16.061000m, 108.219980m);
+        // From the end 12 m east, then back south alongside the first stretch.
+        var back = new ZoneStreetAxisDto[]
+        {
+            new(16.059000m, 108.219950m, 16.059000m, 108.220062m),
+            new(16.059000m, 108.220062m, 16.058000m, 108.220062m),
+        };
 
         var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().AddZoneStreetSegmentsAsync(
-            f.Actor, 1, new AddZoneStreetSegmentsRequest([AcrossAxis, outward], one.VersionToken), default));
-        Assert.Equal("street_axis_outside_zone_area", ex.Code);
+            f.Actor, 1, new AddZoneStreetSegmentsRequest(back, one.VersionToken), default));
+        Assert.Equal("street_axis_overlap", ex.Code);
         Assert.Single((await f.Service().GetZoneAsync(f.Actor, 1, default)).StreetSegments!);
 
-        var inside = new ZoneStreetAxisDto(16.057200m, 108.219920m, 16.058000m, 108.219920m);
+        // A line that bends away from it, in one piece after another: all saved.
+        var onward = new ZoneStreetAxisDto[]
+        {
+            OnFromEnd,
+            new(16.061000m, 108.219950m, 16.061000m, 108.220500m),
+        };
         var saved = await f.Service().AddZoneStreetSegmentsAsync(
-            f.Actor, 1, new AddZoneStreetSegmentsRequest([AcrossAxis, inside], one.VersionToken), default);
+            f.Actor, 1, new AddZoneStreetSegmentsRequest(onward, one.VersionToken), default);
         Assert.Equal(3, saved.StreetSegments!.Count);
     }
 
@@ -538,7 +647,7 @@ public sealed class WardConfigurationServiceTests
         using var f = await Fixture.Create();
         var zone = await f.Service().GetZoneAsync(f.Actor, 1, default);
         var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
-        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(AcrossAxis, one.VersionToken), default);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, 1, new AddZoneStreetSegmentRequest(OnFromEnd, one.VersionToken), default);
         var far = new ZoneStreetAxisDto(16.070000m, 108.219950m, 16.072000m, 108.219950m);
         var acrossId = two.StreetSegments![1].SegmentId;
 

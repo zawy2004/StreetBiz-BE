@@ -81,7 +81,10 @@ public sealed record WardZoneDto(
     decimal? QuarterDiscountPercent = null,
     IReadOnlyList<ZoneStreetSegmentDto>? StreetSegments = null,
     string? FeeLegalBasis = null,
-    decimal AreaHalfWidthMeters = ZoneLimits.DefaultAreaHalfWidthMeters);
+    decimal AreaHalfWidthMeters = ZoneLimits.DefaultAreaHalfWidthMeters,
+    /// <summary>The zone's own centre line: its area, drawn as soon as the zone exists. Null on a
+    /// zone made before it existed.</summary>
+    ZoneStreetAxisDto? AreaAxis = null);
 
 /// <summary>A street's centre line, start to end. Side A of the slot plan is on the left of
 /// start -> end. Slots and features stay stored as plain coordinates; this is only the frame the
@@ -154,7 +157,10 @@ public sealed record UpsertZoneRequest(
     string? FeeLegalBasis = null,
     /// <summary>How far either side of the zone's centre lines a slot may stand. Null keeps what
     /// is stored (the default on a new zone).</summary>
-    decimal? AreaHalfWidthMeters = null);
+    decimal? AreaHalfWidthMeters = null,
+    /// <summary>A new zone's own centre line, the two points picked on the map. Its area is this
+    /// line plus or minus the half width, and its stretches lie inside it. Used on create only.</summary>
+    ZoneStreetAxisDto? AreaAxis = null);
 
 /// <summary>The pricing fields default to "unchanged" so older clients that only send a day
 /// price keep previewing exactly what they did before.</summary>
