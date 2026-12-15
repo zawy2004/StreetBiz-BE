@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
@@ -26,6 +27,20 @@ public sealed class PlatformAccountRepositoryTests
 
         Assert.Equal(new[] { VendorUser, CustomerUser }, page.Items.Select(row => row.UserId).Order().ToArray());
         Assert.Equal(2, page.TotalCount);
+    }
+
+    [Fact]
+    public async Task The_list_counts_storefronts_without_nesting_one_aggregate_in_another()
+    {
+        using var f = await Fixture.Create();
+
+        var page = await f.Repository.ListAccountsAsync(null, null, null, 1, 50, default);
+
+        Assert.Equal(1, page.Items.Single(row => row.UserId == VendorUser).StorefrontCount);
+        Assert.Equal(0, page.Items.Single(row => row.UserId == CustomerUser).StorefrontCount);
+        // SQL Server refuses SUM over a subquery (error 130); SQLite would let it through unseen.
+        Assert.DoesNotContain(f.Sql, sql => System.Text.RegularExpressions.Regex.IsMatch(
+            sql, @"(SUM|COUNT|MAX|MIN|AVG)\(\(\s*SELECT", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
     }
 
     [Fact]
@@ -273,13 +288,17 @@ public sealed class PlatformAccountRepositoryTests
     {
         private readonly SqliteConnection connection = new("Data Source=:memory:");
         public TestContext Db { get; private set; } = null!;
+        public List<string> Sql { get; } = [];
         public PlatformAdministrationRepository Repository { get; private set; } = null!;
 
         public static async Task<Fixture> Create()
         {
             var f = new Fixture();
             await f.connection.OpenAsync();
-            f.Db = new TestContext(new DbContextOptionsBuilder<StreetBizDbContext>().UseSqlite(f.connection).Options);
+            f.Db = new TestContext(new DbContextOptionsBuilder<StreetBizDbContext>()
+                .UseSqlite(f.connection)
+                .LogTo(f.Sql.Add, [RelationalEventId.CommandExecuted])
+                .Options);
             await f.Db.Database.EnsureCreatedAsync();
             f.Repository = new PlatformAdministrationRepository(f.Db, TimeProvider.System);
             f.Db.Roles.AddRange(
