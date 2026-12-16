@@ -375,6 +375,8 @@ echo "alias dc='docker compose -f /opt/streetbiz/docker-compose.prod.yml'" >> ~/
 |---|---|
 | Xem trạng thái | `dc ps` |
 | Xem log API | `dc logs -f --tail 200 api` |
+| Xem lỗi API của các ngày trước (còn lại qua mỗi lần deploy, giữ 30 ngày) | `dc exec api ls -l /app/logs` rồi `dc exec api tail -n 200 /app/logs/api-20261216.log` |
+| Tìm request trả lỗi 5xx | `dc exec api sh -c 'grep -h "responded 5" /app/logs/api-*.log \| tail -50'` |
 | Xem log Caddy (HTTPS) | `dc logs --tail 100 caddy` |
 | Khởi động lại API (sau khi sửa `api.env`) | `dc up -d api` |
 | Kiểm tra sức khoẻ | `curl https://<API_DOMAIN>/health` |
