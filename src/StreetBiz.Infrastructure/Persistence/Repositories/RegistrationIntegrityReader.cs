@@ -69,6 +69,9 @@ public sealed class RegistrationIntegrityReader(StreetBizDbContext db) : IRegist
             var neighbours = await db.BusinessRegistrations.AsNoTracking()
                 .Where(r => r.ward_unit_id == wardId && r.vendor_id != vendorId && r.declared_address != null
                     && LiveRegistration.Contains(r.registration_status))
+                // Newest first, like the same-CCCD list, so the first MaxRelated are always the same.
+                .OrderByDescending(r => r.created_at)
+                .ThenByDescending(r => r.registration_id)
                 .Select(r => new
                 {
                     r.registration_id, r.display_name, r.ward_unit_id, r.registration_status, r.declared_address,
@@ -101,6 +104,8 @@ public sealed class RegistrationIntegrityReader(StreetBizDbContext db) : IRegist
                     && a.registration.vendor_id != vendorId
                     && (OpenApplication.Contains(a.application_status)
                         || a.application_status == ApplicationStatuses.Approved))
+                .OrderByDescending(a => a.created_at)
+                .ThenByDescending(a => a.application_id)
                 .Take(MaxRelated)
                 .Select(a => new Candidate(
                     a.registration_id,

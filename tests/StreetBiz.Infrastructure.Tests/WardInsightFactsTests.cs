@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Infrastructure.Persistence;
@@ -182,8 +183,13 @@ public sealed class WardInsightFactsTests
 
         public WardReportRepository Reports() => new(new TestContext(Options()));
 
+        // A Take without an OrderBy picks whichever rows the database hands back first, so the
+        // "first N" a ward officer sees could change from one look to the next: fail on it here.
         private DbContextOptions<StreetBizDbContext> Options() =>
-            new DbContextOptionsBuilder<StreetBizDbContext>().UseSqlite(Connection).Options;
+            new DbContextOptionsBuilder<StreetBizDbContext>()
+                .UseSqlite(Connection)
+                .ConfigureWarnings(w => w.Throw(CoreEventId.RowLimitingOperationWithoutOrderByWarning))
+                .Options;
 
         public static async Task<Fixture> Create()
         {
