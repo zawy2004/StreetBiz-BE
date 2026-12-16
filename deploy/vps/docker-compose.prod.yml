@@ -49,10 +49,23 @@ services:
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       # The app's own least-privilege login (created by init-db.sh), never sa.
       STREETBIZ_DB_CONNECTION: "Server=sqlserver,1433;Database=StreetBizDB;User Id=${DB_APP_USER:-streetbiz_app};Password=${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env};Encrypt=True;TrustServerCertificate=True;MultipleActiveResultSets=True"
+      # Warnings and errors (5xx requests included) also go to a file on the api-logs volume: the
+      # container log above is lost on every deploy, these files are not. One file a day, 20 MB at
+      # most, 30 days kept (~600 MB worst case). Read them with `ls` / `tail` in the api container,
+      # see docs/deploy-vps.md. Console (Serilog:WriteTo:0) stays as it is in appsettings.json.
+      Serilog__WriteTo__1__Name: File
+      Serilog__WriteTo__1__Args__path: /app/logs/api-.log
+      Serilog__WriteTo__1__Args__restrictedToMinimumLevel: Warning
+      Serilog__WriteTo__1__Args__rollingInterval: Day
+      Serilog__WriteTo__1__Args__fileSizeLimitBytes: "20971520"
+      Serilog__WriteTo__1__Args__rollOnFileSizeLimit: "true"
+      Serilog__WriteTo__1__Args__retainedFileCountLimit: "30"
+      Serilog__WriteTo__1__Args__shared: "true"
     # Uploads (menu photos, slot photos, KYC and evidence files) on a named volume, so they
     # survive every deploy and restart.
     volumes:
       - uploads:/app/App_Data/uploads
+      - api-logs:/app/logs
     depends_on:
       sqlserver:
         condition: service_healthy
@@ -87,5 +100,6 @@ networks:
 volumes:
   sqlserver-data:
   uploads:
+  api-logs:
   caddy-data:
   caddy-config:
