@@ -119,6 +119,9 @@ public sealed class PublicOutputCachePolicy(TimeSpan duration, params string[] t
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
 public sealed class EvictsPublicCacheAttribute(string tag) : Attribute, IAsyncActionFilter
 {
+    /// <summary>The output-cache tag evicted after a successful write.</summary>
+    public string Tag => tag;
+
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var executed = await next();

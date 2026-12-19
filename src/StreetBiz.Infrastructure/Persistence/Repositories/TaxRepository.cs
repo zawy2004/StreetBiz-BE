@@ -129,6 +129,35 @@ public sealed class TaxRepository(StreetBizDbContext db) : ITaxRepository
         return (owner ?? "Hộ kinh doanh", names.Count == 0 ? null : string.Join(" · ", names));
     }
 
+    public async Task<DateOnly?> GetBusinessStartAsync(long vendorId, CancellationToken cancellationToken) =>
+        (await GetBusinessStartsAsync([vendorId], cancellationToken)).TryGetValue(vendorId, out var start) ? start : null;
+
+    public async Task<IReadOnlyDictionary<long, DateOnly>> GetBusinessStartsAsync(
+        IReadOnlyCollection<long> vendorIds, CancellationToken cancellationToken)
+    {
+        if (vendorIds.Count == 0)
+        {
+            return new Dictionary<long, DateOnly>();
+        }
+
+        var rows = await db.BusinessRegistrations.AsNoTracking()
+            // Approved at some point: a household that has since suspended or stopped still traded.
+            .Where(row => vendorIds.Contains(row.vendor_id) && (row.registration_status == RegistrationStatuses.Approved ||
+                row.registration_status == RegistrationStatuses.Suspended || row.registration_status == RegistrationStatuses.Terminated))
+            .Select(row => new { row.vendor_id, row.existing_certificate_issued_on, row.certificate_issued_at, row.reviewed_at })
+            .ToListAsync(cancellationToken);
+        return rows
+            .Select(row => (row.vendor_id, Start: row.existing_certificate_issued_on
+                ?? (row.certificate_issued_at ?? row.reviewed_at) switch
+                {
+                    { } at => BusinessCalendar.DateOf(at),
+                    null => (DateOnly?)null,
+                }))
+            .Where(row => row.Start is not null)
+            .GroupBy(row => row.vendor_id)
+            .ToDictionary(group => group.Key, group => group.Min(row => row.Start!.Value));
+    }
+
     public async Task<VendorTaxProfileRow?> GetProfileAsync(long vendorId, CancellationToken cancellationToken)
     {
         var profile = await db.VendorTaxProfiles.AsNoTracking()
