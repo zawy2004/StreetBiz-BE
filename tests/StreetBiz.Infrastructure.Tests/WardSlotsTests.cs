@@ -116,10 +116,25 @@ public sealed class WardSlotsTests
         Assert.Single(await f.Db.AuditLogs.ToListAsync());
     }
 
+    [Fact]
+    public async Task An_instalment_not_yet_due_goes_with_the_contract_and_does_not_block()
+    {
+        using var f = await Fixture.Create();
+        (await f.Db.FeeScheduleItems.SingleAsync()).item_status = "PENDING";
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.GetAsync(f.Actor, "transfers", 1, default);
+
+        Assert.Equal(0m, result.Outstanding);
+        Assert.Contains("APPROVE", result.Actions);
+        await f.Service.DecideAsync(f.Actor, "transfers", 1, new("APPROVE", "Đủ điều kiện", "ACCEPTED_BY_RECEIVER"), default);
+        Assert.Equal(11, (await f.Db.RentalContracts.AsNoTracking().SingleAsync()).vendor_id);
+        Assert.Equal("PENDING", (await f.Db.FeeScheduleItems.AsNoTracking().SingleAsync()).item_status);
+    }
+
     [Theory]
-    [InlineData("PENDING")]
     [InlineData("OVERDUE")]
-    public async Task Unpaid_fee_blocks_transfer(string status)
+    public async Task Overdue_fee_blocks_transfer(string status)
     {
         using var f = await Fixture.Create();
         (await f.Db.FeeScheduleItems.SingleAsync()).item_status = status;
@@ -230,6 +245,38 @@ public sealed class WardSlotsTests
         var result = await f.Service.GetAsync(f.Actor, "transfers", 1, default);
         Assert.Equal(10m, result.Outstanding);
         Assert.DoesNotContain("APPROVE", result.Actions);
+    }
+
+    [Fact]
+    public async Task A_former_tenants_unpaid_fine_on_the_slot_does_not_block_the_sender()
+    {
+        using var f = await Fixture.Create();
+        f.Db.ViolationTypes.Add(new ViolationType { violation_type_code = "TEST", description = "Test", is_active = true });
+        f.Db.PenaltyFeeSchedules.Add(new PenaltyFeeSchedule
+        {
+            penalty_schedule_id = 1, ward_unit_id = 1, violation_type = "TEST", penalty_amount = 10, created_by = 1,
+        });
+        // Vendor 12 rented this slot before; its fine is its own.
+        f.Db.UserAccounts.Add(new UserAccount
+        {
+            user_id = 12, phone_number = "0900000012", password_hash = "test-only", full_name = "User 12",
+            role_code = "VENDOR", ward_unit_id = 1, account_status = "ACTIVE",
+        });
+        f.Db.Vendors.Add(new Vendor { vendor_id = 12, user_id = 12 });
+        f.Db.Violations.Add(new Violation
+        {
+            violation_id = 1, slot_id = 2, vendor_id = 12, violation_type = "TEST", recorded_by = 1, source = "ON_SITE",
+        });
+        f.Db.Penalties.Add(new Penalty
+        {
+            penalty_id = 1, violation_id = 1, penalty_schedule_id = 1, amount = 10, penalty_status = "UNPAID",
+        });
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.GetAsync(f.Actor, "transfers", 1, default);
+
+        Assert.Equal(0m, result.Outstanding);
+        Assert.Contains("APPROVE", result.Actions);
     }
 
     [Fact]
