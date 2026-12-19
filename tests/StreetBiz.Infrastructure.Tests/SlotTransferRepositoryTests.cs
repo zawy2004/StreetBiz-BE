@@ -65,6 +65,17 @@ public sealed class SlotTransferRepositoryTests
         Assert.Empty(await repository.ListByVendorAsync(12, TransferDirections.Outgoing, default));
     }
 
+    [Theory]
+    [InlineData("0900000011")]
+    [InlineData("+84900000011")]
+    [InlineData(" 0900000011 ")]
+    public async Task The_receiver_is_found_by_phone_in_either_national_or_plus84_form(string typed)
+    {
+        using var f = await Fixture.Create();
+
+        Assert.Equal(Receiver, await new VendorRepository(f.Db).GetVendorIdByPhoneAsync(typed, default));
+    }
+
     private sealed class Fixture : IDisposable
     {
         private SqliteConnection Connection { get; } = new("Data Source=:memory:");
