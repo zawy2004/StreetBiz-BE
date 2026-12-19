@@ -188,6 +188,17 @@ public sealed class PasswordAndOtpSignInHandlerTests
     }
 
     [Fact]
+    public async Task A_reset_lifts_a_lockout_from_wrong_passwords()
+    {
+        // The SMS code proves who holds the phone, and the guessed password is gone: a holder who
+        // locked themselves out must not wait 15 minutes more to use the password they just set.
+        await new ResetPasswordCommandHandler(otp.Object, users.Object, hasher.Object, sessions.Object, events.Object, new FakeUnitOfWork())
+            .Handle(new ResetPasswordCommand(Phone, "111222", "N3w!Passw0rd"), default);
+
+        users.Verify(u => u.ClearFailedLoginsAsync(5, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
     public async Task A_reset_with_a_wrong_code_changes_nothing()
     {
         otp.Setup(o => o.ConsumeAsync(Phone, OtpPurposes.PasswordReset, "000000", It.IsAny<CancellationToken>()))
