@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using StreetBiz.API.Extensions;
 using StreetBiz.Application.Features.FoodSafety;
 
 namespace StreetBiz.API.Controllers;
@@ -63,6 +64,8 @@ public sealed class WardFoodSafetyController(IFoodSafetyService service) : Contr
         Ok(await service.WardGet(id, ct));
 
     [HttpPost("{id:long}/decision")]
+    // A pass puts the file's high-risk dishes on the public menu, a fail keeps them off: buyers see it at once.
+    [EvictsPublicCache(PublicCache.MarketplaceTag)]
     public async Task<ActionResult<FoodSafetyApplicationDto>> Decide(
         long id, FoodSafetyDecisionInput input, CancellationToken ct) =>
         Ok(await service.Decide(id, input, ct));
