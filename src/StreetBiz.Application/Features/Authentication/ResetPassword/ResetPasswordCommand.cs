@@ -47,6 +47,9 @@ public sealed class ResetPasswordCommandHandler(
 
             await userRepository.UpdatePasswordHashAsync(
                 user.Id, passwordHasher.Hash(request.NewPassword), cancellationToken);
+            // The SMS code proved who holds the phone, so a lockout from wrong passwords ends
+            // with the reset: the holder signs in with the new password at once.
+            await userRepository.ClearFailedLoginsAsync(user.Id, cancellationToken);
 
             await sessionRepository.RevokeAllForUserAsync(user.Id, cancellationToken);
             await securityEvents.RecordAsync(
