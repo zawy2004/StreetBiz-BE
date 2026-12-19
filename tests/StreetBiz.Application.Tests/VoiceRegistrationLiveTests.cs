@@ -104,9 +104,14 @@ public sealed class VoiceRegistrationLiveTests
     [Fact]
     public async Task Words_that_arrive_just_after_the_call_still_count_as_evidence()
     {
-        using var f = new Fixture(BeforeMoney);
+        // A generous wait: it ends the moment the words arrive, so the test stays fast, but a busy
+        // CI runner can no longer outlast it.
+        using var f = new Fixture(BeforeMoney, new RegistrationVoiceSettings { EvidenceWaitMs = 10_000 });
         f.Upstream.Script(Call("c1", ("capitalAmount", "30000000", "ba chục triệu")));
-        _ = Task.Delay(150).ContinueWith(_ => f.Upstream.Script(new ChatbotVoiceInputText("Vốn chừng ba chục triệu")));
+        // The words land a moment after the server holds the call ("thinking"), so the call is
+        // already waiting for them; never before it.
+        f.Client.OnSent(m => m.GetProperty("type").GetString() == "state" && m.GetProperty("state").GetString() == "thinking",
+            () => _ = Task.Delay(300).ContinueWith(_ => f.Upstream.Script(new ChatbotVoiceInputText("Vốn chừng ba chục triệu"))));
         f.Client.EndAfter(() => f.Upstream.Replies.Count > 0);
 
         await f.Run();
@@ -448,6 +453,10 @@ public sealed class VoiceRegistrationLiveTests
         }
 
         public void EndAfter(Func<bool> condition) => endWhen = condition;
+        private (Func<JsonElement, bool> When, Action Then)? onSent;
+
+        /// <summary>Runs <paramref name="then"/> once, right after the server sends a matching message.</summary>
+        public void OnSent(Func<JsonElement, bool> when, Action then) => onSent = (when, then);
         public bool ReadCancelledBeforeEnded;
         public int Count(string type) { lock (sent) return sent.Count(m => m.GetProperty("type").GetString() == type); }
         public JsonElement First(string type) { lock (sent) return sent.First(m => m.GetProperty("type").GetString() == type); }
@@ -471,7 +480,14 @@ public sealed class VoiceRegistrationLiveTests
 
         public Task SendAsync(object message, CancellationToken ct)
         {
-            lock (sent) sent.Add(JsonSerializer.SerializeToElement(message, ChatbotJson.Options));
+            var element = JsonSerializer.SerializeToElement(message, ChatbotJson.Options);
+            lock (sent) sent.Add(element);
+            if (onSent is { } hook && hook.When(element))
+            {
+                onSent = null;
+                hook.Then();
+            }
+
             return Task.CompletedTask;
         }
 
