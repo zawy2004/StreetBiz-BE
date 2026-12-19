@@ -33,6 +33,17 @@ public interface ITaxRepository
 
     Task<VendorTaxProfileRow?> GetProfileAsync(long vendorId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// When the household began trading, from the registrations that were ever approved (also
+    /// those since suspended or terminated): the issue date of a certificate it already held, else
+    /// the date its registration was issued or approved. Null when none says.
+    /// </summary>
+    Task<DateOnly?> GetBusinessStartAsync(long vendorId, CancellationToken cancellationToken);
+
+    /// <summary>The same date for many households at once; a household none of whose registrations says is absent.</summary>
+    Task<IReadOnlyDictionary<long, DateOnly>> GetBusinessStartsAsync(
+        IReadOnlyCollection<long> vendorIds, CancellationToken cancellationToken);
+
     /// <summary>Creates or updates the profile; a change of the sharing choice is audited.</summary>
     Task<VendorTaxProfileRow> SaveProfileAsync(
         long vendorId,

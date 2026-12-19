@@ -137,6 +137,19 @@ public sealed class RunTaxSweepCommandHandler(
                 var cumulative = await repository.GetYearRevenueAsync(due, taxYear, period.End, cancellationToken);
                 due = [.. cumulative.Where(row => row.Total > policy.RevenueThreshold).Select(row => row.VendorId)];
             }
+            else
+            {
+                // A notice is owed only for months the household traded in (TaxPeriodViews.IsRequired):
+                // one registered after the period ended, with no sale recorded by then, owes nothing.
+                var starts = await repository.GetBusinessStartsAsync(due, cancellationToken);
+                var later = due.Where(vendorId => starts.TryGetValue(vendorId, out var start) && start > period.End).ToHashSet();
+                if (later.Count > 0)
+                {
+                    var sold = (await repository.GetYearRevenueAsync(later, taxYear, period.End, cancellationToken))
+                        .Where(row => row.Total > 0).Select(row => row.VendorId).ToHashSet();
+                    due = [.. due.Where(vendorId => !later.Contains(vendorId) || sold.Contains(vendorId))];
+                }
+            }
 
             // HALF 1 and QUARTER 1 share a number: the half-year notice is keyed apart (5) so neither silences the other.
             var periodCode = period.Type == TaxPeriodTypes.Half ? 5 : period.No;

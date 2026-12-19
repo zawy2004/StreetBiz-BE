@@ -111,6 +111,75 @@ public sealed class TaxHandlerTests
         quarters.Single(q => q.PeriodNo == 1).Status.Should().Be("OVERDUE");
     }
 
+    // -------------------------------------------------- notices before the household existed
+
+    private static Mock<ITaxRepository> TwoNoticeRepository(DateOnly? businessStart, params RevenueDayRow[] days)
+    {
+        var repository = Repository(days);
+        repository.Setup(x => x.GetPolicyAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Policy with { MidyearNoticeMonth = 7, MidyearNoticeDay = 31 });
+        repository.Setup(x => x.GetBusinessStartAsync(VendorId, It.IsAny<CancellationToken>())).ReturnsAsync(businessStart);
+        return repository;
+    }
+
+    [Fact]
+    public async Task A_household_that_started_after_the_first_half_owes_no_notice_for_it()
+    {
+        // Registered on 19 December: it did not trade in January–June, so nothing is overdue.
+        var repository = TwoNoticeRepository(new DateOnly(2026, 12, 19));
+        var clock = Clock(new DateTimeOffset(2026, 12, 20, 3, 0, 0, TimeSpan.Zero));
+
+        var declarations = await new ListTaxDeclarationsQueryHandler(VendorContext(), repository.Object, clock)
+            .Handle(new ListTaxDeclarationsQuery(2026), CancellationToken.None);
+
+        var half = declarations.Periods.Single(p => p.PeriodType == "HALF");
+        half.Required.Should().BeFalse();
+        half.Status.Should().Be("NOT_REQUIRED");
+        // The second half, which it is trading in, is still owed.
+        declarations.Periods.Single(p => p.PeriodType == "YEAR").Required.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_overview_of_a_new_household_shows_nothing_overdue()
+    {
+        var repository = TwoNoticeRepository(new DateOnly(2026, 12, 19));
+
+        var overview = await new GetTaxOverviewQueryHandler(VendorContext(), repository.Object,
+                Clock(new DateTimeOffset(2026, 12, 20, 3, 0, 0, TimeSpan.Zero)))
+            .Handle(new GetTaxOverviewQuery(null), CancellationToken.None);
+
+        overview.NextDeadline.Should().NotBeNull();
+        overview.NextDeadline!.PeriodType.Should().Be("YEAR");
+        overview.NextDeadline.Status.Should().NotBe("OVERDUE");
+    }
+
+    [Theory]
+    [InlineData("2026-03-01")] // trading since March
+    [InlineData(null)]         // no registration date on record: assume it owes the notice
+    public async Task A_household_trading_in_the_first_half_still_owes_its_notice(string? started)
+    {
+        var repository = TwoNoticeRepository(started is null ? null : DateOnly.Parse(started));
+        var clock = Clock(new DateTimeOffset(2026, 12, 20, 3, 0, 0, TimeSpan.Zero));
+
+        var declarations = await new ListTaxDeclarationsQueryHandler(VendorContext(), repository.Object, clock)
+            .Handle(new ListTaxDeclarationsQuery(2026), CancellationToken.None);
+
+        declarations.Periods.Single(p => p.PeriodType == "HALF").Status.Should().Be("OVERDUE");
+    }
+
+    [Fact]
+    public async Task Sales_recorded_in_a_half_make_its_notice_due_even_before_the_registration_date()
+    {
+        // The household sold before its registration was approved: what it sold must be notified.
+        var repository = TwoNoticeRepository(new DateOnly(2026, 12, 19), Day("2026-05-10", recorded: 5_000_000m));
+        var clock = Clock(new DateTimeOffset(2026, 12, 20, 3, 0, 0, TimeSpan.Zero));
+
+        var declarations = await new ListTaxDeclarationsQueryHandler(VendorContext(), repository.Object, clock)
+            .Handle(new ListTaxDeclarationsQuery(2026), CancellationToken.None);
+
+        declarations.Periods.Single(p => p.PeriodType == "HALF").Required.Should().BeTrue();
+    }
+
     [Fact]
     public async Task A_household_under_the_threshold_only_has_the_yearly_notice()
     {
@@ -687,10 +756,37 @@ public sealed class TaxHandlerTests
             .ReturnsAsync((IReadOnlySet<long>)new HashSet<long>());
         repository.Setup(x => x.GetYearRevenueAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<int>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<YearRevenueRow>());
+        repository.Setup(x => x.GetBusinessStartsAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<long, DateOnly>());
         repository.Setup(x => x.NotifyOnceAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<long>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         return repository;
+    }
+
+    [Fact]
+    public async Task The_sweep_does_not_chase_a_half_year_notice_from_a_household_that_began_after_it()
+    {
+        // 5 August: the first-half notice was due on 31 July. Household 1 has traded since March;
+        // household 2 was registered on 10 July and sold nothing before; household 3's start is unknown.
+        var today = new DateOnly(2026, 8, 5);
+        var repository = SweepRepository(today, (1, 101), (2, 102), (3, 103));
+        repository.Setup(x => x.GetPolicyAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Policy with { MidyearNoticeMonth = 7, MidyearNoticeDay = 31 });
+        repository.Setup(x => x.GetBusinessStartsAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<long, DateOnly> { [1] = new(2026, 3, 1), [2] = new(2026, 7, 10) });
+
+        await new RunTaxSweepCommandHandler(repository.Object, Clock(new DateTimeOffset(2026, 8, 5, 3, 0, 0, TimeSpan.Zero)))
+            .Handle(new RunTaxSweepCommand(), CancellationToken.None);
+
+        foreach (var reminded in new long[] { 101, 103 })
+        {
+            repository.Verify(x => x.NotifyOnceAsync(reminded, "TAX", "Quá hạn: Thông báo doanh thu 6 tháng đầu năm 2026",
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        repository.Verify(x => x.NotifyOnceAsync(102, It.IsAny<string>(), It.Is<string>(t => t.Contains("6 tháng đầu năm")),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
