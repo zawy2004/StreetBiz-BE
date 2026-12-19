@@ -135,7 +135,7 @@ internal static class TaxFilingSheets
         var period = TaxCalendar.Find(standing.TaxYear, request.PeriodType, request.PeriodNo, policy)
             ?? throw new NotFoundException(TaxMessages.DeclarationNotFound);
         var filings = await repository.ListDeclarationsAsync(vendorId, standing.TaxYear, cancellationToken);
-        var view = TaxPeriodViews.Build(policy, standing.TaxYear, today, standing.Days, filings)
+        var view = TaxPeriodViews.Build(policy, standing.TaxYear, today, standing.Days, filings, standing.BusinessStart)
             .Single(p => p.PeriodType == period.Type && p.PeriodNo == period.No);
         var (ownerName, businessName) = await repository.GetVendorIdentityAsync(vendorId, cancellationToken);
 

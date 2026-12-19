@@ -419,6 +419,44 @@ public sealed class TaxRepositoryTests
     }
 
     [Fact]
+    public async Task A_household_began_trading_with_its_earliest_registration_ever_approved()
+    {
+        using var f = await Fixture.Create();
+
+        // Vendor1's terminated household was approved 200 days before Now (1/4/2026) and still counts.
+        Assert.Equal(new DateOnly(2026, 4, 1), await f.Repository.GetBusinessStartAsync(Vendor1, default));
+        Assert.Equal(new DateOnly(2026, 10, 8), await f.Repository.GetBusinessStartAsync(Vendor2, default));
+        Assert.Null(await f.Repository.GetBusinessStartAsync(99, default));
+    }
+
+    [Fact]
+    public async Task A_certificate_held_before_joining_dates_the_start_not_the_approval()
+    {
+        using var f = await Fixture.Create();
+        var registration = await f.Db.BusinessRegistrations.SingleAsync(r => r.registration_id == 2);
+        registration.existing_certificate_issued_on = new DateOnly(2024, 5, 2);
+        await f.Db.SaveChangesAsync();
+
+        Assert.Equal(new DateOnly(2024, 5, 2), await f.Repository.GetBusinessStartAsync(Vendor2, default));
+    }
+
+    [Fact]
+    public async Task A_registration_never_approved_says_nothing_about_the_start()
+    {
+        using var f = await Fixture.Create();
+        f.Db.UserAccounts.Add(User(8, "VENDOR", 10, "Vũ Minh Khôi"));
+        f.Db.Vendors.Add(new Vendor { vendor_id = 4, user_id = 8 });
+        f.Db.BusinessRegistrations.Add(new BusinessRegistration
+        {
+            registration_id = 9, vendor_id = 4, ward_unit_id = 10, vendor_type = "ITINERANT", display_name = "Chờ duyệt",
+            registration_status = "SUBMITTED", reviewed_at = Now, created_at = Now,
+        });
+        await f.Db.SaveChangesAsync();
+
+        Assert.Null(await f.Repository.GetBusinessStartAsync(4, default));
+    }
+
+    [Fact]
     public async Task A_household_that_is_not_approved_is_not_a_household_yet()
     {
         using var f = await Fixture.Create();

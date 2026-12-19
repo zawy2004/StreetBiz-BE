@@ -25,6 +25,7 @@ internal sealed record TaxStanding(
     decimal Online,
     decimal Recorded,
     DateOnly? FirstRevenue,
+    DateOnly? BusinessStart,
     string Group,
     string Level,
     RevenueProjection Projection)
@@ -48,6 +49,7 @@ internal static class TaxStandings
         var policy = await repository.GetPolicyAsync(taxYear, cancellationToken)
             ?? throw new DomainRuleException(TaxMessages.NoPolicy);
         var profile = await repository.GetProfileAsync(vendorId, cancellationToken);
+        var businessStart = await repository.GetBusinessStartAsync(vendorId, cancellationToken);
 
         var yearStart = new DateOnly(taxYear, 1, 1);
         var yearEnd = new DateOnly(taxYear, 12, 31);
@@ -62,7 +64,7 @@ internal static class TaxStandings
 
         return new TaxStanding(
             taxYear, today, policy, profile, IndustryOf(policy, profile?.IndustryCode),
-            days, online, recorded, first, TaxGroups.Of(total, policy), ThresholdLevels.Of(total, policy), projection);
+            days, online, recorded, first, businessStart, TaxGroups.Of(total, policy), ThresholdLevels.Of(total, policy), projection);
     }
 
     /// <summary>The household's industry in the policy; an unknown code falls back to OTHER, then to the first rate.</summary>
@@ -103,7 +105,8 @@ internal static class TaxPeriodViews
         int taxYear,
         DateOnly today,
         IReadOnlyList<RevenueDayRow> days,
-        IReadOnlyList<TaxDeclarationRow> filings)
+        IReadOnlyList<TaxDeclarationRow> filings,
+        DateOnly? businessStart)
     {
         var result = new List<TaxPeriodDto>();
         foreach (var period in TaxCalendar.Periods(taxYear, policy))
@@ -111,7 +114,7 @@ internal static class TaxPeriodViews
             var filing = filings.FirstOrDefault(row => row.PeriodType == period.Type && row.PeriodNo == period.No);
             var through = today < period.End ? today : period.End;
             var systemRevenue = days.Where(day => day.Date >= period.Start && day.Date <= through).Sum(day => day.Total);
-            var required = filing is not null || IsRequired(period, today, days, policy);
+            var required = filing is not null || IsRequired(period, today, days, policy, businessStart);
             var status = TaxCalendar.Status(period, today, filing is not null, required);
             result.Add(new TaxPeriodDto(
                 period.Type, period.No, period.Label, period.Start, period.End, period.Due, status, required,
@@ -125,14 +128,18 @@ internal static class TaxPeriodViews
     }
 
     /// <summary>
-    /// The yearly notice is for everyone. A quarter is a declaration only once the year's revenue up
-    /// to the end of that quarter (or to today, while it runs) is above the no-tax threshold.
+    /// A revenue notice is for every household that traded in its months: one that began after the
+    /// period ended, and recorded no sale in it, owes nothing for it. A quarter is a declaration only
+    /// once the year's revenue up to the end of that quarter (or to today, while it runs) is above
+    /// the no-tax threshold.
     /// </summary>
-    public static bool IsRequired(TaxPeriod period, DateOnly today, IReadOnlyList<RevenueDayRow> days, TaxPolicyRow policy)
+    public static bool IsRequired(
+        TaxPeriod period, DateOnly today, IReadOnlyList<RevenueDayRow> days, TaxPolicyRow policy, DateOnly? businessStart)
     {
         if (period.Type is TaxPeriodTypes.Year or TaxPeriodTypes.Half)
         {
-            return true;
+            return businessStart is not { } start || start <= period.End ||
+                days.Any(day => day.Date >= period.Start && day.Date <= period.End && day.Total > 0);
         }
 
         if (period.Start > today)
@@ -190,7 +197,7 @@ public sealed class GetTaxOverviewQueryHandler(
         var projectedRevenue = projection.Enough ? projection.ProjectedRevenue : standing.Total;
         var hasTaxCode = !string.IsNullOrWhiteSpace(standing.Profile?.TaxCode);
         var eInvoice = standing.Profile?.EInvoiceRegistered ?? false;
-        var periods = TaxPeriodViews.Build(policy, standing.TaxYear, today, standing.Days, filings);
+        var periods = TaxPeriodViews.Build(policy, standing.TaxYear, today, standing.Days, filings, standing.BusinessStart);
         var lastRecorded = await repository.GetLastEntryDateAsync(vendorId, today, cancellationToken);
 
         return new TaxOverviewDto(
@@ -502,7 +509,7 @@ public sealed class ListTaxDeclarationsQueryHandler(
         var filings = await repository.ListDeclarationsAsync(vendorId, standing.TaxYear, cancellationToken);
         return new TaxDeclarationsDto(
             standing.TaxYear, today, standing.Group,
-            TaxPeriodViews.Build(standing.Policy, standing.TaxYear, today, standing.Days, filings),
+            TaxPeriodViews.Build(standing.Policy, standing.TaxYear, today, standing.Days, filings, standing.BusinessStart),
             TaxMessages.Disclaimer);
     }
 }
@@ -548,7 +555,7 @@ public sealed class ConfirmTaxFilingCommandHandler(
             throw new DomainRuleException(TaxMessages.PeriodNotEnded);
         }
 
-        if (!TaxPeriodViews.IsRequired(period, today, standing.Days, standing.Policy))
+        if (!TaxPeriodViews.IsRequired(period, today, standing.Days, standing.Policy, standing.BusinessStart))
         {
             throw new DomainRuleException(TaxMessages.PeriodNotRequired);
         }
@@ -583,7 +590,7 @@ public sealed class ConfirmTaxFilingCommandHandler(
             cancellationToken);
 
         var filings = await repository.ListDeclarationsAsync(vendorId, request.Year, cancellationToken);
-        return TaxPeriodViews.Build(standing.Policy, request.Year, today, standing.Days, filings)
+        return TaxPeriodViews.Build(standing.Policy, request.Year, today, standing.Days, filings, standing.BusinessStart)
             .First(view => view.PeriodType == request.PeriodType && view.PeriodNo == request.PeriodNo);
     }
 }
@@ -633,7 +640,7 @@ internal static class TaxBookExports
         var entries = await repository.ListEntriesAsync(
             vendorId, yearStart, today < yearEnd ? today : yearEnd, cancellationToken);
         var filings = await repository.ListDeclarationsAsync(vendorId, standing.TaxYear, cancellationToken);
-        var periods = TaxPeriodViews.Build(standing.Policy, standing.TaxYear, today, standing.Days, filings);
+        var periods = TaxPeriodViews.Build(standing.Policy, standing.TaxYear, today, standing.Days, filings, standing.BusinessStart);
 
         var days = standing.Days
             .OrderBy(day => day.Date)
