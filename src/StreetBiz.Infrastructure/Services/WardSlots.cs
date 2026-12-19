@@ -320,13 +320,17 @@ public sealed class WardSlots(
             if (meters <= radius && !alreadyHasSlot) { eligible = true; break; }
         }
         if (!eligible) blockers.Add("Bên nhận chưa có đăng ký được duyệt phù hợp trong phường; cửa hàng cố định cần ô liền kề và không có ô khác.");
+        // BR-27, as the household was told when it asked (RentalContractRepository.HasOutstandingDebtAsync):
+        // an overdue instalment or an unpaid fine of the sender blocks. Instalments not yet due go on
+        // with the contract to the receiver, and a former tenant's fine on the slot is not the sender's.
         var fees = await db.FeeScheduleItems.Where(x => x.fee_schedule.contract_id == row.contract_id &&
-            x.item_status != DebtStatuses.FeeItemPaid).Select(x => x.amount).ToListAsync(ct);
+            x.item_status == DebtStatuses.FeeItemOverdue).Select(x => x.amount).ToListAsync(ct);
         var penalties = await db.Penalties.Where(x => (x.violation.contract_id == row.contract_id ||
-            x.violation.slot_id == row.contract.slot_id) && x.penalty_status == DebtStatuses.PenaltyUnpaid)
+            (x.violation.slot_id == row.contract.slot_id && x.violation.vendor_id == row.from_vendor_id))
+            && x.penalty_status == DebtStatuses.PenaltyUnpaid)
             .Select(x => x.amount).ToListAsync(ct);
         var debt = fees.Sum() + penalties.Sum();
-        if (debt > 0) blockers.Add("Ô còn phí hoặc tiền phạt chưa thanh toán.");
+        if (debt > 0) blockers.Add("Bên chuyển còn phí quá hạn hoặc tiền phạt chưa nộp.");
         if (await db.Storefronts.AnyAsync(x => x.contract_id == row.contract_id, ct))
             blockers.Add("Hợp đồng đang liên kết gian hàng Phase 2; cần xử lý quyền sở hữu gian hàng trước khi chuyển.");
         return (blockers.ToArray(), debt);
