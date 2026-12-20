@@ -109,6 +109,35 @@ public sealed class CommerceUseCaseTests
         gateway.VerifyAll();
     }
 
+    [Fact]
+    public async Task When_momo_cannot_open_a_payment_the_order_is_released_and_the_original_error_is_kept()
+    {
+        var row = Order(OrderStatuses.PendingPayment) with
+        {
+            PaymentTransactionId = 42,
+            PaymentIdempotencyKey = "momo-down",
+            PaymentAmount = 50_000,
+            PaymentProvider = PaymentProviders.Momo,
+            PaymentStatus = "PENDING",
+        };
+        var repository = new Mock<ICommerceRepository>();
+        repository.Setup(x => x.CheckoutAsync(7, 3, PaymentProviders.Momo, "momo-down", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OrderMutationResult(OrderMutationOutcome.Updated, row));
+        repository.Setup(x => x.CancelCustomerOrderAsync(7, row.OrderId, OrderStatuses.PendingPayment, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OrderMutationResult(OrderMutationOutcome.Updated, Order(OrderStatuses.Cancelled)));
+        var gateway = new Mock<IPaymentGateway>();
+        gateway.Setup(x => x.IsProviderAvailable(PaymentProviders.Momo)).Returns(true);
+        gateway.Setup(x => x.CreateCheckoutAsync(It.IsAny<PaymentGatewayCheckoutRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("MoMo không phản hồi"));
+
+        var action = () => new CheckoutOrderCommandHandler(CustomerContext(), repository.Object, gateway.Object)
+            .Handle(new CheckoutOrderCommand(3, "momo", "momo-down"), default);
+
+        (await action.Should().ThrowAsync<InvalidOperationException>()).WithMessage("MoMo không phản hồi");
+        // Without the release the cart stays locked behind an order nobody can pay.
+        repository.Verify(x => x.CancelCustomerOrderAsync(7, row.OrderId, OrderStatuses.PendingPayment, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [InlineData(OrderStatuses.Cancelled, "thất bại")]
     [InlineData(OrderStatuses.Placed, "đã được thanh toán")]
