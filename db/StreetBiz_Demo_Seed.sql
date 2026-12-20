@@ -4093,12 +4093,19 @@ GO
    section 15, whose permits take ids from 3.
    ============================================================ */
 
--- Contract 10 is active but was seeded without a permit; a revocation names the permit it
--- revokes. The SEED-PERMIT- placeholder is signed by setup-local-db.ps1 like the others.
-IF NOT EXISTS (SELECT 1 FROM DigitalPermits WHERE contract_id = 10)
-   AND EXISTS (SELECT 1 FROM RentalContracts WHERE contract_id = 10 AND contract_status = 'ACTIVE')
-    INSERT INTO DigitalPermits (contract_id, qr_payload, permit_status, issued_at)
-    VALUES (10, 'SEED-PERMIT-CONTRACT-10-DO-NOT-SCAN', 'ACTIVE', DATEADD(DAY, -90, SYSUTCDATETIME()));
+-- Contracts 3, 10 and 13 are active but were seeded without a permit: a vendor with an
+-- active contract must hold one (patrol scan, QR page, revocation all start from it).
+-- Each permit is issued when its contract was signed. The SEED-PERMIT- placeholders are
+-- signed by setup-local-db.ps1 like the others.
+INSERT INTO DigitalPermits (contract_id, qr_payload, permit_status, issued_at)
+SELECT c.contract_id,
+       CONCAT('SEED-PERMIT-CONTRACT-', c.contract_id, '-DO-NOT-SCAN'),
+       'ACTIVE',
+       c.created_at
+FROM RentalContracts c
+WHERE c.contract_id IN (3, 10, 13)
+  AND c.contract_status = 'ACTIVE'
+  AND NOT EXISTS (SELECT 1 FROM DigitalPermits p WHERE p.contract_id = c.contract_id);
 GO
 
 IF NOT EXISTS (SELECT 1 FROM SanctionComplaints)
