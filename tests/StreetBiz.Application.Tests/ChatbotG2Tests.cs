@@ -398,11 +398,22 @@ public sealed class ChatbotG2Tests
     private sealed class LeadWriter(string text, int delayMs = 0) : IChatbotModel
     {
         public int Calls; public ChatbotProviderRequest? LastRequest;
+        /// <summary>True when the service gave up on this call through its token (the lead deadline).</summary>
+        public bool Cancelled;
         public string Name => "GROQ"; public bool Available => true;
         public async Task<ChatbotProviderResult> GenerateAsync(ChatbotProviderRequest request, Func<string, CancellationToken, Task> onDelta, CancellationToken ct)
         {
             Calls++; LastRequest = request;
-            if (delayMs > 0) await Task.Delay(delayMs, ct);
+            try
+            {
+                if (delayMs > 0) await Task.Delay(delayMs, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                Cancelled = true;
+                throw;
+            }
+
             return new(Name, "test", text, [], null, new(30, 10));
         }
     }
@@ -444,10 +455,11 @@ public sealed class ChatbotG2Tests
         f.Settings.AiLeadTimeoutMilliseconds = 150;
         Listings(f);
         var writer = new LeadWriter(text, delayMs);
-        var started = DateTime.UtcNow;
         var answer = (await f.Service(writer).SendAsync("conversation", f.Request with { Content = "lạnh quá ăn gì" }, default)).AssistantMessage;
 
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(2));
+        // The slow writer is cut off by the lead deadline rather than awaited. Checked through the
+        // token, not the wall clock, so a busy CI runner cannot fail it.
+        Assert.Equal(delayMs > 0, writer.Cancelled);
         Assert.Equal("COMPLETED", answer.Status);
         Assert.DoesNotContain("còn hàng", answer.Content);
         Assert.DoesNotContain(text, answer.Content);
