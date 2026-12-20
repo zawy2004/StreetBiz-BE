@@ -105,26 +105,10 @@ public sealed class CheckoutOrderCommandHandler(
             row.PaymentAmount.Value);
         if (payee is not null && row.PaymentProvider == PaymentProviders.PayOs)
         {
-            PaymentGatewayCheckoutResult payeeResult;
-            try
-            {
-                payeeResult = await payeeCheckouts!.OpenAsync(payee, gatewayRequest, cancellationToken);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                // The link could not be opened: release the order (and the cart) so the customer can try again.
-                // A failure to release it must not hide why the payment could not start.
-                try
-                {
-                    await repository.CancelCustomerOrderAsync(
-                        customerUserId, row.OrderId, OrderStatuses.PendingPayment, CancellationToken.None);
-                }
-                catch (AppException)
-                {
-                }
-
-                throw;
-            }
+            var payeeResult = await OpenOrReleaseAsync(
+                () => payeeCheckouts!.OpenAsync(payee, gatewayRequest, cancellationToken),
+                customerUserId,
+                row.OrderId);
 
             return new CheckoutDto(
                 order.OrderId,
@@ -137,7 +121,10 @@ public sealed class CheckoutOrderCommandHandler(
                 BankTransferDto.From(payeeResult.BankTransfer));
         }
 
-        var gatewayResult = await paymentGateway.CreateCheckoutAsync(gatewayRequest, cancellationToken);
+        var gatewayResult = await OpenOrReleaseAsync(
+            () => paymentGateway.CreateCheckoutAsync(gatewayRequest, cancellationToken),
+            customerUserId,
+            row.OrderId);
         if (!string.IsNullOrWhiteSpace(gatewayResult.ProviderReference))
         {
             await repository.SetPaymentProviderReferenceAsync(
@@ -155,6 +142,34 @@ public sealed class CheckoutOrderCommandHandler(
             row.PaymentAmount.Value,
             gatewayResult.PaymentUrl,
             BankTransferDto.From(gatewayResult.BankTransfer));
+    }
+
+    /// <summary>
+    /// Opens the provider's payment. If that fails, the order (and the cart) is released so the
+    /// customer can try again; a failure to release it must not hide why the payment could not start.
+    /// </summary>
+    private async Task<PaymentGatewayCheckoutResult> OpenOrReleaseAsync(
+        Func<Task<PaymentGatewayCheckoutResult>> open,
+        long customerUserId,
+        long orderId)
+    {
+        try
+        {
+            return await open();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            try
+            {
+                await repository.CancelCustomerOrderAsync(
+                    customerUserId, orderId, OrderStatuses.PendingPayment, CancellationToken.None);
+            }
+            catch (AppException)
+            {
+            }
+
+            throw;
+        }
     }
 }
 
