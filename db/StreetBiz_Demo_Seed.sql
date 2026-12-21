@@ -3797,20 +3797,30 @@ GO
    17b. EVERY ZONE'S OWN CENTRE LINE
    A zone made on the map gets its centre line from its two taps, and its stretches must stay
    inside the rectangle around it. The zones above were inserted without one, so the API let a
-   new stretch go anywhere in the ward. Each gets the line from its first stretch's start to its
-   last stretch's end: every seeded stretch and slot lies inside it at the zone's half-width.
+   new stretch go anywhere in the ward. Each gets the line through its stretches (first stretch's
+   start to last stretch's end), carried on in the same direction up to 200 m past each end, so
+   the ward can still draw more stretches along the street. A line stops short where its
+   rectangle would leave the ward's boundary or come within 5 m of another zone's. Every seeded
+   stretch and slot lies inside its zone's rectangle, and no two rectangles touch.
+   Văn Tiến Dũng (zone 7) is not carried on: its street lies outside ward 14's boundary.
    Only zones still without a line are filled, so a rerun changes nothing.
    ============================================================ */
 
-UPDATE z SET
-    area_start_latitude = f.start_latitude, area_start_longitude = f.start_longitude,
-    area_end_latitude = l.end_latitude, area_end_longitude = l.end_longitude
-FROM PricingZones AS z
-CROSS APPLY (SELECT TOP 1 s.start_latitude, s.start_longitude FROM ZoneStreetSegments AS s
-             WHERE s.zone_id = z.zone_id ORDER BY s.sort_order, s.segment_id) AS f
-CROSS APPLY (SELECT TOP 1 s.end_latitude, s.end_longitude FROM ZoneStreetSegments AS s
-             WHERE s.zone_id = z.zone_id ORDER BY s.sort_order DESC, s.segment_id DESC) AS l
-WHERE z.area_start_latitude IS NULL;
+UPDATE PricingZones SET area_start_latitude = 16.070791, area_start_longitude = 108.225218, area_end_latitude = 16.076374, area_end_longitude = 108.224138 WHERE zone_id = 1 AND area_start_latitude IS NULL;  -- Bạch Đằng
+UPDATE PricingZones SET area_start_latitude = 16.061459, area_start_longitude = 108.217069, area_end_latitude = 16.057217, area_end_longitude = 108.217109 WHERE zone_id = 2 AND area_start_latitude IS NULL;  -- Hoàng Diệu
+UPDATE PricingZones SET area_start_latitude = 16.078926, area_start_longitude = 108.233107, area_end_latitude = 16.082123, area_end_longitude = 108.236188 WHERE zone_id = 4 AND area_start_latitude IS NULL;  -- Ngô Quyền
+UPDATE PricingZones SET area_start_latitude = 16.060134, area_start_longitude = 108.224276, area_end_latitude = 16.064564, area_end_longitude = 108.224227 WHERE zone_id = 5 AND area_start_latitude IS NULL;  -- Phố đi bộ Bạch Đằng
+UPDATE PricingZones SET area_start_latitude = 15.977939, area_start_longitude = 108.256009, area_end_latitude = 15.978073, area_end_longitude = 108.264589 WHERE zone_id = 6 AND area_start_latitude IS NULL;  -- Nam Kỳ Khởi Nghĩa
+UPDATE PricingZones SET area_start_latitude = 15.965603, area_start_longitude = 108.259672, area_end_latitude = 15.964328, area_end_longitude = 108.260151 WHERE zone_id = 7 AND area_start_latitude IS NULL;  -- Văn Tiến Dũng
+UPDATE PricingZones SET area_start_latitude = 16.072981, area_start_longitude = 108.223910, area_end_latitude = 16.068699, area_end_longitude = 108.224147 WHERE zone_id = 8 AND area_start_latitude IS NULL;  -- Trần Phú
+UPDATE PricingZones SET area_start_latitude = 16.063615, area_start_longitude = 108.210631, area_end_latitude = 16.059000, area_end_longitude = 108.211056 WHERE zone_id = 9 AND area_start_latitude IS NULL;  -- Hàm Nghi
+UPDATE PricingZones SET area_start_latitude = 16.019033, area_start_longitude = 108.208174, area_end_latitude = 16.020245, area_end_longitude = 108.212556 WHERE zone_id = 10 AND area_start_latitude IS NULL; -- Cách Mạng Tháng Tám
+UPDATE PricingZones SET area_start_latitude = 16.067326, area_start_longitude = 108.228914, area_end_latitude = 16.071993, area_end_longitude = 108.228834 WHERE zone_id = 11 AND area_start_latitude IS NULL; -- Trần Hưng Đạo
+UPDATE PricingZones SET area_start_latitude = 16.071149, area_start_longitude = 108.235440, area_end_latitude = 16.072853, area_end_longitude = 108.231459 WHERE zone_id = 12 AND area_start_latitude IS NULL; -- Phạm Văn Đồng
+UPDATE PricingZones SET area_start_latitude = 16.043500, area_start_longitude = 108.247662, area_end_latitude = 16.047230, area_end_longitude = 108.250480 WHERE zone_id = 13 AND area_start_latitude IS NULL; -- Võ Nguyên Giáp
+UPDATE PricingZones SET area_start_latitude = 16.061479, area_start_longitude = 108.228570, area_end_latitude = 16.061786, area_end_longitude = 108.233421 WHERE zone_id = 14 AND area_start_latitude IS NULL; -- Chợ đêm Sơn Trà
+UPDATE PricingZones SET area_start_latitude = 16.034639, area_start_longitude = 108.224117, area_end_latitude = 16.039433, area_end_longitude = 108.223579 WHERE zone_id = 15 AND area_start_latitude IS NULL; -- Chợ đêm Helio
+UPDATE PricingZones SET area_start_latitude = 16.051407, area_start_longitude = 108.246559, area_end_latitude = 16.047238, area_end_longitude = 108.247914 WHERE zone_id = 16 AND area_start_latitude IS NULL; -- Phố Tây An Thượng
 GO
 
 /* ============================================================
