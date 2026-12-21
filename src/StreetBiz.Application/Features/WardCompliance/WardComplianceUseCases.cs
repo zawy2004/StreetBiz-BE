@@ -962,6 +962,44 @@ public sealed class SanctionWardViolationCommandHandler(
     }
 }
 
+public sealed record GeneratePenaltyDecisionDocumentQuery(long ViolationId) : IRequest<WardViolationDocumentDto>;
+
+public sealed class GeneratePenaltyDecisionDocumentQueryValidator : AbstractValidator<GeneratePenaltyDecisionDocumentQuery>
+{
+    public GeneratePenaltyDecisionDocumentQueryValidator() => RuleFor(x => x.ViolationId).GreaterThan(0);
+}
+
+public sealed class GeneratePenaltyDecisionDocumentQueryHandler(
+    IWardActorContext actorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<GeneratePenaltyDecisionDocumentQuery, WardViolationDocumentDto>
+{
+    public async Task<WardViolationDocumentDto> Handle(GeneratePenaltyDecisionDocumentQuery request, CancellationToken cancellationToken)
+    {
+        var actor = await actorContext.RequireAsync(cancellationToken);
+        return await complianceService.GeneratePenaltyDecisionDocumentAsync(actor, request.ViolationId, cancellationToken);
+    }
+}
+
+public sealed record GetVendorPenaltyDecisionDocumentQuery(long PenaltyId) : IRequest<WardViolationDocumentDto>;
+
+public sealed class GetVendorPenaltyDecisionDocumentQueryValidator : AbstractValidator<GetVendorPenaltyDecisionDocumentQuery>
+{
+    public GetVendorPenaltyDecisionDocumentQueryValidator() => RuleFor(x => x.PenaltyId).GreaterThan(0);
+}
+
+public sealed class GetVendorPenaltyDecisionDocumentQueryHandler(
+    IVendorContext vendorContext,
+    IWardComplianceService complianceService)
+    : IRequestHandler<GetVendorPenaltyDecisionDocumentQuery, WardViolationDocumentDto>
+{
+    public async Task<WardViolationDocumentDto> Handle(GetVendorPenaltyDecisionDocumentQuery request, CancellationToken cancellationToken)
+    {
+        var vendorId = await vendorContext.RequireVendorIdAsync(cancellationToken);
+        return await complianceService.GenerateVendorPenaltyDecisionDocumentAsync(vendorId, request.PenaltyId, cancellationToken);
+    }
+}
+
 public sealed record GenerateViolationDocumentQuery(long Id) : IRequest<WardViolationDocumentDto>;
 
 public sealed class GenerateViolationDocumentQueryValidator : AbstractValidator<GenerateViolationDocumentQuery>

@@ -50,10 +50,16 @@ public sealed class TaxDocumentRenderer : ITaxDocumentRenderer
         sheet.Cell(3, 1).Value = "SỔ CHI TIẾT DOANH THU BÁN HÀNG HÓA, DỊCH VỤ";
         sheet.Cell(3, 1).Style.Font.SetBold().Font.SetFontSize(13);
         sheet.Cell(4, 1).Value = $"Năm {book.TaxYear} · Ngành nghề: {book.IndustryName}";
-        foreach (var row in new[] { 1, 2, 3, 4 })
+        sheet.Range(1, 1, 1, 4).Merge();
+        sheet.Cell(1, 5).Value = "Mẫu số S1a-HKD";
+        sheet.Range(1, 5, 1, 6).Merge().Style.Font.SetBold().Alignment.SetHorizontal(XLAlignmentHorizontalValues.Right);
+        foreach (var row in new[] { 2, 3, 4 })
         {
             sheet.Range(row, 1, row, 6).Merge();
         }
+
+        sheet.Cell(5, 1).Value = "Địa điểm kinh doanh: ...........................................................";
+        sheet.Range(5, 1, 5, 6).Merge();
 
         Header(sheet.Row(6), "Ngày, tháng ghi sổ", "Số hiệu chứng từ", "Ngày, tháng chứng từ", "Diễn giải", "Doanh thu (đ)", "Ghi chú");
         var line = 7;
@@ -104,6 +110,15 @@ public sealed class TaxDocumentRenderer : ITaxDocumentRenderer
             "và văn bản sửa đổi) trước khi dùng làm sổ kế toán. " + TaxMessages.Disclaimer;
         sheet.Range(line, 1, line, 6).Merge().Style.Font.SetItalic().Alignment.SetWrapText();
         sheet.Row(line).Height = 46;
+        line += 2;
+        sheet.Cell(line, 4).Value = "Ngày ..... tháng ..... năm .....";
+        sheet.Range(line, 4, line, 6).Merge().Style.Font.SetItalic().Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
+        sheet.Cell(line + 1, 4).Value = "NGƯỜI ĐẠI DIỆN HỘ KINH DOANH";
+        sheet.Range(line + 1, 4, line + 1, 6).Merge().Style.Font.SetBold().Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
+        sheet.Cell(line + 2, 4).Value = "(Ký, họ tên, đóng dấu nếu có)";
+        sheet.Range(line + 2, 4, line + 2, 6).Merge().Style.Font.SetItalic().Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
+        sheet.Cell(line + 6, 4).Value = book.VendorName;
+        sheet.Range(line + 6, 4, line + 6, 6).Merge().Style.Font.SetBold().Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
 
         sheet.SheetView.FreezeRows(6);
         double[] widths = [14, 16, 14, 44, 16, 30];

@@ -1,6 +1,7 @@
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
+using StreetBiz.Application.Common.Models;
 
 namespace StreetBiz.Infrastructure.Services.Documents;
 
@@ -143,6 +144,21 @@ public static class OfficialDocumentBuilder
 
     /// <summary>A date blank as the forms print it.</summary>
     public const string DateDots = "..../..../........";
+
+    /// <summary>
+    /// The địa danh and ngày tháng năm line every administrative document carries under the
+    /// masthead (NĐ 30/2020/NĐ-CP, Phụ lục I, mục 4); null prints the blank for the signer.
+    /// </summary>
+    public static Paragraph PlaceDateLine(DateTime? utc)
+    {
+        if (utc is not { } at)
+        {
+            return P("Đà Nẵng, ngày ..... tháng ..... năm ........", italic: true, align: JustificationValues.Right);
+        }
+
+        var vn = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(at, DateTimeKind.Utc), BusinessCalendar.TimeZone);
+        return P($"Đà Nẵng, ngày {vn:dd} tháng {vn:MM} năm {vn:yyyy}", italic: true, align: JustificationValues.Right);
+    }
 
     /// <summary>The form's own number, printed top right ("Mẫu biên bản số 01").</summary>
     public static Paragraph FormNumber(string label) => P(label, bold: true, align: JustificationValues.Right);

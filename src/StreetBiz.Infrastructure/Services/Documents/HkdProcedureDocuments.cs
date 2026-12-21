@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using StreetBiz.Application.Common.Exceptions;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
+using StreetBiz.Application.Features.TaxRegistration;
 using StreetBiz.Infrastructure.Persistence;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
 using static StreetBiz.Infrastructure.Services.Documents.OfficialDocumentBuilder;
@@ -48,8 +49,18 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
             ? await db.UserAccounts.AsNoTracking().Where(u => u.user_id == reviewerId)
                 .Select(u => new { u.full_name, u.sanction_authority_title }).SingleOrDefaultAsync(ct)
             : null;
+        // The numbers the procedure already issued (stored copies under Hồ sơ): a printout carries
+        // the same numbers, so the two copies of one paper never disagree.
+        var issued = await db.RegistrationDocuments.AsNoTracking()
+            .Where(d => d.registration_id == registrationId
+                        && (d.kind == RegistrationDocumentKinds.Receipt || d.kind == RegistrationDocumentKinds.SupplementNotice))
+            .OrderByDescending(d => d.created_at)
+            .Select(d => new { d.kind, d.document_number })
+            .ToListAsync(ct);
         var doc = new Doc(reg, wardName, reviewer?.full_name, reviewer?.sanction_authority_title,
-            clock.GetUtcNow().UtcDateTime);
+            clock.GetUtcNow().UtcDateTime,
+            issued.FirstOrDefault(d => d.kind == RegistrationDocumentKinds.Receipt)?.document_number,
+            issued.FirstOrDefault(d => d.kind == RegistrationDocumentKinds.SupplementNotice)?.document_number);
 
         switch (kind)
         {
@@ -72,11 +83,13 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
     }
 
     private sealed record Doc(
-        BusinessRegistration Reg, string WardName, string? ReviewerName, string? ReviewerTitle, DateTime PrintedAtUtc)
+        BusinessRegistration Reg, string WardName, string? ReviewerName, string? ReviewerTitle, DateTime PrintedAtUtc,
+        string? IssuedReceiptNumber = null, string? IssuedSupplementNumber = null)
     {
         public string Office => Authority(WardName);
-        public string Owner => Reg.vendor?.user?.full_name ?? Reg.display_name;
-        public string Receipt => Reg.receipt_number ?? HkdProcedure.ReceiptNumber(Reg.registration_id, Math.Max(Reg.filing_count, 1));
+        public string Owner => Reg.owner_name ?? Reg.vendor?.user?.full_name ?? Reg.display_name;
+        public string Receipt => Reg.receipt_number ?? IssuedReceiptNumber
+            ?? HkdProcedure.ReceiptNumber(Reg.registration_id, Math.Max(Reg.filing_count, 1));
         /// <summary>"HỘ KINH DOANH …" as Mẫu số 1 writes it; derived again for a row saved before the column existed.</summary>
         public string Name => Reg.household_business_name
             ?? Application.Features.VendorRegistration.HouseholdBusinessName.Normalize(Reg.display_name);
@@ -149,10 +162,10 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
     {
         var r = d.Reg;
         var issued = Vn(r.certificate_issued_at!.Value);
-        body.AppendChild(NationalHeaderTable(d.Office, null));
-        body.AppendChild(P(""));
+        body.AppendChild(NationalHeaderTable(d.Office, $"Số: {r.certificate_number}"));
+        body.AppendChild(P($"Đà Nẵng, ngày {issued:dd} tháng {issued:MM} năm {issued:yyyy}", italic: true, align: JustificationValues.Right));
         body.AppendChild(P("GIẤY CHỨNG NHẬN ĐĂNG KÝ HỘ KINH DOANH", bold: true, align: JustificationValues.Center, size: 30));
-        body.AppendChild(P($"Số đăng ký: {r.certificate_number}", bold: true, align: JustificationValues.Center));
+        body.AppendChild(P($"Mã số hộ kinh doanh: {Or(r.household_business_code, "(chưa cấp)")}", bold: true, align: JustificationValues.Center));
         body.AppendChild(P($"Đăng ký lần đầu: ngày {issued:dd} tháng {issued:MM} năm {issued:yyyy}", italic: true, align: JustificationValues.Center));
         body.AppendChild(P(""));
         body.AppendChild(P($"1. Tên hộ kinh doanh: {d.Name}", bold: true));
@@ -186,8 +199,9 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
             "điện tử (nếu thuộc diện bắt buộc) và ghi sổ sách kế toán theo quy định; treo biển hiệu tại địa điểm kinh doanh; " +
             "có giấy phép con trước khi kinh doanh ngành, nghề đầu tư kinh doanh có điều kiện.", italic: true));
         body.AppendChild(P(""));
-        body.AppendChild(SignatureGrid((null,
-            Authorised(d))));
+        body.AppendChild(SignatureGrid((null, r.certificate_signed_by is { } signedBy
+            ? new Signer($"TM. {d.Office.ToUpper(Vi)}", "(ký, ghi rõ họ tên, đóng dấu)", signedBy)
+            : Authorised(d))));
         Footer(body, d);
     }
 
@@ -198,7 +212,9 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
         var r = d.Reg;
         var refused = r.registration_status == RegistrationStatuses.Rejected;
         var decided = Vn(r.reviewed_at ?? d.PrintedAtUtc);
-        body.AppendChild(NationalHeaderTable(d.Office, $"Số: {r.registration_id}/TB-ĐKHKD"));
+        // A supplement notice already issued keeps its number; a refusal has a number of its own.
+        var number = refused ? $"{r.registration_id}/TB-TC" : d.IssuedSupplementNumber ?? $"{r.registration_id}-1/TB-BS";
+        body.AppendChild(NationalHeaderTable(d.Office, $"Số: {number}"));
         body.AppendChild(P($"Đà Nẵng, ngày {decided:dd} tháng {decided:MM} năm {decided:yyyy}", italic: true, align: JustificationValues.Right));
         body.AppendChild(P(""));
         body.AppendChild(P("THÔNG BÁO", bold: true, align: JustificationValues.Center, size: 28));
@@ -208,9 +224,9 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
         body.AppendChild(P(""));
         body.AppendChild(P($"Kính gửi: Ông/bà {d.Owner} - chủ {d.Name}.", align: JustificationValues.Center));
         body.AppendChild(P(""));
-        var received = r.submitted_at is { } at ? $"ngày {Vn(at):dd/MM/yyyy}" : "";
+        var received = (r.received_at ?? r.submitted_at) is { } at ? $" ngày {Vn(at):dd/MM/yyyy}" : "";
         body.AppendChild(P(
-            $"{d.Office} đã tiếp nhận hồ sơ đăng ký hộ kinh doanh của Ông/bà {received} (Giấy tiếp nhận số {d.Receipt})."));
+            $"{d.Office} đã tiếp nhận hồ sơ đăng ký hộ kinh doanh của Ông/bà{received} (Giấy tiếp nhận số {d.Receipt})."));
         if (refused)
         {
             body.AppendChild(P(
@@ -240,7 +256,9 @@ public sealed class HkdProcedureDocuments(StreetBizDbContext db, TimeProvider cl
     /// <summary>The signer for the committee: "TM. ỦY BAN NHÂN DÂN ...", the officer's title, the officer.</summary>
     private static Signer Authorised(Doc d) => new(
         $"TM. {d.Office.ToUpper(Vi)}",
-        $"{Or(d.ReviewerTitle, "Người có thẩm quyền").ToUpper(Vi)} (ký, ghi rõ họ tên, đóng dấu)",
+        string.IsNullOrWhiteSpace(d.ReviewerTitle)
+            ? "(ký, ghi rõ họ tên, đóng dấu)"
+            : $"{d.ReviewerTitle.Trim().ToUpper(Vi)} (ký, ghi rõ họ tên, đóng dấu)",
         d.ReviewerName);
 
     private static void Footer(Body body, Doc d)

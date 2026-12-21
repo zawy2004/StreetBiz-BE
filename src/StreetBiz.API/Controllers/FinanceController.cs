@@ -20,6 +20,7 @@ using StreetBiz.Application.Features.Finance.SyncPayment;
 using StreetBiz.Application.Features.Finance.VendorContracts;
 using StreetBiz.Application.Features.PayoutAccounts;
 using StreetBiz.Application.Features.PenaltyReceipts;
+using StreetBiz.Application.Features.WardCompliance;
 
 namespace StreetBiz.API.Controllers;
 
@@ -98,6 +99,17 @@ public sealed class FinanceController(
     [HttpGet("penalties/{penaltyId:long}/treasury")]
     public async Task<ActionResult<PenaltyTreasuryDto>> PenaltyTreasury(long penaltyId, CancellationToken cancellationToken) =>
         Ok(await sender.Send(new GetPenaltyTreasuryQuery(penaltyId), cancellationToken));
+
+    /// <summary>The household's copy of the Quyết định xử phạt VPHC behind this fine, as a .docx.</summary>
+    [HttpGet("penalties/{penaltyId:long}/decision-document")]
+    public async Task<IActionResult> PenaltyDecisionDocument(long penaltyId, CancellationToken cancellationToken)
+    {
+        var doc = await sender.Send(new GetVendorPenaltyDecisionDocumentQuery(penaltyId), cancellationToken);
+        return File(
+            doc.Content,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            doc.FileName);
+    }
 
     /// <summary>The household submits its Treasury receipt (a file from POST /api/uploads/evidence) for the ward to check.</summary>
     [HttpPost("penalties/{penaltyId:long}/receipts")]

@@ -524,6 +524,7 @@ public sealed class FinanceRepository(
         string? businessName;
         string? decisionNumber = null;
         string? providerReference;
+        var deposit = 0m;
         if (invoice.FeeItemId is { } feeItemId)
         {
             var fee = await db.FeeScheduleItems.AsNoTracking()
@@ -532,9 +533,11 @@ public sealed class FinanceRepository(
                 {
                     item.fee_schedule.contract.slot_id,
                     item.fee_schedule.contract.application.registration.display_name,
+                    item.deposit_amount,
                 })
                 .FirstAsync(cancellationToken);
             slotId = fee.slot_id;
+            deposit = fee.deposit_amount;
             businessName = fee.display_name;
             providerReference = await SuccessfulReferenceAsync(
                 db.PaymentTransactions.Where(payment => payment.fee_item_id == feeItemId), cancellationToken);
@@ -593,7 +596,8 @@ public sealed class FinanceRepository(
             decisionNumber,
             invoice.PaymentProvider,
             providerReference,
-            invoice.PaidAt);
+            invoice.PaidAt,
+            deposit);
     }
 
     private static Task<string?> SuccessfulReferenceAsync(

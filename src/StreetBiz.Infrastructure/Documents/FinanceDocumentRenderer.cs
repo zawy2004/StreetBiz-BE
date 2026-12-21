@@ -46,6 +46,13 @@ public sealed class FinanceDocumentRenderer : IFinanceDocumentRenderer
             rows.Add(("Ô vỉa hè", invoice.SlotCode));
         }
 
+        else if (invoice.DepositAmount > 0m)
+        {
+            rows.Add(("Trong đó",
+                $"phí sử dụng vỉa hè {(invoice.Amount - invoice.DepositAmount).ToString("N0", Vietnamese)} đ; " +
+                $"tiền đặt cọc {invoice.DepositAmount.ToString("N0", Vietnamese)} đ (được hoàn lại khi trả ô, không phải khoản phí)"));
+        }
+
         rows.Add(("Hình thức thanh toán", Provider(invoice.PaymentProvider)));
         rows.Add(("Mã giao dịch", invoice.ProviderReference));
         rows.Add(("Thời điểm thanh toán", invoice.PaidAt is { } paidAt ? $"{Local(paidAt):HH:mm dd/MM/yyyy}" : null));

@@ -24,7 +24,9 @@ public sealed record InvoiceDocumentRow(
     string? DecisionNumber,
     string? PaymentProvider,
     string? ProviderReference,
-    DateTime? PaidAt);
+    DateTime? PaidAt,
+    /// <summary>The refundable deposit inside a fee payment: printed apart, as it is not the fee.</summary>
+    decimal DepositAmount = 0m);
 
 /// <summary>
 /// One receipt of a ward ("lịch sử thu") with the payment behind it: how it was paid, the reference

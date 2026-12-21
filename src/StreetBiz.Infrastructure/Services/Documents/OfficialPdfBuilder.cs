@@ -13,9 +13,9 @@ namespace StreetBiz.Infrastructure.Services.Documents;
 /// </summary>
 public static class OfficialPdfBuilder
 {
-    // Resolved by EmbeddedFontResolver to the faces shipped in this assembly: the production
-    // container has no system fonts, so asking the host for Times New Roman failed every render.
-    private const string BodyFont = "Be Vietnam Pro";
+    // Resolved by EmbeddedFontResolver to the Tinos faces shipped in this assembly (Times New Roman
+    // metrics): the production container has no system fonts, so asking the host for one failed.
+    private const string BodyFont = "Tinos";
 
     static OfficialPdfBuilder()
     {

@@ -850,7 +850,10 @@ public sealed class RegistrationChangeService(
             .Add(new Para($"Tên hộ kinh doanh: {reg.household_business_name ?? reg.display_name}", Bold: true))
             .Add(new Para($"Mã số hộ kinh doanh: {reg.household_business_code ?? "(chưa có)"}"))
             .Add(new Para($"Giấy chứng nhận số: {reg.certificate_number ?? "(chưa cấp)"}"))
-            .Add(new Para($"Chủ hộ kinh doanh: {reg.owner_name ?? reg.vendor?.user?.full_name ?? reg.display_name}"));
+            .Add(new Para($"Chủ hộ kinh doanh: {reg.owner_name ?? reg.vendor?.user?.full_name ?? reg.display_name}"))
+            // The forms of Phụ lục II name the household by its trụ sở and a contact number as well.
+            .Add(new Para($"Địa chỉ trụ sở: {reg.declared_address ?? reg.current_address ?? reg.contact_address ?? reg.permanent_address ?? "(chưa kê khai)"}"))
+            .Add(new Para($"Điện thoại: {reg.hq_phone ?? reg.vendor?.user?.phone_number ?? "(chưa kê khai)"}"));
         switch (row.kind)
         {
             case ChangeKinds.Change:
