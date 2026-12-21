@@ -4229,6 +4229,44 @@ JOIN (VALUES
 WHERE r.legal_basis IS NULL;
 GO
 
+-- Orders 2 and 4 were seeded with totals that left out a line (98.000 and 55.000 by their lines):
+-- every order and its payment are worth what its lines add up to.
+UPDATE o
+SET subtotal_amount = l.lines_total, total_amount = l.lines_total
+FROM Orders o
+JOIN (SELECT order_id, SUM(quantity * unit_price_snapshot) AS lines_total
+      FROM OrderItems GROUP BY order_id) l ON l.order_id = o.order_id
+WHERE o.subtotal_amount <> l.lines_total OR o.total_amount <> l.lines_total;
+
+UPDATE p
+SET amount = o.total_amount
+FROM PaymentTransactions p
+JOIN Orders o ON o.order_id = p.order_id
+WHERE p.payment_purpose = 'ORDER' AND p.amount <> o.total_amount;
+GO
+
+-- Bước 6 for the seeded approvals: a household business approved through the full procedure holds
+-- a (simulated) code and a certificate, as TaxRegistrationServices issues them -- else the
+-- certificate and the documents built on it print an empty "Số:" and "Mã số hộ kinh doanh".
+UPDATE r
+SET household_business_code = COALESCE(r.household_business_code,
+        'SIM' + RIGHT('000' + CAST(r.ward_unit_id AS VARCHAR(10)), 3)
+              + RIGHT('0000000' + CAST(r.registration_id AS VARCHAR(10)), 7)),
+    certificate_source  = COALESCE(r.certificate_source, 'SIMULATED'),
+    certificate_number  = 'HKD-' + CAST(r.ward_unit_id AS VARCHAR(10)) + '-'
+                          + RIGHT('000000' + CAST(r.registration_id AS VARCHAR(10)), 6),
+    certificate_issued_at = COALESCE(r.reviewed_at, r.updated_at, r.created_at),
+    certificate_signed_by = COALESCE(r.certificate_signed_by,
+        COALESCE(u.sanction_authority_title, N'Lãnh đạo UBND phường') + N' - ' + COALESCE(u.full_name, u.phone_number)),
+    managing_tax_office = COALESCE(r.managing_tax_office, t.tax_office_name)
+FROM BusinessRegistrations r
+LEFT JOIN UserAccounts u ON u.user_id = r.reviewed_by
+LEFT JOIN WardTaxOffices t ON t.ward_unit_id = r.ward_unit_id
+WHERE r.entry_route = 'NEW_REGISTRATION'
+  AND r.registration_status IN ('APPROVED', 'SUSPENDED')
+  AND r.certificate_number IS NULL;
+GO
+
 /* ============================================================
    Summary
    ============================================================ */
