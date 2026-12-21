@@ -3794,6 +3794,26 @@ END;
 GO
 
 /* ============================================================
+   17b. EVERY ZONE'S OWN CENTRE LINE
+   A zone made on the map gets its centre line from its two taps, and its stretches must stay
+   inside the rectangle around it. The zones above were inserted without one, so the API let a
+   new stretch go anywhere in the ward. Each gets the line from its first stretch's start to its
+   last stretch's end: every seeded stretch and slot lies inside it at the zone's half-width.
+   Only zones still without a line are filled, so a rerun changes nothing.
+   ============================================================ */
+
+UPDATE z SET
+    area_start_latitude = f.start_latitude, area_start_longitude = f.start_longitude,
+    area_end_latitude = l.end_latitude, area_end_longitude = l.end_longitude
+FROM PricingZones AS z
+CROSS APPLY (SELECT TOP 1 s.start_latitude, s.start_longitude FROM ZoneStreetSegments AS s
+             WHERE s.zone_id = z.zone_id ORDER BY s.sort_order, s.segment_id) AS f
+CROSS APPLY (SELECT TOP 1 s.end_latitude, s.end_longitude FROM ZoneStreetSegments AS s
+             WHERE s.zone_id = z.zone_id ORDER BY s.sort_order DESC, s.segment_id DESC) AS l
+WHERE z.area_start_latitude IS NULL;
+GO
+
+/* ============================================================
    18. BR-06 LOCK AND HEAD OFFICES (Bước 2)
    Derived from the rows above, so it holds whatever the sections inserted: every approved
    storefront household has its head office, and every live registration holds the
