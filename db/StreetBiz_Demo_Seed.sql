@@ -159,21 +159,32 @@ GO
 -- UQ_PenaltyFeeSchedules_CurrentRate enforces it via a filtered unique index.
 IF NOT EXISTS (SELECT 1 FROM PenaltyFeeSchedules)
 BEGIN
-    INSERT INTO PenaltyFeeSchedules (ward_unit_id, violation_type, penalty_amount, created_by)
-    SELECT w.ward_unit_id, v.violation_type_code, v.amount, w.officer_id
+    -- legal_basis is item 3 ("Quy định tại") of the biên bản and the second "Căn cứ" of the decision.
+    INSERT INTO PenaltyFeeSchedules (ward_unit_id, violation_type, penalty_amount, legal_basis, created_by)
+    SELECT w.ward_unit_id, v.violation_type_code, v.amount, v.legal_basis, w.officer_id
     FROM (VALUES (10, CAST(2 AS BIGINT)), (11, CAST(3 AS BIGINT)), (12, CAST(4 AS BIGINT))) AS w(ward_unit_id, officer_id)
     CROSS JOIN (VALUES
-        ('NO_PERMIT',             CAST(2000000 AS DECIMAL(18,0))),
-        ('OUTSIDE_SLOT',           CAST( 500000 AS DECIMAL(18,0))),
-        ('OUTSIDE_HOURS',          CAST( 500000 AS DECIMAL(18,0))),
-        ('BLOCK_PEDESTRIAN',       CAST(1000000 AS DECIMAL(18,0))),
-        ('BLOCK_EMERGENCY',        CAST(3000000 AS DECIMAL(18,0))),
-        ('HYGIENE_VIOLATION',      CAST(1500000 AS DECIMAL(18,0))),
-        ('WASTE_DISPOSAL',         CAST( 750000 AS DECIMAL(18,0))),
-        ('NOISE_VIOLATION',        CAST( 400000 AS DECIMAL(18,0))),
-        ('UNAUTHORIZED_TRANSFER',  CAST(2500000 AS DECIMAL(18,0))),
-        ('PERMIT_TAMPERING',       CAST(5000000 AS DECIMAL(18,0)))
-    ) AS v(violation_type_code, amount);
+        ('NO_PERMIT',             CAST(2000000 AS DECIMAL(18,0)),
+            N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời một phần vỉa hè để kinh doanh mà không có giấy phép'),
+        ('OUTSIDE_SLOT',           CAST( 500000 AS DECIMAL(18,0)),
+            N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời vỉa hè vượt quá phạm vi, diện tích ghi trong giấy phép'),
+        ('OUTSIDE_HOURS',          CAST( 500000 AS DECIMAL(18,0)),
+            N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời vỉa hè không đúng thời gian ghi trong giấy phép'),
+        ('BLOCK_PEDESTRIAN',       CAST(1000000 AS DECIMAL(18,0)),
+            N'Nghị định 168/2024/NĐ-CP: chiếm dụng phần vỉa hè dành cho người đi bộ'),
+        ('BLOCK_EMERGENCY',        CAST(3000000 AS DECIMAL(18,0)),
+            N'Nghị định 106/2025/NĐ-CP: cản trở lối thoát nạn, che khuất trụ nước chữa cháy'),
+        ('HYGIENE_VIOLATION',      CAST(1500000 AS DECIMAL(18,0)),
+            N'Nghị định 115/2018/NĐ-CP (sửa đổi, bổ sung bởi Nghị định 124/2021/NĐ-CP): vi phạm điều kiện bảo đảm an toàn thực phẩm trong kinh doanh thức ăn đường phố'),
+        ('WASTE_DISPOSAL',         CAST( 750000 AS DECIMAL(18,0)),
+            N'Nghị định 45/2022/NĐ-CP: xả nước thải, đổ rác thải không đúng nơi quy định'),
+        ('NOISE_VIOLATION',        CAST( 400000 AS DECIMAL(18,0)),
+            N'Nghị định 144/2021/NĐ-CP: gây tiếng động lớn, ồn ào làm ảnh hưởng đến sự yên tĩnh chung'),
+        ('UNAUTHORIZED_TRANSFER',  CAST(2500000 AS DECIMAL(18,0)),
+            N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời vỉa hè không đúng nội dung giấy phép (người sử dụng không phải người được cấp phép)'),
+        ('PERMIT_TAMPERING',       CAST(5000000 AS DECIMAL(18,0)),
+            N'Nghị định 144/2021/NĐ-CP: sử dụng giấy phép giả hoặc đã bị thu hồi')
+    ) AS v(violation_type_code, amount, legal_basis);
 END;
 GO
 
@@ -642,22 +653,22 @@ GO
 
 /* ============================================================
    6. FEES AND INVOICES (FEE-01..03)
-   Zone 1: 900 000/month, -10% on a whole-quarter term, 3 000/day cleaning,
-   150 000 one-time admin fee, 500 000 refundable deposit. Same numbers the API's
-   FeeQuoteCalculator + FeeInstalmentPlanner produce (30-day instalments, one-offs
-   on the first):
-     contract 1 ( 90 days): 2 700 000 - 270 000 + 270 000 + 650 000 = 3 350 000
-                            = 1 550 000 + 900 000 + 900 000
-     contract 2 (180 days): 5 400 000 - 540 000 + 540 000 + 650 000 = 6 050 000
-                            = 1 550 000 + 5 x 900 000
+   Zone 1: 900 000/month, -10% on a whole-quarter term, 3 000/day cleaning and a
+   500 000 refundable deposit (its two ZoneFeeComponents; no other charge). Same
+   numbers the API's FeeQuoteCalculator + FeeInstalmentPlanner produce (30-day
+   instalments, the deposit on the first):
+     contract 1 ( 90 days): 2 700 000 - 270 000 + 270 000 + 500 000 = 3 200 000
+                            = 1 400 000 + 900 000 + 900 000
+     contract 2 (180 days): 5 400 000 - 540 000 + 540 000 + 500 000 = 5 900 000
+                            = 1 400 000 + 5 x 900 000
    ============================================================ */
 
 IF NOT EXISTS (SELECT 1 FROM FeeSchedules)
 BEGIN
     SET IDENTITY_INSERT FeeSchedules ON;
     INSERT INTO FeeSchedules (fee_schedule_id, contract_id, revision, total_amount, generated_at) VALUES
-        (1, 1, 1, 3350000, DATEADD(DAY, -30, SYSUTCDATETIME())),
-        (2, 2, 1, 6050000, DATEADD(DAY, -10, SYSUTCDATETIME()));
+        (1, 1, 1, 3200000, DATEADD(DAY, -30, SYSUTCDATETIME())),
+        (2, 2, 1, 5900000, DATEADD(DAY, -10, SYSUTCDATETIME()));
     SET IDENTITY_INSERT FeeSchedules OFF;
 
     SET IDENTITY_INSERT FeeScheduleItems ON;
@@ -666,12 +677,12 @@ BEGIN
     INSERT INTO FeeScheduleItems
         (fee_item_id, fee_schedule_id, due_date, amount, deposit_amount, item_status, paid_at) VALUES
         -- Contract 1: one paid, one overdue, one upcoming -- all three states on screen.
-        (1, 1, DATEADD(DAY, -32, CAST(SYSUTCDATETIME() AS DATE)), 1550000, 500000, 'PAID',
+        (1, 1, DATEADD(DAY, -32, CAST(SYSUTCDATETIME() AS DATE)), 1400000, 500000, 'PAID',
                DATEADD(DAY, -29, SYSUTCDATETIME())),
         (2, 1, DATEADD(DAY,  -2, CAST(SYSUTCDATETIME() AS DATE)), 900000, 0, 'OVERDUE', NULL),
         (3, 1, DATEADD(DAY,  28, CAST(SYSUTCDATETIME() AS DATE)), 900000, 0, 'PENDING', NULL),
         -- Contract 2: first instalment paid, the rest ahead.
-        (4, 2, DATEADD(DAY, -10, CAST(SYSUTCDATETIME() AS DATE)), 1550000, 500000, 'PAID',
+        (4, 2, DATEADD(DAY, -10, CAST(SYSUTCDATETIME() AS DATE)), 1400000, 500000, 'PAID',
                DATEADD(DAY,  -9, SYSUTCDATETIME())),
         (5, 2, DATEADD(DAY,  20, CAST(SYSUTCDATETIME() AS DATE)),  900000, 0, 'PENDING', NULL),
         (6, 2, DATEADD(DAY,  50, CAST(SYSUTCDATETIME() AS DATE)),  900000, 0, 'PENDING', NULL),
@@ -686,8 +697,8 @@ GO
 IF NOT EXISTS (SELECT 1 FROM Invoices)
 BEGIN
     INSERT INTO Invoices (invoice_number, fee_item_id, penalty_id, vendor_id, amount, issued_at) VALUES
-        (N'HD-2026-000001', 1, NULL, 1, 1550000, DATEADD(DAY, -29, SYSUTCDATETIME())),
-        (N'HD-2026-000002', 4, NULL, 1, 1550000, DATEADD(DAY,  -9, SYSUTCDATETIME()));
+        (N'HD-2026-000001', 1, NULL, 1, 1400000, DATEADD(DAY, -29, SYSUTCDATETIME())),
+        (N'HD-2026-000002', 4, NULL, 1, 1400000, DATEADD(DAY,  -9, SYSUTCDATETIME()));
 END;
 GO
 
@@ -1190,6 +1201,17 @@ BEGIN
             NULL, 2, 'CUSTOMER_REPORT', 2, DATEADD(DAY, -3, SYSUTCDATETIME()),
             N'Cán bộ có mặt tại ô BD-09 sau khi nhận phản ánh: xe đẩy đang bán hàng, người bán không xuất trình được giấy phép, ô không có hợp đồng thuê trên hệ thống.');
     SET IDENTITY_INSERT Violations OFF;
+
+    -- Mẫu biên bản số 01: the number and place the recording workflow sets ("0001/BB-VPHC-2026",
+    -- "BD-01 - Đường Bạch Đằng"), so the seeded records print complete.
+    UPDATE v
+    SET bien_ban_so = RIGHT(N'000' + CAST(v.violation_id AS NVARCHAR(10)), 4) + N'/BB-VPHC-'
+                      + CAST(YEAR(DATEADD(HOUR, 7, v.recorded_at)) AS NVARCHAR(4)),
+        prepared_location = s.slot_code + N' - ' + z.zone_name
+    FROM Violations v
+    JOIN SidewalkSlots s ON s.slot_id = v.slot_id
+    JOIN PricingZones z ON z.zone_id = s.zone_id
+    WHERE v.violation_id BETWEEN 1 AND 4;
 END;
 GO
 
@@ -1212,7 +1234,8 @@ BEGIN
     SET IDENTITY_INSERT Penalties ON;
     INSERT INTO Penalties
         (penalty_id, violation_id, penalty_schedule_id, amount, penalty_status, created_at, paid_at,
-         waived_by, waiver_reason, waived_at, payment_due_date, treasury_account_number, treasury_account_name)
+         waived_by, waiver_reason, waived_at, payment_due_date, treasury_account_number, treasury_account_name,
+         decision_number, signer_name, signer_title)
     SELECT
         source.penalty_id,
         source.violation_id,
@@ -1227,7 +1250,11 @@ BEGIN
         -- Điều 73 Luật XLVPHC: 10 days to pay; the Treasury account as the ward's decisions name it.
         CAST(DATEADD(DAY, 10, DATEADD(HOUR, 7, source.created_at)) AS DATE),
         N'3511.0.0000000',
-        N'Kho bạc Nhà nước khu vực (dữ liệu demo)'
+        N'Kho bạc Nhà nước khu vực (dữ liệu demo)',
+        -- The Quyết định xử phạt behind each fine, signed by the ward's sanction authority (user 2).
+        RIGHT(N'0' + CAST(source.penalty_id AS NVARCHAR(10)), 2) + N'/QĐ-XPHC',
+        signer.full_name,
+        signer.sanction_authority_title
     FROM (VALUES
         (CAST(1 AS BIGINT), CAST(1 AS BIGINT), 'OUTSIDE_SLOT', 'PAID',
             DATEADD(DAY, -20, SYSUTCDATETIME()), DATEADD(DAY, -18, SYSUTCDATETIME()),
@@ -1244,7 +1271,8 @@ BEGIN
     JOIN PenaltyFeeSchedules rate
         ON rate.ward_unit_id = 10
        AND rate.violation_type = source.violation_type
-       AND rate.effective_to IS NULL;
+       AND rate.effective_to IS NULL
+    JOIN UserAccounts signer ON signer.user_id = 2;
     SET IDENTITY_INSERT Penalties OFF;
 END;
 GO
@@ -1394,6 +1422,14 @@ IF NOT EXISTS (SELECT 1 FROM KycVerificationResults)
 GO
 
 
+-- Every filed registration was filed on some day: the receipt, the notices and Mẫu số 1 print it
+-- ("đã tiếp nhận hồ sơ ... ngày ..."). A seeded file reads as filed two hours after it was drafted.
+UPDATE BusinessRegistrations
+SET submitted_at = DATEADD(HOUR, 2, created_at)
+WHERE submitted_at IS NULL AND registration_status <> 'DRAFT';
+GO
+
+
 /* ============================================================
    11. MODERATION, REVIEWS AND COMPLAINTS (BUY-04, REV-01/03/04, ADM-03..05)
    ============================================================ */
@@ -1455,8 +1491,8 @@ BEGIN
         (3, N'seed-order-3',   'ORDER',      NULL, NULL, 3, 'MOMO',    N'MOMO-SEED-0003', 45000,   'SUCCESS', DATEADD(MINUTE,-24, SYSUTCDATETIME()), DATEADD(MINUTE,-25, SYSUTCDATETIME())),
         (4, N'seed-order-4',   'ORDER',      NULL, NULL, 4, 'MOMO',    NULL,              50000,   'PENDING', NULL,                                DATEADD(MINUTE, -5, SYSUTCDATETIME())),
         (5, N'seed-order-5',   'ORDER',      NULL, NULL, 5, 'ZALOPAY', N'ZP-SEED-0005',   25000,   'SUCCESS', DATEADD(DAY,  -2, SYSUTCDATETIME()), DATEADD(DAY,  -2, SYSUTCDATETIME())),
-        (6, N'seed-fee-1',     'RENTAL_FEE', 1,    NULL, NULL, 'MOMO',    N'MOMO-SEED-F001', 1550000, 'SUCCESS', DATEADD(DAY, -29, SYSUTCDATETIME()), DATEADD(DAY, -29, SYSUTCDATETIME())),
-        (7, N'seed-fee-4',     'RENTAL_FEE', 4,    NULL, NULL, 'ZALOPAY', N'ZP-SEED-F004',   1550000, 'SUCCESS', DATEADD(DAY,  -9, SYSUTCDATETIME()), DATEADD(DAY,  -9, SYSUTCDATETIME())),
+        (6, N'seed-fee-1',     'RENTAL_FEE', 1,    NULL, NULL, 'MOMO',    N'MOMO-SEED-F001', 1400000, 'SUCCESS', DATEADD(DAY, -29, SYSUTCDATETIME()), DATEADD(DAY, -29, SYSUTCDATETIME())),
+        (7, N'seed-fee-4',     'RENTAL_FEE', 4,    NULL, NULL, 'ZALOPAY', N'ZP-SEED-F004',   1400000, 'SUCCESS', DATEADD(DAY,  -9, SYSUTCDATETIME()), DATEADD(DAY,  -9, SYSUTCDATETIME())),
         (8, N'seed-penalty-1', 'PENALTY',    NULL, 1,    NULL, 'MOMO',    N'MOMO-SEED-P001',  500000, 'SUCCESS', DATEADD(DAY, -18, SYSUTCDATETIME()), DATEADD(DAY, -18, SYSUTCDATETIME())),
         -- A failed attempt on the OVERDUE instalment: the vendor must be able to retry.
         (9, N'seed-fee-2',     'RENTAL_FEE', 2,    NULL, NULL, 'MOMO',    N'MOMO-SEED-F002',   900000, 'FAILED',  DATEADD(DAY,  -1, SYSUTCDATETIME()), DATEADD(DAY,  -1, SYSUTCDATETIME())),
@@ -1474,8 +1510,8 @@ IF NOT EXISTS (SELECT 1 FROM PaymentCallbackEvents)
         (provider, provider_reference, transaction_id, raw_payload, signature_valid, processing_result, received_at)
     VALUES
         ('MOMO',    N'MOMO-SEED-0001', 1, N'{"seed":true,"resultCode":0,"amount":60000}',   1, 'APPLIED',   DATEADD(DAY,  -6, SYSUTCDATETIME())),
-        ('MOMO',    N'MOMO-SEED-F001', 6, N'{"seed":true,"resultCode":0,"amount":1550000}', 1, 'APPLIED',   DATEADD(DAY, -29, SYSUTCDATETIME())),
-        ('ZALOPAY', N'ZP-SEED-F004',   7, N'{"seed":true,"resultCode":0,"amount":1550000}', 1, 'APPLIED',   DATEADD(DAY,  -9, SYSUTCDATETIME())),
+        ('MOMO',    N'MOMO-SEED-F001', 6, N'{"seed":true,"resultCode":0,"amount":1400000}', 1, 'APPLIED',   DATEADD(DAY, -29, SYSUTCDATETIME())),
+        ('ZALOPAY', N'ZP-SEED-F004',   7, N'{"seed":true,"resultCode":0,"amount":1400000}', 1, 'APPLIED',   DATEADD(DAY,  -9, SYSUTCDATETIME())),
         ('MOMO',    N'MOMO-SEED-P001', 8, N'{"seed":true,"resultCode":0,"amount":500000}',  1, 'APPLIED',   DATEADD(DAY, -18, SYSUTCDATETIME())),
         ('MOMO',    N'MOMO-SEED-P001', 8, N'{"seed":true,"resultCode":0,"amount":500000}',  1, 'DUPLICATE', DATEADD(DAY, -18, SYSUTCDATETIME())),
         ('ZALOPAY', N'ZP-UNKNOWN-0001', NULL, N'{"seed":true,"note":"unsigned callback"}',  0, 'REJECTED',  DATEADD(DAY,  -1, SYSUTCDATETIME()));
@@ -4151,6 +4187,26 @@ BEGIN
         'PermitRevocation', r.revocation_id, 0, r.noticed_at
     FROM PermitRevocations r WHERE r.contract_id = 10;
 END;
+GO
+
+-- Item 3 of the biên bản ("Quy định tại") and the second "Căn cứ" of the decision come from
+-- PenaltyFeeSchedules.legal_basis: no seeded rate may leave it empty, whichever block added it.
+UPDATE r
+SET legal_basis = b.legal_basis
+FROM PenaltyFeeSchedules r
+JOIN (VALUES
+    ('NO_PERMIT',             N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời một phần vỉa hè để kinh doanh mà không có giấy phép'),
+    ('OUTSIDE_SLOT',          N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời vỉa hè vượt quá phạm vi, diện tích ghi trong giấy phép'),
+    ('OUTSIDE_HOURS',         N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời vỉa hè không đúng thời gian ghi trong giấy phép'),
+    ('BLOCK_PEDESTRIAN',      N'Nghị định 168/2024/NĐ-CP: chiếm dụng phần vỉa hè dành cho người đi bộ'),
+    ('BLOCK_EMERGENCY',       N'Nghị định 106/2025/NĐ-CP: cản trở lối thoát nạn, che khuất trụ nước chữa cháy'),
+    ('HYGIENE_VIOLATION',     N'Nghị định 115/2018/NĐ-CP (sửa đổi, bổ sung bởi Nghị định 124/2021/NĐ-CP): vi phạm điều kiện bảo đảm an toàn thực phẩm trong kinh doanh thức ăn đường phố'),
+    ('WASTE_DISPOSAL',        N'Nghị định 45/2022/NĐ-CP: xả nước thải, đổ rác thải không đúng nơi quy định'),
+    ('NOISE_VIOLATION',       N'Nghị định 144/2021/NĐ-CP: gây tiếng động lớn, ồn ào làm ảnh hưởng đến sự yên tĩnh chung'),
+    ('UNAUTHORIZED_TRANSFER', N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời vỉa hè không đúng nội dung giấy phép (người sử dụng không phải người được cấp phép)'),
+    ('PERMIT_TAMPERING',      N'Nghị định 144/2021/NĐ-CP: sử dụng giấy phép giả hoặc đã bị thu hồi')
+) AS b(violation_type, legal_basis) ON b.violation_type = r.violation_type
+WHERE r.legal_basis IS NULL;
 GO
 
 /* ============================================================

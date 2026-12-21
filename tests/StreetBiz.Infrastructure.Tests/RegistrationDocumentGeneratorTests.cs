@@ -151,9 +151,12 @@ public sealed class RegistrationDocumentGeneratorTests
         var (content, _) = await new RegistrationDocumentGenerator().GenerateAsync(Filed(), "pdf", default);
 
         var raw = System.Text.Encoding.Latin1.GetString(content);
-        // PDF names write a space as #20: "/BaseFont /ABCDEF+Be#20Vietnam#20Pro#20Regular".
-        Assert.Contains("Be#20Vietnam#20Pro#20Regular", raw);
-        Assert.Contains("Be#20Vietnam#20Pro,Bold", raw);
-        Assert.DoesNotContain("Times", raw);
+        // Every font the PDF names is an embedded Tinos face (Times New Roman metrics, Vietnamese).
+        var baseFonts = System.Text.RegularExpressions.Regex.Matches(raw, @"/BaseFont\s*/([^\s/>]+)")
+            .Select(match => match.Groups[1].Value).Distinct().ToList();
+        Assert.NotEmpty(baseFonts);
+        Assert.All(baseFonts, font => Assert.Contains("Tinos", font));
+        Assert.Contains(baseFonts, font => font.Contains("Bold"));
+        Assert.Contains("/FontFile2", raw);
     }
 }

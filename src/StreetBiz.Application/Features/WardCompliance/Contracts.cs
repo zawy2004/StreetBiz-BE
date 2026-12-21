@@ -794,6 +794,12 @@ public interface IWardComplianceService
     /// violation's recorded data and returns it as a downloadable .docx.</summary>
     Task<WardViolationDocumentDto> GenerateViolationDocumentAsync(WardActor actor, long violationId, CancellationToken ct);
 
+    /// <summary>Quyết định xử phạt VPHC (Mẫu quyết định số 02, NĐ 118/2021/NĐ-CP) of a violation in the ward.</summary>
+    Task<WardViolationDocumentDto> GeneratePenaltyDecisionDocumentAsync(WardActor actor, long violationId, CancellationToken ct);
+
+    /// <summary>The same decision, for the household it was issued against.</summary>
+    Task<WardViolationDocumentDto> GenerateVendorPenaltyDecisionDocumentAsync(long vendorId, long penaltyId, CancellationToken ct);
+
     // Insights (rule-based)
     Task<IReadOnlyList<WardRiskQueueItemDto>> GetRiskQueueAsync(WardActor actor, CancellationToken ct);
     Task<IReadOnlyList<WardPatrolHeatmapPointDto>> GetPatrolHeatmapAsync(WardActor actor, CancellationToken ct);

@@ -48,7 +48,14 @@ public sealed class RegistrationDocumentGenerator : IRegistrationDocumentGenerat
         var f = d.Form68;
         var household = f?.RegistrationForm == RegistrationForms.Household;
         var noFixedLocation = f?.NoFixedLocation ?? d.VendorType == VendorTypes.Itinerant;
-        var nowVn = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc), BusinessCalendar.TimeZone);
+        // Dated the day it was filed; a draft not yet filed is dated the day it is printed.
+        var nowVn = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(d.SubmittedAt ?? nowUtc, DateTimeKind.Utc), BusinessCalendar.TimeZone);
+        // The owner's identity number: a household file also lists it in the members table.
+        var idNumber = d.IdNumber ?? d.HouseholdMembers.FirstOrDefault(m => m.IsOwner)?.IdNumber;
+        var currentAddress = f?.CurrentAddress ?? d.ContactAddress ?? d.PermanentAddress;
+        // A household business always has a trụ sở; one that sells from no fixed place registers it at
+        // the owner's residence (Mẫu số 1 mục 2 is never left blank).
+        var headOffice = d.DeclaredAddress ?? currentAddress;
         var b = new List<Block>
         {
             new Para($"Đà Nẵng, ngày {nowVn.Day} tháng {nowVn.Month} năm {nowVn.Year}", Italic: true, Right: true),
@@ -60,11 +67,11 @@ public sealed class RegistrationDocumentGenerator : IRegistrationDocumentGenerat
             new Para($"Sinh ngày: {Date(d.OwnerDateOfBirth)}    Giới tính: {Gender(d.OwnerGender)}"),
             // Mẫu số 1 asks for the personal identification number; a file filed before it with a
             // passport keeps what was declared.
-            new Para(d.IdType == "PASSPORT" ? $"Số hộ chiếu: {Or(d.IdNumber)}" : $"Số định danh cá nhân: {Or(d.IdNumber)}"),
+            new Para(d.IdType == "PASSPORT" ? $"Số hộ chiếu: {Or(idNumber)}" : $"Số định danh cá nhân: {Or(idNumber)}"),
             new Para($"Điện thoại: {Or(f?.OwnerPhone)}    Thư điện tử: {Or(f?.OwnerEmail)}"),
             new Para($"Dân tộc: {Or(d.OwnerEthnicity)}    Quốc tịch: {Or(d.OwnerNationality)}"),
             new Para($"Nơi thường trú: {Or(d.PermanentAddress)}"),
-            new Para($"Nơi ở hiện tại: {Or(f?.CurrentAddress ?? d.ContactAddress ?? d.PermanentAddress)}"),
+            new Para($"Nơi ở hiện tại: {Or(currentAddress)}"),
             new Gap(),
             new Para(Form68Text.Intro, Bold: true),
 
@@ -74,7 +81,7 @@ public sealed class RegistrationDocumentGenerator : IRegistrationDocumentGenerat
             new Para($"Tên hộ kinh doanh viết tắt (nếu có): {Or(f?.BusinessNameShort, "")}"),
 
             new Para($"{Form68Text.Section2}:", Bold: true),
-            new Para($"Địa chỉ: {Or(d.DeclaredAddress)}"),
+            new Para($"Địa chỉ: {Or(headOffice)}"),
             new Para($"Điện thoại: {Or(f?.HqPhone ?? f?.OwnerPhone)}"),
             new Para($"{(noFixedLocation ? "[X]" : "[ ]")} Không kinh doanh tại trụ sở"),
 

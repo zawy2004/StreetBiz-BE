@@ -3,24 +3,33 @@ using PdfSharpCore.Fonts;
 namespace StreetBiz.Infrastructure.Services.Documents;
 
 /// <summary>
-/// The official PDFs (Mẫu số 01 registration form, violation record, ...) print with the Be Vietnam
-/// Pro faces embedded in this assembly, never with whatever the host has installed. The API's Linux
-/// container ships no fonts at all, and PdfSharpCore's default resolver then fails every render
-/// with "No Fonts installed on this device!". Every requested family (the builders ask for "Times
-/// New Roman") maps to the embedded faces, so a PDF looks the same on every machine. Italic has no
-/// face of its own and is slanted from the upright one.
+/// The official PDFs (Mẫu số 01 registration form, violation record, ...) print with the Tinos
+/// faces embedded in this assembly, never with whatever the host has installed. Tinos is metrically
+/// compatible with Times New Roman, the typeface administrative documents use (Nghị định
+/// 30/2020/NĐ-CP), and covers Vietnamese. The API's Linux container ships no fonts at all, and
+/// PdfSharpCore's default resolver then fails every render with "No Fonts installed on this
+/// device!". Every requested family maps to the embedded faces, so a PDF looks the same on every
+/// machine.
 /// </summary>
 internal sealed class EmbeddedFontResolver : IFontResolver
 {
-    public const string RegularFace = "BeVietnamPro-Regular";
-    public const string BoldFace = "BeVietnamPro-Bold";
+    public const string RegularFace = "Tinos-Regular";
+    public const string BoldFace = "Tinos-Bold";
+    public const string ItalicFace = "Tinos-Italic";
+    public const string BoldItalicFace = "Tinos-BoldItalic";
 
     private static readonly IReadOnlyDictionary<string, byte[]> Faces = LoadFaces();
 
     public string DefaultFontName => RegularFace;
 
     public FontResolverInfo ResolveTypeface(string familyName, bool isBold, bool isItalic) =>
-        new(isBold ? BoldFace : RegularFace, mustSimulateBold: false, mustSimulateItalic: isItalic);
+        new((isBold, isItalic) switch
+        {
+            (true, true) => BoldItalicFace,
+            (true, false) => BoldFace,
+            (false, true) => ItalicFace,
+            _ => RegularFace
+        });
 
     public byte[] GetFont(string faceName) =>
         Faces.TryGetValue(faceName, out var bytes) ? bytes : Faces[RegularFace];
@@ -29,7 +38,7 @@ internal sealed class EmbeddedFontResolver : IFontResolver
     {
         var assembly = typeof(EmbeddedFontResolver).Assembly;
         var faces = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (var face in new[] { RegularFace, BoldFace })
+        foreach (var face in new[] { RegularFace, BoldFace, ItalicFace, BoldItalicFace })
         {
             var resource = assembly.GetManifestResourceNames()
                 .Single(name => name.EndsWith($".{face}.ttf", StringComparison.OrdinalIgnoreCase));

@@ -481,8 +481,13 @@ public sealed class PermitRevocationService(StreetBizDbContext db, TimeProvider 
             .OrderByDescending(r => r.registration_id)
             .Select(r => new { r.contact_address, r.permanent_address, r.display_name })
             .FirstOrDefaultAsync(ct);
+        var noticer = await (from r in db.PermitRevocations.AsNoTracking()
+                             join u in db.UserAccounts.AsNoTracking() on r.noticed_by equals u.user_id
+                             where r.revocation_id == dto.RevocationId
+                             select new { u.full_name, u.sanction_authority_title }).SingleOrDefaultAsync(ct);
         var form = new ComplaintDocuments.RevocationForm(wardName, dto,
-            registration?.contact_address ?? registration?.permanent_address, registration?.display_name);
+            registration?.contact_address ?? registration?.permanent_address, registration?.display_name,
+            noticer?.full_name, noticer?.sanction_authority_title);
         return kind switch
         {
             ComplaintDocumentKinds.RevocationNotice => new ComplaintDocumentDto(

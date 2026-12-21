@@ -306,6 +306,17 @@ public sealed class WardComplianceController(ISender sender) : ControllerBase
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             doc.FileName);
     }
+
+    /// <summary>Quyết định xử phạt VPHC (Mẫu quyết định số 02, NĐ 118/2021/NĐ-CP) of this violation, as a .docx.</summary>
+    [HttpGet("violations/{id:long}/decision-document")]
+    public async Task<IActionResult> GetPenaltyDecisionDocument(long id, CancellationToken ct)
+    {
+        var doc = await sender.Send(new GeneratePenaltyDecisionDocumentQuery(id), ct);
+        return File(
+            doc.Content,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            doc.FileName);
+    }
     #endregion
 
     #region AI Assistance

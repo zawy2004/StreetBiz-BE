@@ -874,10 +874,16 @@ public sealed class SanctionComplaintService(StreetBizDbContext db, TimeProvider
         var vendorAddress = await db.BusinessRegistrations.AsNoTracking()
             .Where(r => r.vendor_id == c.vendor_id)
             .OrderByDescending(r => r.registration_id)
-            .Select(r => new { r.contact_address, r.permanent_address, r.display_name })
+            .Select(r => new { r.contact_address, r.permanent_address, r.display_name, r.id_number, r.id_issued_date, r.id_issued_place })
             .FirstOrDefaultAsync(ct);
+        var acceptor = c.accepted_by is { } acceptorId
+            ? await db.UserAccounts.AsNoTracking().Where(u => u.user_id == acceptorId)
+                .Select(u => new { u.full_name, u.sanction_authority_title }).SingleOrDefaultAsync(ct)
+            : null;
         var form = new ComplaintDocuments.ComplaintForm(wardName, dto,
-            vendorAddress?.contact_address ?? vendorAddress?.permanent_address, vendorAddress?.display_name);
+            vendorAddress?.contact_address ?? vendorAddress?.permanent_address, vendorAddress?.display_name,
+            vendorAddress?.id_number, vendorAddress?.id_issued_date, vendorAddress?.id_issued_place,
+            acceptor?.full_name, acceptor?.sanction_authority_title);
         return kind switch
         {
             ComplaintDocumentKinds.Application => new ComplaintDocumentDto(
