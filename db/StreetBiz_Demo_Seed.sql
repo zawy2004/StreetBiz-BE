@@ -4189,6 +4189,26 @@ BEGIN
 END;
 GO
 
+-- Item 3 of the biên bản ("Quy định tại") and the second "Căn cứ" of the decision come from
+-- PenaltyFeeSchedules.legal_basis: no seeded rate may leave it empty, whichever block added it.
+UPDATE r
+SET legal_basis = b.legal_basis
+FROM PenaltyFeeSchedules r
+JOIN (VALUES
+    ('NO_PERMIT',             N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời một phần vỉa hè để kinh doanh mà không có giấy phép'),
+    ('OUTSIDE_SLOT',          N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời vỉa hè vượt quá phạm vi, diện tích ghi trong giấy phép'),
+    ('OUTSIDE_HOURS',         N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời vỉa hè không đúng thời gian ghi trong giấy phép'),
+    ('BLOCK_PEDESTRIAN',      N'Nghị định 168/2024/NĐ-CP: chiếm dụng phần vỉa hè dành cho người đi bộ'),
+    ('BLOCK_EMERGENCY',       N'Nghị định 106/2025/NĐ-CP: cản trở lối thoát nạn, che khuất trụ nước chữa cháy'),
+    ('HYGIENE_VIOLATION',     N'Nghị định 115/2018/NĐ-CP (sửa đổi, bổ sung bởi Nghị định 124/2021/NĐ-CP): vi phạm điều kiện bảo đảm an toàn thực phẩm trong kinh doanh thức ăn đường phố'),
+    ('WASTE_DISPOSAL',        N'Nghị định 45/2022/NĐ-CP: xả nước thải, đổ rác thải không đúng nơi quy định'),
+    ('NOISE_VIOLATION',       N'Nghị định 144/2021/NĐ-CP: gây tiếng động lớn, ồn ào làm ảnh hưởng đến sự yên tĩnh chung'),
+    ('UNAUTHORIZED_TRANSFER', N'Nghị định 168/2024/NĐ-CP: sử dụng tạm thời vỉa hè không đúng nội dung giấy phép (người sử dụng không phải người được cấp phép)'),
+    ('PERMIT_TAMPERING',      N'Nghị định 144/2021/NĐ-CP: sử dụng giấy phép giả hoặc đã bị thu hồi')
+) AS b(violation_type, legal_basis) ON b.violation_type = r.violation_type
+WHERE r.legal_basis IS NULL;
+GO
+
 /* ============================================================
    Summary
    ============================================================ */
