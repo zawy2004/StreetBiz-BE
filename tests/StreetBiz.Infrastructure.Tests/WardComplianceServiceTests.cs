@@ -535,6 +535,51 @@ public sealed partial class WardComplianceServiceTests
     }
 
     [Fact]
+    public async Task The_penalty_decision_follows_form_02_and_needs_a_decision_number()
+    {
+        using var f = await Fixture.Create();
+        var service = f.NewService();
+        await service.RecordViolationAsync(f.Actor, new RecordWardViolationRequest(
+            null, 100, 10, "UNAUTHORIZED_BUSINESS_USE", "Bày bán ngoài ranh giới ô", null), default);
+        long violationId;
+        using (var read = f.NewDb()) violationId = (await read.Violations.SingleAsync()).violation_id;
+
+        await Assert.ThrowsAnyAsync<Exception>(() => service.GeneratePenaltyDecisionDocumentAsync(f.Actor, violationId, default));
+
+        using (var seed = f.NewDb())
+        {
+            seed.Penalties.Add(new Penalty
+            {
+                violation_id = violationId,
+                penalty_schedule_id = 1,
+                amount = 2500000,
+                penalty_status = "UNPAID",
+                decision_number = "07/QĐ-XPHC",
+                signer_name = "Nguyễn Văn Ký",
+                signer_title = "Chủ tịch",
+                created_at = DateTime.UtcNow
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var doc = await service.GeneratePenaltyDecisionDocumentAsync(f.Actor, violationId, default);
+
+        Assert.Equal("QD_XuPhat_07-QĐ-XPHC.docx", doc.FileName);
+        using var stream = new MemoryStream(doc.Content);
+        using var word = WordprocessingDocument.Open(stream, false);
+        var text = word.MainDocumentPart!.Document!.Body!.InnerText;
+        foreach (var item in new[]
+                 {
+                     "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", "Số: 07/QĐ-XPHC", "QUYẾT ĐỊNH", "Xử phạt vi phạm hành chính",
+                     "Căn cứ Điều 57, Điều 68, Điều 70, Điều 78", "Điều 1.", "Điều 2.", "Điều 3.", "Nơi nhận:",
+                     "Nguyễn Văn Ký", "Chủ hộ A", "2.500.000"
+                 })
+        {
+            Assert.Contains(item, text);
+        }
+    }
+
+    [Fact]
     public async Task The_bien_ban_follows_form_01_item_by_item()
     {
         using var f = await Fixture.Create();
@@ -1468,7 +1513,8 @@ public sealed partial class WardComplianceServiceTests
         });
         var certificate = DocxText((await f.NewService().GenerateEnrollmentProcedureDocumentAsync(f.Actor, 2, "certificate", default)).Content);
         Assert.Contains("GIẤY CHỨNG NHẬN ĐĂNG KÝ HỘ KINH DOANH", certificate);
-        Assert.Contains("Số đăng ký: HKD-1-000002", certificate);
+        Assert.Contains("Số: HKD-1-000002", certificate);
+        Assert.Contains("Mã số hộ kinh doanh:", certificate);
         Assert.Contains("HỘ KINH DOANH HỘ B", certificate);
         Assert.Contains("Ngành, nghề kinh doanh: Bán bánh mì", certificate);
     }

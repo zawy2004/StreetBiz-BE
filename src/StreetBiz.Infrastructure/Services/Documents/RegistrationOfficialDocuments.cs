@@ -104,6 +104,16 @@ public sealed class RegistrationOfficialDocuments(
 
     private static string Or(string? value) => string.IsNullOrWhiteSpace(value) ? "(chưa kê khai)" : value.Trim();
 
+    private static string GenderLabel(string? gender) => gender switch
+    {
+        "MALE" => "Nam",
+        "FEMALE" => "Nữ",
+        "OTHER" => "Khác",
+        _ => "(chưa kê khai)",
+    };
+
+    private static string DateLabel(DateOnly? date) => date?.ToString("dd/MM/yyyy", Vi) ?? "(chưa kê khai)";
+
     private static string Owner(BusinessRegistration r) => r.owner_name ?? r.vendor?.user?.full_name ?? r.display_name;
 
     private static string Name(BusinessRegistration r) => r.household_business_name
@@ -173,8 +183,11 @@ public sealed class RegistrationOfficialDocuments(
             .Add(new Para("Sau khi xem xét, hồ sơ chưa hợp lệ. Đề nghị Ông/bà sửa đổi, bổ sung các nội dung sau:"));
         if (open.Count > 0)
         {
+            // An item without its own reason carries the office's overall opinion, so no row reads blank.
+            var overall = string.IsNullOrWhiteSpace(r.review_decision_reason) ? "Theo ý kiến của cơ quan đăng ký" : r.review_decision_reason.Trim();
             model.Add(new Grid(["STT", "Nội dung cần sửa đổi, bổ sung", "Lý do"],
-                open.Select((s, i) => (IReadOnlyList<string>)[(i + 1).ToString(Vi), s.item_label, s.reason ?? ""]).ToList()));
+                open.Select((s, i) => (IReadOnlyList<string>)
+                    [(i + 1).ToString(Vi), s.item_label, string.IsNullOrWhiteSpace(s.reason) ? overall : s.reason.Trim()]).ToList()));
         }
         if (!string.IsNullOrWhiteSpace(r.review_decision_reason))
         {
@@ -185,8 +198,22 @@ public sealed class RegistrationOfficialDocuments(
                 + "được giữ nguyên. Thời hạn giải quyết được tính lại từ ngày nhận đủ hồ sơ hợp lệ."))
             .Add(new Signatures(
                 new Signer("Nơi nhận:", "- Như trên; - Lưu: hồ sơ đăng ký."),
-                new Signer($"TM. {office.ToUpper(Vi)}", "(Ký điện tử trên hệ thống)")));
+                new Signer($"TM. {office.ToUpper(Vi)}", "(Ký điện tử trên hệ thống)", await ReviewerAsync(r, ct))));
         return model;
+    }
+
+    /// <summary>"Chủ tịch UBND Phường Hải Châu - Nguyễn Thị Hồng Vân": the officer who decided, as the certificate signs.</summary>
+    private async Task<string?> ReviewerAsync(BusinessRegistration r, CancellationToken ct)
+    {
+        if (r.reviewed_by is not { } reviewerId)
+        {
+            return null;
+        }
+        var reviewer = await db.UserAccounts.AsNoTracking().Where(u => u.user_id == reviewerId)
+            .Select(u => new { u.full_name, u.sanction_authority_title }).SingleOrDefaultAsync(ct);
+        return reviewer is null ? null
+            : string.IsNullOrWhiteSpace(reviewer.sanction_authority_title) ? reviewer.full_name
+            : $"{reviewer.sanction_authority_title} - {reviewer.full_name}";
     }
 
     private OfficialDocumentModel Certificate(BusinessRegistration r, string office, string wardName)
@@ -214,9 +241,13 @@ public sealed class RegistrationOfficialDocuments(
             .Add(new Para($"3. Ngành, nghề kinh doanh: {Lines(r)}"))
             .Add(new Para($"4. Vốn kinh doanh: {(r.capital_amount is { } capital ? $"{capital.ToString("N0", Vi)} đồng" : "(chưa kê khai)")}"))
             .Add(new Para("5. Chủ hộ kinh doanh:", Bold: true))
-            .Add(new Para($"Họ và tên: {Owner(r).ToUpper(Vi)}"))
-            .Add(new Para($"Số định danh cá nhân: {Or(r.id_number)}"))
-            .Add(new Para($"Nơi đăng ký thường trú: {Or(r.permanent_address)}"));
+            .Add(new Para($"Họ và tên: {Owner(r).ToUpper(Vi)}\tGiới tính: {GenderLabel(r.owner_gender)}"))
+            .Add(new Para($"Sinh ngày: {DateLabel(r.owner_date_of_birth)}\tDân tộc: {Or(r.owner_ethnicity)}"))
+            .Add(new Para($"Quốc tịch: {Or(r.owner_nationality)}"))
+            .Add(new Para($"Số định danh cá nhân: {Or(r.id_number)}\tNgày cấp: {DateLabel(r.id_issued_date)}"))
+            .Add(new Para($"Nơi cấp: {Or(r.id_issued_place)}"))
+            .Add(new Para($"Nơi đăng ký thường trú: {Or(r.permanent_address)}"))
+            .Add(new Para($"Nơi ở hiện tại: {Or(r.current_address ?? r.contact_address ?? r.permanent_address)}"));
         var members = r.HouseholdMembers.Where(m => !m.is_owner).ToList();
         if (members.Count > 0)
         {

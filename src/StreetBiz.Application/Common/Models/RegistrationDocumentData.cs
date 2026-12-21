@@ -38,7 +38,9 @@ public sealed record RegistrationDocumentData(
     /// AuditLogs per BR-46). When known (ward-side download), it is shown.</summary>
     string? ReviewedByName,
     /// <summary>The Mẫu số 1 sections beyond the owner and the name (lines table, tax, members, commitments).</summary>
-    RegistrationDocumentForm68? Form68 = null);
+    RegistrationDocumentForm68? Form68 = null,
+    /// <summary>When the file reached the office: the day Mẫu số 1 is dated (the day it was filed, not printed).</summary>
+    DateTime? SubmittedAt = null);
 
 /// <summary>
 /// The rest of Mẫu số 1 (Phụ lục II, Thông tư 68/2025/TT-BTC) as the form prints it. The members

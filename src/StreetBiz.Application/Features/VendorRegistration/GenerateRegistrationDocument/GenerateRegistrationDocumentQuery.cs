@@ -71,7 +71,8 @@ public sealed class GenerateRegistrationDocumentQueryHandler(
                 .ToList(),
             registration.ReviewedAt,
             ReviewedByName: null,
-            Form68: Form68Of(registration, ownerUser?.PhoneNumber));
+            Form68: Form68Of(registration, ownerUser?.PhoneNumber),
+            SubmittedAt: registration.Procedure?.ReceivedAt ?? registration.Procedure?.SubmittedAt);
 
         return await generator.GenerateAsync(data, request.Format, cancellationToken);
     }
