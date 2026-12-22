@@ -3,6 +3,7 @@ using MediatR;
 using StreetBiz.Application.Common.Geo;
 using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Models;
+using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.DTOs.Sidewalk;
 
 namespace StreetBiz.Application.Features.SidewalkSlots.SearchSlots;
@@ -66,7 +67,7 @@ public sealed class SearchSlotsQueryValidator : AbstractValidator<SearchSlotsQue
     }
 }
 
-public sealed class SearchSlotsQueryHandler(ISidewalkSlotRepository slots)
+public sealed class SearchSlotsQueryHandler(ISidewalkSlotRepository slots, ISlotViewer viewer)
     : IRequestHandler<SearchSlotsQuery, IReadOnlyList<SidewalkSlotDto>>
 {
     public async Task<IReadOnlyList<SidewalkSlotDto>> Handle(SearchSlotsQuery request, CancellationToken cancellationToken)
@@ -102,11 +103,15 @@ public sealed class SearchSlotsQueryHandler(ISidewalkSlotRepository slots)
 
         // With no center, every distance is null and the OrderBy key ties — the ThenBy keeps
         // which rows survive Take deterministic instead of depending on SQL's return order.
-        return withDistance
+        var page = withDistance
             .OrderBy(x => x.Distance ?? double.MaxValue)
             .ThenBy(x => x.Row.SlotId)
             .Take(request.Take)
-            .Select(x => x.Row.ToDto(x.Distance))
+            .ToList();
+        // Only the slots actually returned are looked up, so the map's own slots cost one small query.
+        var relations = await viewer.RelationsAsync(page.Select(x => x.Row.SlotId).ToList(), cancellationToken);
+        return page
+            .Select(x => x.Row.ToDto(x.Distance, relations.GetValueOrDefault(x.Row.SlotId)))
             .ToList();
     }
 }

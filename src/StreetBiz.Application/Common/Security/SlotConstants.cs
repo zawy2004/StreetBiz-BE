@@ -113,6 +113,20 @@ public static class ApplicationStatuses
     public static readonly string[] Open = Withdrawable;
 }
 
+/// <summary>
+/// How the vendor browsing the slot map stands to a slot (SidewalkSlotDto.ViewerRelation); null when
+/// it is not theirs. A slot that is several at once reports the first: renting, applied, holding.
+/// </summary>
+public static class SlotViewerRelations
+{
+    /// <summary>An ACTIVE or SUSPENDED contract in the vendor's name.</summary>
+    public const string Renting = "RENTING";
+    /// <summary>An open application from one of the vendor's registrations.</summary>
+    public const string Applied = "APPLIED";
+    /// <summary>A hold of one of the vendor's registrations that has not lapsed.</summary>
+    public const string Holding = "HOLDING";
+}
+
 /// <summary>RentalContracts.contract_status values (DB CHECK).</summary>
 public static class ContractStatuses
 {

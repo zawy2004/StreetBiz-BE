@@ -50,6 +50,37 @@ public sealed class SidewalkSlotRepository(StreetBizDbContext dbContext, IDateTi
             .Select(ToRowExpression(clock.UtcNow))
             .FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<IReadOnlyDictionary<long, string>> GetViewerRelationsAsync(
+        long vendorId, IReadOnlyCollection<long> slotIds, CancellationToken cancellationToken)
+    {
+        var relations = new Dictionary<long, string>();
+        if (slotIds.Count == 0) return relations;
+        var ids = slotIds.Distinct().ToList();
+        var now = clock.UtcNow;
+
+        // A transferred contract is in its new owner's name (vendor_id), whoever applied for it.
+        var renting = await dbContext.RentalContracts.AsNoTracking()
+            .Where(c => ids.Contains(c.slot_id) && c.vendor_id == vendorId
+                     && (c.contract_status == ContractStatuses.Active || c.contract_status == ContractStatuses.Suspended))
+            .Select(c => c.slot_id)
+            .ToListAsync(cancellationToken);
+        var applied = await dbContext.RentalApplications.AsNoTracking()
+            .Where(a => ids.Contains(a.slot_id) && a.registration.vendor_id == vendorId
+                     && ApplicationStatuses.Open.Contains(a.application_status))
+            .Select(a => a.slot_id)
+            .ToListAsync(cancellationToken);
+        var holding = await dbContext.SlotHolds.AsNoTracking()
+            .Where(h => ids.Contains(h.slot_id) && h.registration.vendor_id == vendorId && h.expires_at > now)
+            .Select(h => h.slot_id)
+            .ToListAsync(cancellationToken);
+
+        // Weakest first, so the strongest relation of a slot is the one left standing.
+        foreach (var id in holding) relations[id] = SlotViewerRelations.Holding;
+        foreach (var id in applied) relations[id] = SlotViewerRelations.Applied;
+        foreach (var id in renting) relations[id] = SlotViewerRelations.Renting;
+        return relations;
+    }
+
     public Task<bool> ZoneExistsAsync(int zoneId, CancellationToken cancellationToken) =>
         dbContext.PricingZones.AsNoTracking().AnyAsync(z => z.zone_id == zoneId, cancellationToken);
 
