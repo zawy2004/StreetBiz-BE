@@ -546,6 +546,95 @@ public sealed class WardConfigurationServiceTests
     }
 
     [Fact]
+    public async Task A_zone_s_centre_line_can_be_redrawn_to_take_in_more_of_the_street()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().CreateZoneAsync(
+            f.Actor, ZoneRequest("Đường Bạch Đằng", "HC1-BD", 40_000) with { AreaAxis = OwnArea }, default);
+        var inside = new ZoneStreetAxisDto(16.070500m, 108.219950m, 16.071500m, 108.219950m);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, zone.ZoneId, new AddZoneStreetSegmentRequest(inside, zone.VersionToken), default);
+
+        // Longer at both ends: the stretch and everything else still inside.
+        var longer = new ZoneStreetAxisDto(16.069000m, 108.219950m, 16.074000m, 108.219950m);
+        var grown = await f.Service().UpdateZoneAsync(
+            f.Actor, zone.ZoneId, Edit(one, price: 40_000) with { AreaAxis = longer }, default);
+        Assert.Equal(longer, grown.AreaAxis);
+
+        // Without an AreaAxis the line is kept as it is.
+        var kept = await f.Service().UpdateZoneAsync(f.Actor, zone.ZoneId, Edit(grown, price: 41_000), default);
+        Assert.Equal(longer, kept.AreaAxis);
+
+        // Now a stretch further north fits.
+        var north = new ZoneStreetAxisDto(16.072500m, 108.219950m, 16.073500m, 108.219950m);
+        var two = await f.Service().AddZoneStreetSegmentAsync(f.Actor, zone.ZoneId, new AddZoneStreetSegmentRequest(north, kept.VersionToken), default);
+        Assert.Equal(2, two.StreetSegments!.Count);
+    }
+
+    [Fact]
+    public async Task A_zone_s_centre_line_may_not_be_redrawn_off_one_of_its_stretches()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().CreateZoneAsync(
+            f.Actor, ZoneRequest("Đường Bạch Đằng", "HC1-BD", 40_000) with { AreaAxis = OwnArea }, default);
+        var inside = new ZoneStreetAxisDto(16.070500m, 108.219950m, 16.071500m, 108.219950m);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, zone.ZoneId, new AddZoneStreetSegmentRequest(inside, zone.VersionToken), default);
+
+        // Moved north past the stretch's start.
+        var moved = new ZoneStreetAxisDto(16.071000m, 108.219950m, 16.075000m, 108.219950m);
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().UpdateZoneAsync(
+            f.Actor, zone.ZoneId, Edit(one, price: 40_000) with { AreaAxis = moved }, default));
+        Assert.Equal("zone_area_leaves_out", ex.Code);
+        Assert.Contains("đoạn 1", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_zone_s_centre_line_may_not_be_redrawn_off_a_slot_that_stood_inside_it()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().CreateZoneAsync(
+            f.Actor, ZoneRequest("Đường Bạch Đằng", "HC1-BD", 40_000) with { AreaAxis = OwnArea }, default);
+        using (var db = f.NewDb())
+        {
+            db.SidewalkSlots.AddRange(
+                new SidewalkSlot { slot_id = 130, zone_id = zone.ZoneId, slot_code = "IN-130", source = "WARD_DEFINED", slot_status = "AVAILABLE", latitude = 16.071800m, longitude = 108.220000m, width_meters = 2, length_meters = 2 },
+                // Already outside the area (some 330 m north): not held against the change.
+                new SidewalkSlot { slot_id = 131, zone_id = zone.ZoneId, slot_code = "FAR-131", source = "WARD_DEFINED", slot_status = "AVAILABLE", latitude = 16.075000m, longitude = 108.220000m, width_meters = 2, length_meters = 2 });
+            await db.SaveChangesAsync();
+        }
+        zone = await f.Service().GetZoneAsync(f.Actor, zone.ZoneId, default);
+
+        var shorter = new ZoneStreetAxisDto(16.069000m, 108.219950m, 16.071200m, 108.219950m);
+        var ex = await Assert.ThrowsAsync<WardException>(() => f.Service().UpdateZoneAsync(
+            f.Actor, zone.ZoneId, Edit(zone, price: 40_000) with { AreaAxis = shorter }, default));
+        Assert.Equal("zone_area_leaves_out", ex.Code);
+        Assert.Contains("IN-130", ex.Message);
+        Assert.DoesNotContain("FAR-131", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_zone_made_before_it_had_a_centre_line_can_be_given_one()
+    {
+        using var f = await Fixture.Create();
+        var zone = await f.Service().CreateZoneAsync(f.Actor, ZoneRequest("Đường Bạch Đằng", "HC1-BD", 40_000), default);
+        var one = await f.Service().AddZoneStreetSegmentAsync(f.Actor, zone.ZoneId, new AddZoneStreetSegmentRequest(StreetAxis, zone.VersionToken), default);
+        Assert.Null(one.AreaAxis);
+
+        // Too short for a line, and one that leaves the stretch out, are both refused.
+        var tiny = new ZoneStreetAxisDto(16.057000m, 108.219950m, 16.057030m, 108.219950m);
+        var shortEx = await Assert.ThrowsAsync<WardException>(() => f.Service().UpdateZoneAsync(
+            f.Actor, zone.ZoneId, Edit(one, price: 40_000) with { AreaAxis = tiny }, default));
+        Assert.Equal("street_axis_length", shortEx.Code);
+        var half = new ZoneStreetAxisDto(16.058000m, 108.219950m, 16.060000m, 108.219950m);
+        var halfEx = await Assert.ThrowsAsync<WardException>(() => f.Service().UpdateZoneAsync(
+            f.Actor, zone.ZoneId, Edit(one, price: 40_000) with { AreaAxis = half }, default));
+        Assert.Equal("zone_area_leaves_out", halfEx.Code);
+
+        var given = await f.Service().UpdateZoneAsync(
+            f.Actor, zone.ZoneId, Edit(one, price: 40_000) with { AreaAxis = StreetAxis }, default);
+        Assert.Equal(StreetAxis, given.AreaAxis);
+    }
+
+    [Fact]
     public async Task A_redrawn_stretch_with_both_ends_in_the_area_but_cutting_across_outside_it_is_rejected()
     {
         // The fixture's zone: north-south along lng 108.22 from 16.045, and an east-west arm at 16.051.

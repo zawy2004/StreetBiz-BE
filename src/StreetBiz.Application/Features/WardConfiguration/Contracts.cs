@@ -158,8 +158,10 @@ public sealed record UpsertZoneRequest(
     /// <summary>How far either side of the zone's centre lines a slot may stand. Null keeps what
     /// is stored (the default on a new zone).</summary>
     decimal? AreaHalfWidthMeters = null,
-    /// <summary>A new zone's own centre line, the two points picked on the map. Its area is this
-    /// line plus or minus the half width, and its stretches lie inside it. Used on create only.</summary>
+    /// <summary>The zone's own centre line, the two points picked on the map. Its area is this
+    /// line plus or minus the half width, and its stretches lie inside it. On an update a new line
+    /// redraws the area (every stretch, and every slot that was inside, must stay inside); null
+    /// keeps the stored one.</summary>
     ZoneStreetAxisDto? AreaAxis = null);
 
 /// <summary>The pricing fields default to "unchanged" so older clients that only send a day
