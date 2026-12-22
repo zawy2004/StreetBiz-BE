@@ -3794,6 +3794,26 @@ END;
 GO
 
 /* ============================================================
+   17b. EVERY ZONE'S OWN CENTRE LINE
+   A zone made on the map gets its centre line from its two taps, and its stretches must stay
+   inside the rectangle around it. The zones above were inserted without one, so the API let a
+   new stretch go anywhere in the ward. Each gets the line from its first stretch's start to its
+   last stretch's end: every seeded stretch and slot lies inside it at the zone's half-width.
+   Only zones still without a line are filled, so a rerun changes nothing.
+   ============================================================ */
+
+UPDATE z SET
+    area_start_latitude = f.start_latitude, area_start_longitude = f.start_longitude,
+    area_end_latitude = l.end_latitude, area_end_longitude = l.end_longitude
+FROM PricingZones AS z
+CROSS APPLY (SELECT TOP 1 s.start_latitude, s.start_longitude FROM ZoneStreetSegments AS s
+             WHERE s.zone_id = z.zone_id ORDER BY s.sort_order, s.segment_id) AS f
+CROSS APPLY (SELECT TOP 1 s.end_latitude, s.end_longitude FROM ZoneStreetSegments AS s
+             WHERE s.zone_id = z.zone_id ORDER BY s.sort_order DESC, s.segment_id DESC) AS l
+WHERE z.area_start_latitude IS NULL;
+GO
+
+/* ============================================================
    18. BR-06 LOCK AND HEAD OFFICES (Bước 2)
    Derived from the rows above, so it holds whatever the sections inserted: every approved
    storefront household has its head office, and every live registration holds the
@@ -4207,6 +4227,44 @@ JOIN (VALUES
     ('PERMIT_TAMPERING',      N'Nghị định 144/2021/NĐ-CP: sử dụng giấy phép giả hoặc đã bị thu hồi')
 ) AS b(violation_type, legal_basis) ON b.violation_type = r.violation_type
 WHERE r.legal_basis IS NULL;
+GO
+
+-- Orders 2 and 4 were seeded with totals that left out a line (98.000 and 55.000 by their lines):
+-- every order and its payment are worth what its lines add up to.
+UPDATE o
+SET subtotal_amount = l.lines_total, total_amount = l.lines_total
+FROM Orders o
+JOIN (SELECT order_id, SUM(quantity * unit_price_snapshot) AS lines_total
+      FROM OrderItems GROUP BY order_id) l ON l.order_id = o.order_id
+WHERE o.subtotal_amount <> l.lines_total OR o.total_amount <> l.lines_total;
+
+UPDATE p
+SET amount = o.total_amount
+FROM PaymentTransactions p
+JOIN Orders o ON o.order_id = p.order_id
+WHERE p.payment_purpose = 'ORDER' AND p.amount <> o.total_amount;
+GO
+
+-- Bước 6 for the seeded approvals: a household business approved through the full procedure holds
+-- a (simulated) code and a certificate, as TaxRegistrationServices issues them -- else the
+-- certificate and the documents built on it print an empty "Số:" and "Mã số hộ kinh doanh".
+UPDATE r
+SET household_business_code = COALESCE(r.household_business_code,
+        'SIM' + RIGHT('000' + CAST(r.ward_unit_id AS VARCHAR(10)), 3)
+              + RIGHT('0000000' + CAST(r.registration_id AS VARCHAR(10)), 7)),
+    certificate_source  = COALESCE(r.certificate_source, 'SIMULATED'),
+    certificate_number  = 'HKD-' + CAST(r.ward_unit_id AS VARCHAR(10)) + '-'
+                          + RIGHT('000000' + CAST(r.registration_id AS VARCHAR(10)), 6),
+    certificate_issued_at = COALESCE(r.reviewed_at, r.updated_at, r.created_at),
+    certificate_signed_by = COALESCE(r.certificate_signed_by,
+        COALESCE(u.sanction_authority_title, N'Lãnh đạo UBND phường') + N' - ' + COALESCE(u.full_name, u.phone_number)),
+    managing_tax_office = COALESCE(r.managing_tax_office, t.tax_office_name)
+FROM BusinessRegistrations r
+LEFT JOIN UserAccounts u ON u.user_id = r.reviewed_by
+LEFT JOIN WardTaxOffices t ON t.ward_unit_id = r.ward_unit_id
+WHERE r.entry_route = 'NEW_REGISTRATION'
+  AND r.registration_status IN ('APPROVED', 'SUSPENDED')
+  AND r.certificate_number IS NULL;
 GO
 
 /* ============================================================

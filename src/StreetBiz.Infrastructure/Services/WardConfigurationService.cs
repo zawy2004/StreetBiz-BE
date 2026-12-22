@@ -321,8 +321,19 @@ public sealed class WardConfigurationService(
                 .SequenceEqual(request.FeeComponents.Select(c => (c.ComponentName.Trim(), c.CalcBasis, c.UnitAmount)));
 
             var oldHalfWidth = (double)zone.area_half_width_meters;
+            var oldAxis = ZoneAreaAxis(zone);
             ApplyZoneFields(zone, request);
-            if ((double)zone.area_half_width_meters < oldHalfWidth)
+            if (request.AreaAxis is { } newAxis && newAxis != oldAxis)
+            {
+                // The zone redrawn (made longer, moved, or given a line at last) on the map.
+                EnsureStreetAxis(actor, newAxis);
+                await EnsureRedrawnAreaHoldsAsync(zone, oldAxis, oldHalfWidth, newAxis, ct);
+                zone.area_start_latitude = newAxis.StartLatitude;
+                zone.area_start_longitude = newAxis.StartLongitude;
+                zone.area_end_latitude = newAxis.EndLatitude;
+                zone.area_end_longitude = newAxis.EndLongitude;
+            }
+            else if ((double)zone.area_half_width_meters < oldHalfWidth)
                 await EnsureNarrowerAreaHoldsAsync(zone, oldHalfWidth, ct);
             if (request.RegulationNumber is not null)
                 zone.regulation_ref = ZoneRegulationText.Compose(request.RegulationNumber, request.RegulationIssuedOn!.Value, request.RegulationIssuer!);
@@ -387,6 +398,57 @@ public sealed class WardConfigurationService(
             throw new WardException(400, "zone_area_too_narrow",
                 $"Không thu hẹp được: {leftOut.Count} ô sẽ nằm ngoài vùng khu khi chỉ còn {halfWidth:0.#} m mỗi bên tim " +
                 $"({string.Join(", ", leftOut.Take(5))}{(leftOut.Count > 5 ? ", …" : "")}). Dời các ô đó vào trước.");
+    }
+
+    /// <summary>
+    /// A zone's centre line redrawn: every stretch of the zone lies inside the new area (checked
+    /// every few metres), and every slot that stood inside the old area stays inside the new one.
+    /// A slot already outside (placed before areas existed) is not held against the change; on a
+    /// zone with no area at all every slot counts.
+    /// </summary>
+    private async Task EnsureRedrawnAreaHoldsAsync(
+        PricingZone zone, ZoneStreetAxisDto? oldAxis, double oldHalfWidth, ZoneStreetAxisDto newAxis, CancellationToken ct)
+    {
+        var halfWidth = (double)zone.area_half_width_meters;
+        bool InNew(double lat, double lng) => GeoMath.StretchOffset(
+            (double)newAxis.StartLatitude, (double)newAxis.StartLongitude,
+            (double)newAxis.EndLatitude, (double)newAxis.EndLongitude, lat, lng).Within(halfWidth);
+        var stretches = zone.ZoneStreetSegments.OrderBy(s => s.sort_order).ThenBy(s => s.segment_id).ToList();
+        for (var n = 0; n < stretches.Count; n++)
+        {
+            var s = stretches[n];
+            double startLat = (double)s.start_latitude, startLng = (double)s.start_longitude;
+            double endLat = (double)s.end_latitude, endLng = (double)s.end_longitude;
+            var steps = Math.Max(1, (int)Math.Ceiling(GeoMath.DistanceMeters(startLat, startLng, endLat, endLng) / InsideStepMeters));
+            for (var i = 0; i <= steps; i++)
+            {
+                var t = (double)i / steps;
+                if (!InNew(startLat + (endLat - startLat) * t, startLng + (endLng - startLng) * t))
+                    throw new WardException(400, "zone_area_leaves_out",
+                        $"Không đổi được vùng khu: đoạn {n + 1} sẽ nằm ngoài vùng mới. " +
+                        "Vẽ vùng bao trọn các đoạn của khu, hoặc vẽ lại/xóa đoạn đó ở Sơ đồ trước.");
+            }
+        }
+
+        bool InOld(double lat, double lng) => oldAxis is { } a
+            ? GeoMath.StretchOffset((double)a.StartLatitude, (double)a.StartLongitude,
+                (double)a.EndLatitude, (double)a.EndLongitude, lat, lng).Within(oldHalfWidth)
+            : stretches.Count == 0 || stretches.Any(s => GeoMath.StretchOffset(
+                (double)s.start_latitude, (double)s.start_longitude, (double)s.end_latitude, (double)s.end_longitude, lat, lng)
+                .Within(oldHalfWidth));
+        var slots = await db.SidewalkSlots.AsNoTracking()
+            .Where(s => s.zone_id == zone.zone_id)
+            .Select(s => new { s.slot_code, s.latitude, s.longitude })
+            .ToListAsync(ct);
+        var leftOut = slots
+            .Where(s => InOld((double)s.latitude, (double)s.longitude) && !InNew((double)s.latitude, (double)s.longitude))
+            .Select(s => s.slot_code)
+            .OrderBy(c => c, StringComparer.Ordinal)
+            .ToList();
+        if (leftOut.Count > 0)
+            throw new WardException(400, "zone_area_leaves_out",
+                $"Không đổi được vùng khu: {leftOut.Count} ô sẽ nằm ngoài vùng mới " +
+                $"({string.Join(", ", leftOut.Take(5))}{(leftOut.Count > 5 ? ", …" : "")}). Vẽ vùng bao trọn các ô, hoặc dời các ô đó trước.");
     }
 
     public async Task DeleteZoneAsync(WardActor actor, int zoneId, string versionToken, CancellationToken ct)
