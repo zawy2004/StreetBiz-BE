@@ -38,12 +38,18 @@ public sealed record SidewalkSlotDto(
     /// Compass bearing (0 = north, clockwise, [0, 180)) of the slot's length side, the side along
     /// the street; null when the ward has not set one (maps then follow the zone's street).
     /// </summary>
-    decimal? BearingDegrees = null);
+    decimal? BearingDegrees = null,
+    /// <summary>
+    /// How the vendor viewing the map stands to this slot: RENTING, APPLIED or HOLDING
+    /// (<see cref="Common.Security.SlotViewerRelations"/>); null when it is not theirs, and always
+    /// null for anyone who is not a vendor.
+    /// </summary>
+    string? ViewerRelation = null);
 
 /// <summary>Maps domain records to DTOs for the Sidewalk Slot API.</summary>
 public static class SlotMapper
 {
-    public static SidewalkSlotDto ToDto(this SlotRow r, double? distanceMeters) => new(
+    public static SidewalkSlotDto ToDto(this SlotRow r, double? distanceMeters, string? viewerRelation = null) => new(
         r.SlotId, r.SlotCode, r.ZoneId, r.ZoneName, r.WardUnitId,
         r.Latitude, r.Longitude, r.WidthMeters, r.LengthMeters,
         r.SlotStatus, r.Source, r.Pricing.PricePerDay, r.AvailableFrom, r.AvailableTo,
@@ -51,7 +57,7 @@ public static class SlotMapper
         r.ImageUrls, r.HasPower, r.HasWater, r.HasTrashBin, r.BusinessCategory, r.TenantName,
         r.HoldExpiresAt is { } holdExpiresAt ? DateTime.SpecifyKind(holdExpiresAt, DateTimeKind.Utc) : null,
         r.PriceDisplayUnit, r.Pricing.BillsByMonth ? r.Pricing.PricePerMonth : r.PricePerMonth, r.RentalMode, r.EventEndDate,
-        r.Pricing.MonthlyPrice, r.QuarterDiscountPercent, r.IsPriceOverridden, r.BearingDegrees);
+        r.Pricing.MonthlyPrice, r.QuarterDiscountPercent, r.IsPriceOverridden, r.BearingDegrees, viewerRelation);
 }
 
 public sealed record SlotProposalDto(
