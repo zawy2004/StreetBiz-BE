@@ -1,5 +1,5 @@
-using StreetBiz.Domain.RentalContracts;
 using StreetBiz.Application.Common.Models;
+using StreetBiz.Domain.RentalContracts;
 
 namespace StreetBiz.Application.Common.Security;
 
