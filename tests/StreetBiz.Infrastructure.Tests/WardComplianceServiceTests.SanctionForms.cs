@@ -327,13 +327,13 @@ public sealed partial class WardComplianceServiceTests
 
         using (var db = f.NewDb())
         {
-            Assert.Equal(1, await new PermitSuspensionExpirySweeper(db, TimeProvider.System).SweepAsync(default));
+            Assert.Equal(2, await new PermitSuspensionExpirySweeper(db, TimeProvider.System).SweepAsync(default));
         }
 
         using var read = f.NewDb();
         var permits = await read.DigitalPermits.Include(p => p.contract).OrderBy(p => p.permit_id).ToListAsync();
         Assert.Equal(
-            new[] { (PermitStatuses.Suspended, ContractStatuses.Expired), (PermitStatuses.Active, ContractStatuses.Active) },
+            new[] { (PermitStatuses.Active, ContractStatuses.Expired), (PermitStatuses.Active, ContractStatuses.Active) },
             permits.Select(p => (p.permit_status, p.contract.contract_status)).ToArray());
         var notice = await read.Notifications.SingleAsync(n => n.notification_type == "PERMIT_REINSTATED");
         Assert.Equal(956L, notice.related_entity_id);

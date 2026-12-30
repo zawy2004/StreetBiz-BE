@@ -424,3 +424,6 @@ Không có thay đổi database, nên chỉ cần revert PR và deploy lại b�
 nơi kế hoạch ban đầu bỏ sót. Nếu hợp đồng đã kết thúc trong lúc đình chỉ, giấy phép vẫn được gỡ đình chỉ,
 hợp đồng giữ nguyên trạng thái kết thúc, và việc hủy phạt không bị chặn. Test:
 `Annulling_a_decision_lifts_its_suspension_but_an_ended_contract_stays_ended`.
+
+Sau review, job hết hạn đình chỉ (Task 3) cũng gỡ đình chỉ giấy phép của hợp đồng đã kết thúc, không gửi thông báo
+và không đổi trạng thái hợp đồng. Nếu lọc bỏ như Task 3 mô tả, giấy phép sẽ hiện "đang đình chỉ" mãi thay vì "hết hạn".
