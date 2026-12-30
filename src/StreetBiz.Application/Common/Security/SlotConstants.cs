@@ -1,3 +1,4 @@
+using StreetBiz.Domain.RentalContracts;
 using StreetBiz.Application.Common.Models;
 
 namespace StreetBiz.Application.Common.Security;
@@ -127,14 +128,14 @@ public static class SlotViewerRelations
     public const string Holding = "HOLDING";
 }
 
-/// <summary>RentalContracts.contract_status values (DB CHECK).</summary>
+/// <summary>RentalContracts.contract_status values; the Domain owns them (<see cref="ContractLifecycle"/>).</summary>
 public static class ContractStatuses
 {
-    public const string Active = "ACTIVE";
-    public const string Expired = "EXPIRED";
-    public const string Cancelled = "CANCELLED";
-    public const string Suspended = "SUSPENDED";
-    public const string Revoked = "REVOKED";
+    public const string Active = ContractStatus.Active;
+    public const string Expired = ContractStatus.Expired;
+    public const string Cancelled = ContractStatus.Cancelled;
+    public const string Suspended = ContractStatus.Suspended;
+    public const string Revoked = ContractStatus.Revoked;
 }
 
 /// <summary>RenewalRequests.renewal_status values (DB CHECK).</summary>
