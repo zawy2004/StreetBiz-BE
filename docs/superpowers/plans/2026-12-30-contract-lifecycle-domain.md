@@ -344,7 +344,7 @@ public sealed partial class ContractStatusWriteGuardTests
         var writers = Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
             .Where(path => StatusWrite().IsMatch(File.ReadAllText(path)))
-            .Select(Path.GetFileName)
+            .Select(path => Path.GetFileName(path)!)
             .ToArray();
 
         Assert.Equal(["RentalContractTransitions.cs"], writers);
