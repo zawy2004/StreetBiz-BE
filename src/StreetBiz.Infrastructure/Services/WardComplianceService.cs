@@ -23,6 +23,7 @@ using StreetBiz.Application.Features.DataProtection;
 using StreetBiz.Application.Features.WardCompliance;
 using StreetBiz.Application.Features.WardConfiguration;
 using StreetBiz.Application.Features.WardSlots;
+using StreetBiz.Domain.RentalContracts;
 using StreetBiz.Infrastructure.Persistence;
 using StreetBiz.Infrastructure.Persistence.Repositories;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
@@ -1171,7 +1172,7 @@ public sealed partial class WardComplianceService(
                     vendor_id = app.registration.vendor_id,
                     start_date = startDate,
                     end_date = endDate,
-                    contract_status = "ACTIVE",
+                    contract_status = ContractLifecycle.Initial,
                     created_at = Now,
                     // The ground as it is let (see RentalContracts.slot_*): the evidence in a dispute.
                     slot_latitude = app.slot.latitude,
@@ -2098,11 +2099,11 @@ public sealed partial class WardComplianceService(
     /// legally in force under suspension -- the slot stays occupied, since this is no termination.</summary>
     private void SuspendPermit(DigitalPermit permit, string reason, DateOnly? until)
     {
+        permit.contract.Apply(ContractAction.Suspend);
         permit.permit_status = PermitStatuses.Suspended;
         permit.suspended_at = Now;
         permit.suspension_reason = reason;
         permit.suspended_until = until;
-        permit.contract.contract_status = ContractStatuses.Suspended;
     }
 
     /// <summary>The full stop a free-text reason needs before another sentence follows it.</summary>
@@ -2111,11 +2112,11 @@ public sealed partial class WardComplianceService(
     /// <summary>Puts a suspended permit and its contract back in force.</summary>
     internal static void LiftSuspension(DigitalPermit permit)
     {
+        permit.contract.Apply(ContractAction.Reinstate);
         permit.permit_status = PermitStatuses.Active;
         permit.suspended_at = null;
         permit.suspension_reason = null;
         permit.suspended_until = null;
-        permit.contract.contract_status = ContractStatuses.Active;
     }
     #endregion
 

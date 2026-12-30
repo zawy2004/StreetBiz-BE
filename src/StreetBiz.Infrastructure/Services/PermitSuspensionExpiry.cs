@@ -39,7 +39,9 @@ public sealed class PermitSuspensionExpirySweeper(StreetBizDbContext db, TimePro
             .Include(p => p.contract).ThenInclude(c => c.vendor)
             .Where(p => p.permit_status == PermitStatuses.Suspended
                 && p.suspended_until != null
-                && p.suspended_until < today)
+                && p.suspended_until < today
+                // A contract that ended while suspended stays ended, and must not stop the others.
+                && (p.contract.contract_status == ContractStatuses.Active || p.contract.contract_status == ContractStatuses.Suspended))
             .ToListAsync(cancellationToken);
 
         foreach (var permit in permits)
