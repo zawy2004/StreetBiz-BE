@@ -4,6 +4,7 @@ using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.DTOs.Sidewalk;
+using StreetBiz.Domain.RentalContracts;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
 
 namespace StreetBiz.Infrastructure.Persistence.Repositories;
@@ -210,7 +211,7 @@ public sealed class RentalContractRepository(StreetBizDbContext dbContext) : IRe
             return;
         }
 
-        contract.contract_status = ContractStatuses.Cancelled;
+        contract.Apply(ContractAction.Cancel);
         contract.cancelled_by = cancelledByUserId;
         contract.cancellation_reason = reason;
         contract.cancelled_at = DateTime.UtcNow;
@@ -279,7 +280,7 @@ public sealed class RentalContractRepository(StreetBizDbContext dbContext) : IRe
                     return 0;
                 }
 
-                contract.contract_status = ContractStatuses.Expired;
+                contract.Apply(ContractAction.Expire);
                 if (contract.slot.slot_status == SlotStatuses.Active
                     && !await dbContext.RentalContracts.AnyAsync(c => c.slot_id == contract.slot_id
                         && c.contract_id != contractId

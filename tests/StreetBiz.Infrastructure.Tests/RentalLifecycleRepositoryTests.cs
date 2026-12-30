@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using StreetBiz.Application.Common.Exceptions;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Infrastructure.Persistence.Repositories;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
@@ -238,6 +239,30 @@ public sealed class RentalContractRepositoryTests
 
         Assert.Null(await repository.GetByIdAsync(999, default));
         Assert.Equal(ContractStatuses.Active, (await repository.GetByIdAsync(ContractA, default))!.ContractStatus);
+    }
+
+    [Theory]
+    [InlineData(ContractStatuses.Revoked)]
+    [InlineData(ContractStatuses.Expired)]
+    [InlineData(ContractStatuses.Suspended)]
+    public async Task A_contract_no_longer_active_cannot_be_cancelled(string status)
+    {
+        using var db = await CreateAsync();
+        SeedSchedule(db, (new DateOnly(2026, 11, 1), DebtStatuses.FeeItemPending));
+        var seeded = await db.Db.RentalContracts.Include(c => c.slot).SingleAsync(c => c.contract_id == ContractA);
+        seeded.contract_status = status;
+        var slotStatus = seeded.slot.slot_status;
+        await db.Db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            new RentalContractRepository(db.NewContext()).CancelAsync(ContractA, VendorA, "Trả ô", default));
+
+        using var read = db.NewContext();
+        var contract = await read.RentalContracts.Include(c => c.slot).SingleAsync(c => c.contract_id == ContractA);
+        Assert.Equal(status, contract.contract_status);
+        Assert.Null(contract.cancelled_at);
+        Assert.Equal(slotStatus, contract.slot.slot_status);
+        Assert.Equal(DebtStatuses.FeeItemPending, (await read.FeeScheduleItems.SingleAsync()).item_status);
     }
 
     private static List<FeeScheduleItem> SeedSchedule(SqliteTestDatabase db, params (DateOnly Due, string Status)[] items)

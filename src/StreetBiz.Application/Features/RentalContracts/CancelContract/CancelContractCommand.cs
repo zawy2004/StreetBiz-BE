@@ -3,6 +3,7 @@ using MediatR;
 using StreetBiz.Application.Common.Exceptions;
 using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Security;
+using StreetBiz.Domain.RentalContracts;
 
 namespace StreetBiz.Application.Features.RentalContracts.CancelContract;
 
@@ -36,7 +37,7 @@ public sealed class CancelContractCommandHandler(
             throw new ForbiddenException(AppMessages.Forbidden);
         }
 
-        if (contract.ContractStatus != ContractStatuses.Active)
+        if (!ContractLifecycle.CanApply(contract.ContractStatus, ContractAction.Cancel))
         {
             throw new DomainRuleException(SideMessages.ContractNotActive);
         }
