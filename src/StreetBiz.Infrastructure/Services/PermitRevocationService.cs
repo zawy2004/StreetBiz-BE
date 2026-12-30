@@ -6,6 +6,7 @@ using StreetBiz.Application.Common.Models;
 using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.SanctionComplaints;
 using StreetBiz.Application.Features.WardSlots;
+using StreetBiz.Domain.RentalContracts;
 using StreetBiz.Infrastructure.Persistence;
 using StreetBiz.Infrastructure.Persistence.ScaffoldedModels;
 using StreetBiz.Infrastructure.Services.Documents;
@@ -44,7 +45,7 @@ public sealed class PermitRevocationService(StreetBizDbContext db, TimeProvider 
             var today = BusinessCalendar.Today(now);
             var permit = await WardPermitAsync(actor, request.PermitId, ct);
             if (permit.permit_status == PermitStatuses.Revoked
-                || permit.contract.contract_status is not (ContractStatuses.Active or ContractStatuses.Suspended)
+                || !ContractLifecycle.CanApply(permit.contract.contract_status, ContractAction.Revoke)
                 || permit.contract.end_date < today)
             {
                 throw new ConflictException("Giấy phép đã bị thu hồi hoặc hợp đồng đã kết thúc.");
@@ -120,7 +121,7 @@ public sealed class PermitRevocationService(StreetBizDbContext db, TimeProvider 
             var contract = revocation.contract;
             var permit = revocation.permit;
             if (permit.permit_status == PermitStatuses.Revoked
-                || contract.contract_status is not (ContractStatuses.Active or ContractStatuses.Suspended))
+                || !ContractLifecycle.CanApply(contract.contract_status, ContractAction.Revoke))
             {
                 throw new ConflictException("Giấy phép đã bị thu hồi hoặc hợp đồng đã kết thúc.");
             }
@@ -130,7 +131,7 @@ public sealed class PermitRevocationService(StreetBizDbContext db, TimeProvider 
             permit.suspended_until = null;
             permit.revoked_at = now;
             permit.revocation_reason = SanctionRecords.Truncate($"Quyết định thu hồi số {request.DecisionNumber}: {revocation.grounds}", 500);
-            contract.contract_status = ContractStatuses.Revoked;
+            contract.Apply(ContractAction.Revoke);
             if (!await db.RentalContracts.AsNoTracking().AnyAsync(c => c.slot_id == contract.slot_id
                     && c.contract_id != contract.contract_id
                     && (c.contract_status == ContractStatuses.Active || c.contract_status == ContractStatuses.Suspended)
@@ -341,7 +342,7 @@ public sealed class PermitRevocationService(StreetBizDbContext db, TimeProvider 
         string message;
         if (restore)
         {
-            contract.contract_status = ContractStatuses.Active;
+            contract.Apply(ContractAction.AnnulRevocation);
             revocation.permit.permit_status = PermitStatuses.Active;
             revocation.permit.revoked_at = null;
             revocation.permit.revocation_reason = null;
