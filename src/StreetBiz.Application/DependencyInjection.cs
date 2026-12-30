@@ -33,6 +33,7 @@ public static class DependencyInjection
             PickupRangeBehavior<PlacePrepaidOrderCommand, OrderDto>>();
         services.AddScoped<IAuthTokenIssuer, AuthTokenIssuer>();
         services.AddScoped<IVendorContext, VendorContext>();
+        services.AddScoped<ISlotViewer, SlotViewer>();
         services.AddScoped<ICustomerContext, CustomerContext>();
         services.AddScoped<IChatParticipantResolver, ChatParticipantResolver>();
         services.AddScoped<IPlatformAdminContext, PlatformAdminContext>();

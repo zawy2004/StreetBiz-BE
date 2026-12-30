@@ -1,4 +1,5 @@
 using StreetBiz.Application.Common.Models;
+using StreetBiz.Domain.RentalContracts;
 
 namespace StreetBiz.Application.Common.Security;
 
@@ -113,14 +114,28 @@ public static class ApplicationStatuses
     public static readonly string[] Open = Withdrawable;
 }
 
-/// <summary>RentalContracts.contract_status values (DB CHECK).</summary>
+/// <summary>
+/// How the vendor browsing the slot map stands to a slot (SidewalkSlotDto.ViewerRelation); null when
+/// it is not theirs. A slot that is several at once reports the first: renting, applied, holding.
+/// </summary>
+public static class SlotViewerRelations
+{
+    /// <summary>An ACTIVE or SUSPENDED contract in the vendor's name.</summary>
+    public const string Renting = "RENTING";
+    /// <summary>An open application from one of the vendor's registrations.</summary>
+    public const string Applied = "APPLIED";
+    /// <summary>A hold of one of the vendor's registrations that has not lapsed.</summary>
+    public const string Holding = "HOLDING";
+}
+
+/// <summary>RentalContracts.contract_status values; the Domain owns them (<see cref="ContractLifecycle"/>).</summary>
 public static class ContractStatuses
 {
-    public const string Active = "ACTIVE";
-    public const string Expired = "EXPIRED";
-    public const string Cancelled = "CANCELLED";
-    public const string Suspended = "SUSPENDED";
-    public const string Revoked = "REVOKED";
+    public const string Active = ContractStatus.Active;
+    public const string Expired = ContractStatus.Expired;
+    public const string Cancelled = ContractStatus.Cancelled;
+    public const string Suspended = ContractStatus.Suspended;
+    public const string Revoked = ContractStatus.Revoked;
 }
 
 /// <summary>RenewalRequests.renewal_status values (DB CHECK).</summary>

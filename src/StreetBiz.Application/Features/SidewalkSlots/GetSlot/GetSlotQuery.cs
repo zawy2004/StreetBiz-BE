@@ -9,7 +9,7 @@ namespace StreetBiz.Application.Features.SidewalkSlots.GetSlot;
 /// <summary>SIDE-02: view a single sidewalk slot's details, including its zone's price and hours.</summary>
 public sealed record GetSlotQuery(long SlotId) : IRequest<SidewalkSlotDto>;
 
-public sealed class GetSlotQueryHandler(ISidewalkSlotRepository slots)
+public sealed class GetSlotQueryHandler(ISidewalkSlotRepository slots, ISlotViewer viewer)
     : IRequestHandler<GetSlotQuery, SidewalkSlotDto>
 {
     public async Task<SidewalkSlotDto> Handle(GetSlotQuery request, CancellationToken cancellationToken)
@@ -17,6 +17,7 @@ public sealed class GetSlotQueryHandler(ISidewalkSlotRepository slots)
         var slot = await slots.GetByIdAsync(request.SlotId, cancellationToken)
             ?? throw new NotFoundException(SideMessages.SlotNotFound);
 
-        return slot.ToDto(distanceMeters: null);
+        var relations = await viewer.RelationsAsync([slot.SlotId], cancellationToken);
+        return slot.ToDto(distanceMeters: null, relations.GetValueOrDefault(slot.SlotId));
     }
 }

@@ -155,6 +155,38 @@ public sealed partial class WardComplianceServiceTests
         Assert.Equal(PenaltyRefundStatuses.Confirmed, complaint.Refund!.Status);
     }
 
+    [Theory]
+    [InlineData(ContractStatuses.Suspended, ContractStatuses.Active)]
+    [InlineData(ContractStatuses.Expired, ContractStatuses.Expired)]
+    public async Task Annulling_a_decision_lifts_its_suspension_but_an_ended_contract_stays_ended(string contractStatus, string expected)
+    {
+        using var f = await Fixture.Create();
+        await SeedFine(f);
+        await SeedRunningContract(f);
+        using (var seed = f.NewDb())
+        {
+            var fine = await seed.Penalties.Include(p => p.violation).SingleAsync();
+            fine.violation.contract_id = 920;
+            fine.permit_suspension_months = 1;
+            var permit = await seed.DigitalPermits.Include(p => p.contract).SingleAsync(p => p.permit_id == RunningPermit);
+            permit.permit_status = PermitStatuses.Suspended;
+            permit.suspended_at = DateTime.UtcNow.AddDays(-10);
+            permit.suspended_until = TodayVn.AddDays(20);
+            permit.suspension_reason = "Theo Quyết định xử phạt số 01/QĐ-XPHC: tước quyền sử dụng giấy phép 1 tháng.";
+            permit.contract.contract_status = contractStatus;
+            await seed.SaveChangesAsync();
+        }
+
+        await Complaints(f).CorrectPenaltyAsync(f.Actor, Fine,
+            new CorrectPenaltyRequest(ComplaintOutcomes.Annul, null, "03/QĐ-HB", "Lập nhầm hộ kinh doanh."), default);
+
+        using var read = f.NewDb();
+        Assert.Equal(PenaltyStatuses.Cancelled, (await read.Penalties.SingleAsync()).penalty_status);
+        var after = await read.DigitalPermits.Include(p => p.contract).SingleAsync(p => p.permit_id == RunningPermit);
+        Assert.Equal((PermitStatuses.Active, expected), (after.permit_status, after.contract.contract_status));
+        Assert.Null(after.suspended_until);
+    }
+
     [Fact]
     public async Task A_household_reports_a_refund_it_did_not_receive_and_the_ward_records_it_again()
     {

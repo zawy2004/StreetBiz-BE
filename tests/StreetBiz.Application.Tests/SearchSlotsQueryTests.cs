@@ -2,6 +2,7 @@ using FluentAssertions;
 using Moq;
 using StreetBiz.Application.Common.Interfaces;
 using StreetBiz.Application.Common.Models;
+using StreetBiz.Application.Common.Security;
 using StreetBiz.Application.Features.SidewalkSlots.SearchSlots;
 
 namespace StreetBiz.Application.Tests;
@@ -14,12 +15,15 @@ public sealed class SearchSlotsQueryTests
     private const decimal CenterLng = 108.2200m;
 
     private readonly Mock<ISidewalkSlotRepository> slots = new();
+    private readonly Mock<ISlotViewer> viewer = new();
     private SlotSearchArea? seen;
 
     public SearchSlotsQueryTests()
     {
         slots.Setup(s => s.SearchAsync(It.IsAny<SlotSearchArea>(), It.IsAny<CancellationToken>()))
             .Callback<SlotSearchArea, CancellationToken>((area, _) => seen = area);
+        viewer.Setup(v => v.RelationsAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<long, string>());
     }
 
     private static SlotRow Row(long id, decimal lat, decimal lng, string status = "AVAILABLE") => new(
@@ -31,7 +35,7 @@ public sealed class SearchSlotsQueryTests
             .Callback<SlotSearchArea, CancellationToken>((area, _) => seen = area)
             .ReturnsAsync(rows);
 
-    private SearchSlotsQueryHandler Handler() => new(slots.Object);
+    private SearchSlotsQueryHandler Handler() => new(slots.Object, viewer.Object);
 
     private static SearchSlotsQuery Nearby(double radius, int take = 100) =>
         new(CenterLat, CenterLng, radius, null, null, null, null, null, null, Take: take);
@@ -196,5 +200,26 @@ public sealed class SearchSlotsQueryTests
 
         Returns(Row(1, CenterLat, CenterLng));
         (await Handler().Handle(Nearby(1), default)).Should().ContainSingle();
+    }
+
+    // ---- the viewer's own slots ------------------------------------------------------------
+
+    [Fact]
+    public async Task Each_slot_says_how_the_viewer_stands_to_it_and_only_the_returned_slots_are_asked_about()
+    {
+        Returns(
+            Row(1, CenterLat, CenterLng, "ACTIVE"),
+            Row(2, CenterLat + 0.001m, CenterLng),
+            Row(3, CenterLat + 0.05m, CenterLng));
+        IReadOnlyCollection<long>? asked = null;
+        viewer.Setup(v => v.RelationsAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyCollection<long>, CancellationToken>((ids, _) => asked = ids)
+            .ReturnsAsync(new Dictionary<long, string> { [1] = SlotViewerRelations.Renting });
+
+        var result = await Handler().Handle(Nearby(500), default);
+
+        result.Single(s => s.SlotId == 1).ViewerRelation.Should().Be(SlotViewerRelations.Renting);
+        result.Single(s => s.SlotId == 2).ViewerRelation.Should().BeNull();
+        asked.Should().BeEquivalentTo(new long[] { 1, 2 });
     }
 }

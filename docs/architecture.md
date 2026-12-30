@@ -25,7 +25,12 @@ Server package.
 ### Domain
 
 Owns future entities, value objects, enums, domain events, domain exceptions, and
-common domain primitives. The current foundation contains no business behavior.
+common domain primitives.
+
+`RentalContracts/ContractLifecycle` holds the rental contract's status transitions as pure
+functions. Infrastructure changes `contract_status` only through `RentalContractTransitions.Apply`,
+which asks it first; `ContractStatusWriteGuardTests` enforces this. Rules that need other data
+(debt, dates, slot occupancy, authority) stay with the use case.
 
 ### Application
 

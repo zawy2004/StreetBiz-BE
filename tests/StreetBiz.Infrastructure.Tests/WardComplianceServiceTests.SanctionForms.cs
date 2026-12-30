@@ -305,6 +305,41 @@ public sealed partial class WardComplianceServiceTests
     }
 
     [Fact]
+    public async Task A_contract_that_expired_while_suspended_is_not_brought_back_by_the_sweep()
+    {
+        using var f = await Fixture.Create();
+        await SeedPermit(f, 905, 955);
+        await SeedPermit(f, 906, 956, applicationId: 31);
+        using (var seed = f.NewDb())
+        {
+            foreach (var (id, contractStatus) in new[] { (955L, ContractStatuses.Expired), (956L, ContractStatuses.Suspended) })
+            {
+                var permit = await seed.DigitalPermits.Include(p => p.contract).SingleAsync(p => p.permit_id == id);
+                permit.permit_status = PermitStatuses.Suspended;
+                permit.suspended_at = DateTime.UtcNow.AddMonths(-1);
+                permit.suspension_reason = "Theo quyết định";
+                permit.suspended_until = TodayVn.AddDays(-1);
+                permit.contract.contract_status = contractStatus;
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        using (var db = f.NewDb())
+        {
+            Assert.Equal(2, await new PermitSuspensionExpirySweeper(db, TimeProvider.System).SweepAsync(default));
+        }
+
+        using var read = f.NewDb();
+        var permits = await read.DigitalPermits.Include(p => p.contract).OrderBy(p => p.permit_id).ToListAsync();
+        Assert.Equal(
+            new[] { (PermitStatuses.Active, ContractStatuses.Expired), (PermitStatuses.Active, ContractStatuses.Active) },
+            permits.Select(p => (p.permit_status, p.contract.contract_status)).ToArray());
+        var notice = await read.Notifications.SingleAsync(n => n.notification_type == "PERMIT_REINSTATED");
+        Assert.Equal(956L, notice.related_entity_id);
+    }
+
+    [Fact]
     public async Task Exhibits_are_held_on_the_record_and_settled_by_the_decision()
     {
         using var f = await Fixture.Create();

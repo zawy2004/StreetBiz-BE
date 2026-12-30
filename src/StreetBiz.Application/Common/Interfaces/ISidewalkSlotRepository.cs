@@ -13,6 +13,13 @@ public interface ISidewalkSlotRepository
 
     Task<SlotRow?> GetByIdAsync(long slotId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Which of <paramref name="slotIds"/> are the vendor's own, and how (a
+    /// <see cref="Security.SlotViewerRelations"/> value). Slots that are not theirs are left out.
+    /// </summary>
+    Task<IReadOnlyDictionary<long, string>> GetViewerRelationsAsync(
+        long vendorId, IReadOnlyCollection<long> slotIds, CancellationToken cancellationToken);
+
     Task<bool> ZoneExistsAsync(int zoneId, CancellationToken cancellationToken);
 
     /// <summary>

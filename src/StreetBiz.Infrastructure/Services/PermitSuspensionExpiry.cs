@@ -24,7 +24,7 @@ public sealed class PermitSuspensionExpiryOptions
 /// A permit suspended for a set time (1-24 months) -- by a sanction decision's tước quyền sử dụng
 /// giấy phép (Điều 25 Luật XLVPHC) or by the ward's own suspension as the permit's issuer -- is
 /// back in force the day after its last day. Lifts every such suspension that has run out -- the permit and its contract
-/// return to ACTIVE -- and tells the household. A suspension with no last day is left to the ward.
+/// return to ACTIVE -- and tells the household. A contract that ended meanwhile stays ended. A suspension with no last day is left to the ward.
 /// Idempotent: a lifted permit is no longer SUSPENDED, so it is not picked up again.
 /// </summary>
 public sealed class PermitSuspensionExpirySweeper(StreetBizDbContext db, TimeProvider clock)
@@ -46,6 +46,13 @@ public sealed class PermitSuspensionExpirySweeper(StreetBizDbContext db, TimePro
         {
             var lastDay = permit.suspended_until!.Value;
             WardComplianceService.LiftSuspension(permit);
+            if (permit.contract.contract_status != ContractStatuses.Active)
+            {
+                // The contract ended while suspended: the permit now reads as ended, not suspended, and
+                // nothing is back in force to tell the household about.
+                continue;
+            }
+
             db.Notifications.Add(new Notification
             {
                 user_id = permit.contract.vendor.user_id,
