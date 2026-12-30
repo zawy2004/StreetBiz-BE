@@ -417,3 +417,10 @@ git commit -m "refactor(contracts): revoke through the domain lifecycle and guar
 ## Hoàn tác
 
 Không có thay đổi database, nên chỉ cần revert PR và deploy lại bản trước.
+
+## Bổ sung khi thực hiện
+
+`LiftSuspension` còn được gọi khi hủy quyết định xử phạt (`SanctionRecords.LiftSuspensionImposedByAsync`),
+nơi kế hoạch ban đầu bỏ sót. Nếu hợp đồng đã kết thúc trong lúc đình chỉ, giấy phép vẫn được gỡ đình chỉ,
+hợp đồng giữ nguyên trạng thái kết thúc, và việc hủy phạt không bị chặn. Test:
+`Annulling_a_decision_lifts_its_suspension_but_an_ended_contract_stays_ended`.
