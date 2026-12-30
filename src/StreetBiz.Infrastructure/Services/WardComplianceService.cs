@@ -2109,10 +2109,15 @@ public sealed partial class WardComplianceService(
     /// <summary>The full stop a free-text reason needs before another sentence follows it.</summary>
     private static string EndOfSentence(string text) => text.TrimEnd().EndsWith('.') ? "" : ".";
 
-    /// <summary>Puts a suspended permit and its contract back in force.</summary>
+    /// <summary>Lifts a permit's suspension and puts its contract back in force. A contract that ended
+    /// meanwhile stays ended, without blocking the caller: annulling the penalty that suspended it must still work.</summary>
     internal static void LiftSuspension(DigitalPermit permit)
     {
-        permit.contract.Apply(ContractAction.Reinstate);
+        if (ContractLifecycle.CanApply(permit.contract.contract_status, ContractAction.Reinstate))
+        {
+            permit.contract.Apply(ContractAction.Reinstate);
+        }
+
         permit.permit_status = PermitStatuses.Active;
         permit.suspended_at = null;
         permit.suspension_reason = null;
